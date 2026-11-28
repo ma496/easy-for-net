@@ -45,7 +45,8 @@ sealed class TextUpdateValidator : Validator<TextUpdateRequest>
             .WithMessage("The culture is not shipped.");
         RuleFor(x => x.Key)
             .NotEmpty()
-            .Must(resourceStore.EnglishResources.ContainsKey)
+            // Read on every call: in Development the store reloads, and a method group would keep the first snapshot.
+            .Must(key => resourceStore.EnglishResources.ContainsKey(key))
             .WithMessage("The key does not exist in the shipped resources.");
         RuleFor(x => x.Value)
             .Must(value => !string.IsNullOrWhiteSpace(value))

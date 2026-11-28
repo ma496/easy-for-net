@@ -7,9 +7,24 @@ description: Work with i18n across the API and the web app — adding translatio
 
 Translations are served by the API. The shipped strings live in
 `src/backend/Source/Features/Localization/Core/Resources/<code>.json` (nested JSON, embedded in the
-assembly); `LocalizationResourceStore` flattens each file to dotted keys (`common.save`) once, and
+assembly); `LocalizationResourceStore` flattens each file to dotted keys (`common.save`) once (in
+Development they are read from that folder and reloaded on save — see below), and
 `LanguageCatalog` carries each code's display name and `isRtl`. The web app fetches the merged result
 per request and has no message files of its own.
+
+## Editing a shipped string in development
+
+In Development the API reads the resource files straight from
+`src/backend/Source/Features/Localization/Core/Resources/` (`DiskLocalizationResourceStore`) and
+reloads them when one is saved, so an edit is served on the next request with no rebuild or restart.
+`dotnet watch` leaves these files alone (the csproj marks them `Watch="false"`), so a translation
+edit never restarts the API. A save that breaks a file — invalid JSON, `en.json` deleted — keeps the
+last good set and logs a warning naming the file; fix it and save again. The languages are the ones the
+API started with: a new `<code>.json` is served only after a restart. Production and the test host
+read the copies embedded in the assembly, exactly as before; both stores share
+`LocalizationResourceParser`, so they flatten a file the same way. In development the web
+server also fetches the dictionary uncached for anonymous visitors (`dictionaryFetchInit`), so the
+five-minute public cache never hides the edit.
 
 ## How a request is translated
 

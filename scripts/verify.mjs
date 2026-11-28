@@ -230,6 +230,26 @@ async function serviceHealth(url) {
 
 const verdictFor = (health) => apiAdoptionVerdict(health, CWD, SERVICE?.identityField ?? "repoRoot");
 
+/**
+ * Whether the service on `port` is running the current code, by `verify.service.freshness.check`:
+ * exit 0 fresh, 1 stale (a recorded service the source has moved past — worth stopping and
+ * replacing), anything else unknown (nothing proves what it serves). With no check configured a
+ * service that reports this checkout is taken at its word, as before.
+ *
+ * @returns {{ verdict: "fresh" | "stale" | "unknown", reason: string }}
+ */
+function serviceFreshness(port) {
+  const check = SERVICE?.freshness?.check;
+  if (!String(check ?? "").trim()) return { verdict: "fresh", reason: "no freshness check is configured" };
+  const res = runCommandSync(fill(check, { port, api: API }), { encoding: "utf8", stdio: "pipe", cwd: ROOT });
+  const said = `${res.stdout ?? ""}`.trim().split(/\r?\n/).pop()?.replace(/^[^:]*:\s*/, "").replace(/\.$/, "");
+  if (res.status === 0) return { verdict: "fresh", reason: said || "it is running the current code" };
+  return {
+    verdict: res.status === 1 ? "stale" : "unknown",
+    reason: said || (res.status === 1 ? "it is running code older than the tree" : "nothing proves which code it runs"),
+  };
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** The service this run started, if it started one: `{ port, pid, url }`. */
 let ownService = null;
@@ -322,6 +342,11 @@ function stopOwnService() {
   // The whole tree, so a child dies with its parent rather than outliving it.
   killTree(ownService.pid);
   rmSync(recordPath(ownService.port), { force: true });
+  // A service killed outright never removes the record it keeps of itself; the configured stop
+  // drops it (the process is gone, so it stops nothing), or it would outlive its pid.
+  if (String(SERVICE?.freshness?.stop ?? "").trim()) {
+    runCommandSync(fill(SERVICE.freshness.stop, { port: ownService.port, api: ownService.url }), { stdio: "ignore", cwd: ROOT });
+  }
   say(`Stopped the service this run started on :${ownService.port}.`);
   ownService = null;
 }
@@ -386,17 +411,34 @@ async function ensureStack() {
   }
 
   const existing = await serviceHealth(API);
-  const verdict = existing ? verdictFor(existing) : null;
+  let verdict = existing ? verdictFor(existing) : null;
+  // Set when the service on the port was refused as stale and stopped: this run then starts
+  // its own on that same port rather than stepping past it.
+  let freedStale = false;
 
   if (verdict?.adopt) {
-    say(`\nUsing the service already serving at ${API} — ${verdict.reason}.`);
-    return true;
+    // Serving this checkout is not the same as serving its current code: nothing stops an API
+    // after a backend edit, so ask whether the source moved on since it started.
+    const fresh = serviceFreshness(PORT);
+    if (fresh.verdict === "fresh") {
+      say(`\nUsing the service already serving at ${API} — ${verdict.reason}, and ${fresh.reason}.`);
+      return true;
+    }
+    verdict = { adopt: false, reason: fresh.reason, olderCode: fresh.verdict === "stale" };
+    if (fresh.verdict === "stale" && !API_PINNED && AUTOSTART) {
+      say(`\nRefusing the service at ${API}: ${fresh.reason} — stopping it to start this run's own there.`);
+      const stopped = runCommand(fill(SERVICE.freshness.stop, { port: PORT, api: API }));
+      freedStale = stopped.status === 0;
+      if (!freedStale) say(`Could not stop the stale service at ${API}; starting this run's own on another port.`);
+    }
   }
-  if (verdict) {
+  if (verdict && !freedStale) {
     say(`\nRefusing the service at ${API}: ${verdict.reason}.`);
     if (API_PINNED) {
       liveFailure =
-        `the service at ${API} cannot be tied to this checkout — ${verdict.reason}. ` +
+        (verdict.olderCode
+          ? `the service at ${API} serves this checkout, but older code — ${verdict.reason}. `
+          : `the service at ${API} cannot be tied to this checkout — ${verdict.reason}. `) +
         "--api pins this run to that server, so the check would have measured other code. " +
         "Point --api at this checkout's service, or drop --api and let this run start one.";
       return false;
@@ -405,7 +447,9 @@ async function ensureStack() {
 
   if (!AUTOSTART) {
     liveFailure = verdict
-      ? `the service at ${API} cannot be tied to this checkout — ${verdict.reason}. The required ` +
+      ? (verdict.olderCode
+        ? `the service at ${API} serves this checkout, but older code — ${verdict.reason}. The required `
+        : `the service at ${API} cannot be tied to this checkout — ${verdict.reason}. The required `) +
         "check(s) would have measured other code. Start this checkout's service or pass --autostart."
       : `nothing is serving at ${API}, so the required check(s) could not run. ` +
         "Start the app or pass --autostart.";
@@ -418,7 +462,7 @@ async function ensureStack() {
   // Prefer the requested port; step past it when something else already holds it, rather
   // than racing for a bind that is never going to succeed. A foreign service that just
   // answered there is proof enough that the port is taken, whatever the probe says.
-  const candidates = await freePorts(existing ? PORT + 1 : PORT, 3);
+  const candidates = await freePorts(existing && !freedStale ? PORT + 1 : PORT, 3);
   if (candidates.length === 0) {
     liveFailure = `no free port was found near :${PORT} to start this checkout's service on.`;
     return false;

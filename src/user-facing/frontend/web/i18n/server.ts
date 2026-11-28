@@ -16,9 +16,17 @@ export const LOCALIZATION_CACHE_TAG = 'localization'
  * visitor, so the fetch is cached for five minutes under the `localization` tag (revalidated at once when
  * an administrator saves a text or a language setting) and sends no cookies. A signed-in visitor's fetch
  * forwards their cookies and is never cached, so an administrator sees their own edit on the next request.
+ * In development nothing is cached, since the API reloads its translation files from disk there and an
+ * edited file should show on the next request.
  */
-export const dictionaryFetchInit = (isSignedIn: boolean): Pick<ServerApiFetchInit, 'forwardCookies' | 'cache' | 'next'> =>
-  isSignedIn ? { forwardCookies: true, cache: 'no-store' } : { forwardCookies: false, next: { revalidate: 300, tags: [LOCALIZATION_CACHE_TAG] } }
+export const dictionaryFetchInit = (
+  isSignedIn: boolean,
+  isDevelopment: boolean = process.env.NODE_ENV === 'development',
+): Pick<ServerApiFetchInit, 'forwardCookies' | 'cache' | 'next'> => {
+  if (isSignedIn) return { forwardCookies: true, cache: 'no-store' }
+  if (isDevelopment) return { forwardCookies: false, cache: 'no-store' }
+  return { forwardCookies: false, next: { revalidate: 300, tags: [LOCALIZATION_CACHE_TAG] } }
+}
 
 /** Whether the incoming request carries a session cookie; read lazily, for the reason the comment on {@link getDictionary} gives. */
 const requestHasSession = async (): Promise<boolean> => {

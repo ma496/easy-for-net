@@ -6,6 +6,7 @@
  *   pnpm dev --no-docker          # use the PostgreSQL and Redis you already run
  *   pnpm dev --api-only           # services + API, no web app and no proxy
  *   pnpm dev --web-only           # the web app and the proxy, against an API started elsewhere on DEV_API_PORT
+ *   pnpm dev --no-watch           # the API as a plain `dotnet run` of the build it starts with
  *   pnpm dev --app <name>         # which app of agentic.config.json `apps` (default: the first)
  *
  * The three ports are DEV_API_PORT, DEV_WEB_PORT and DEV_PROXY_PORT, from the environment or the root
@@ -30,7 +31,9 @@
  * 2. Stops an API already running from this checkout, which would hold the port and lock bin/,
  *    then refuses any of the three ports that something else still holds.
  * 3. Installs the web app's packages when node_modules is missing.
- * 4. Starts the API (serve-api.mjs, Development) and the proxy, waits for the API's /health to
+ * 4. Starts the API (serve-api.mjs --watch, Development: under `dotnet watch`, which applies an edit
+ *    it can hot-apply and rebuilds and restarts the API by itself on one it cannot; `--no-watch`
+ *    runs the plain `dotnet run` instead) and the proxy, waits for the API's /health to
  *    answer, then starts `next dev` on DEV_WEB_PORT — told to call the API as `/api` from the browser and
  *    as API_INTERNAL_URL (the API on loopback) from its own server — with each line prefixed by
  *    where it came from. Ctrl+C, or any one process exiting, stops them all. The containers are
@@ -50,6 +53,7 @@ process.env.EFN_APP = APP.name;
 const NO_DOCKER = args.includes("--no-docker");
 const API_ONLY = args.includes("--api-only");
 const WEB_ONLY = args.includes("--web-only");
+const NO_WATCH = args.includes("--no-watch");
 const WEB = join(REPO_ROOT, APP.web);
 /**
  * The proxy is the address the browser opens; next dev sits behind it. Production's Caddy serves the
@@ -82,7 +86,7 @@ const PORT_ADVICE =
   `${APP.backend}/Source/appsettings.Development.json and appsettings.Testing.json`;
 
 if (args.includes("--help")) {
-  console.log("usage: pnpm dev [-- --no-docker] [-- --api-only | --web-only] [-- --app <name>]");
+  console.log("usage: pnpm dev [-- --no-docker] [-- --api-only | --web-only] [-- --no-watch] [-- --app <name>]");
   console.log("ports: DEV_PROXY_PORT (3000), DEV_WEB_PORT (3001), DEV_API_PORT (5000), from the environment or the root .env");
   process.exit(0);
 }
@@ -119,7 +123,9 @@ let stopping = false;
 for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => stopAll(0));
 if (!WEB_ONLY) {
   children.push(
-    start("api", "node", [join(REPO_ROOT, "scripts", "serve-api.mjs")], {
+    // Under `dotnet watch` unless --no-watch: an edit reaches the running API without a restart by
+    // hand. Only this interactive session watches; verify and the stack run one fixed build.
+    start("api", "node", [join(REPO_ROOT, "scripts", "serve-api.mjs"), ...(NO_WATCH ? [] : ["--watch"])], {
       cwd: REPO_ROOT,
       // The Web origins name the proxy's port, so an emailed link or a CORS origin is the address the
       // browser opens; when DEV_PROXY_PORT moves the proxy they are moved with it.
@@ -155,7 +161,8 @@ if (!API_ONLY) {
 
 console.log(
   [
-    !WEB_ONLY && `dev: API  http://localhost:${API_PORT}  (Swagger at /swagger)`,
+    !WEB_ONLY &&
+      `dev: API  http://localhost:${API_PORT}  (Swagger at /swagger)${NO_WATCH ? "" : " — under dotnet watch: an edit is applied, or restarts it"}`,
     !API_ONLY && `dev: web  ${(APP.devHosts ?? ["localhost"]).map((h) => `http://${h}:${PROXY_PORT}`).join("  ")}`,
     !API_ONLY && `dev:      (the proxy on :${PROXY_PORT}; next dev itself is on :${WEB_PORT})`,
     "dev: Ctrl+C stops everything.",

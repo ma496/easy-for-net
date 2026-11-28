@@ -36,7 +36,8 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { join } from "node:path";
-import { apiBinDir, listProcesses, matchApiProcesses } from "./lib/api-process.mjs";
+import { apiBinDir, listProcesses, matchApiProcesses, recordedApiAlive } from "./lib/api-process.mjs";
+import { backendFingerprint, freshnessVerdict, readApiRecord, removeApiRecord, writeApiRecord } from "./lib/api-freshness.mjs";
 import { apiAdoptionVerdict } from "./lib/api-identity.mjs";
 import { ensureDependencies, taskDependencies } from "./lib/dependencies.mjs";
 import { DEV_PORTS, isPortFree, nextFreePort, readWebSettings, webOriginOverrides } from "./lib/dev-ports.mjs";
@@ -127,13 +128,19 @@ async function upLocked() {
   const repoRoot = realpathSync(REPO_ROOT);
   const recorded = readJson(RECORD);
   const verdict = stackReuseVerdict(recorded, { repoRoot, app: app.name, isAlive, maxMinutes: MAX_MINUTES });
-  if (verdict.reuse) {
+  // A stack that is alive can still be serving the backend as it was when it started: nothing
+  // stops its API after an edit. It is reused only while its API's recorded source fingerprint is
+  // the current one; otherwise it is replaced, on the same ports where they are still free.
+  const fresh = verdict.reuse
+    ? freshnessVerdict(readApiRecord(REPO_ROOT, recorded.ports?.api), backendFingerprint(REPO_ROOT, app), recordedApiAlive(REPO_ROOT))
+    : null;
+  if (verdict.reuse && fresh.verdict === "fresh") {
     say(`${verdict.reason}; reusing it.`);
     printUrls(recorded);
     return;
   }
   if (recorded) {
-    say(`replacing the recorded stack: ${verdict.reason}.`);
+    say(`replacing the recorded stack: ${fresh ? `its API is ${fresh.verdict} — ${fresh.reason}` : verdict.reason}.`);
     down({ quiet: true });
   }
   rmSync(FAILURE, { force: true });
@@ -146,7 +153,8 @@ async function upLocked() {
     );
   }
 
-  const ports = await pickPorts();
+  // A stack replaced for serving old code comes back where it was, so an address already handed out still works.
+  const ports = await pickPorts(fresh ? recorded.ports : undefined);
   const urls = stackUrls(app.devHosts, ports.proxy);
   mkdirSync(RUNS, { recursive: true });
   const record = { app: app.name, repoRoot, ports, pids: {}, urls, logs: {}, startedAt: new Date().toISOString() };
@@ -204,12 +212,16 @@ async function upLocked() {
   printUrls(record);
 }
 
-/** One free port per process, each from its usual default upwards, never two the same. */
-async function pickPorts() {
+/**
+ * One free port per process, each from its usual default upwards, never two the same. A port in
+ * `preferred` (the ports of the stack being replaced) is taken first when it is free.
+ */
+async function pickPorts(preferred = {}) {
   const ports = {};
   const taken = [];
   for (const { key, fallback } of DEV_PORTS) {
-    const free = (await isPortFree(fallback)) && !taken.includes(fallback) ? fallback : await nextFreePort(fallback, { taken });
+    const want = Number.isInteger(preferred?.[key]) ? preferred[key] : fallback;
+    const free = (await isPortFree(want)) && !taken.includes(want) ? want : await nextFreePort(fallback, { taken });
     if (!free) failUp(`no free port near ${fallback} for the ${key}.`);
     ports[key] = free;
     taken.push(free);
@@ -256,6 +268,8 @@ function startSeparateApi(record, app, env) {
   if (!project) failUp(`no project file in ${source}.`);
   const out = join(RUNS, "stack-api-bin");
   const logPath = join(RUNS, `stack-${record.ports.proxy}-api.log`);
+  // Taken before the build, as serve-api.mjs does: an edit made while it builds reads as stale.
+  const fingerprint = backendFingerprint(REPO_ROOT, app);
   say("building the API…");
   const build = runSync("dotnet", ["build", join(source, project), "-o", out, "--nologo", "-v", "quiet"], {
     cwd: REPO_ROOT,
@@ -276,6 +290,16 @@ function startSeparateApi(record, app, env) {
   });
   child.unref();
   record.pids.api = child.pid;
+  // serve-api.mjs records the API it starts; this one is started directly, so it is recorded here.
+  writeApiRecord(REPO_ROOT, {
+    pid: child.pid,
+    port: Number(env.PORT),
+    app: app.name,
+    repoRoot: realpathSync(REPO_ROOT),
+    watch: false,
+    fingerprint,
+    startedAt: new Date().toISOString(),
+  });
 }
 
 /** Wait for /health to answer as this checkout, for as long as the API process lives. */
@@ -356,6 +380,8 @@ function down({ quiet = false } = {}) {
     if (isAlive(pid)) killTree(pid);
     if (!quiet) say(`stopped ${name} (pid ${pid}).`);
   }
+  // A process killed outright never removes its own API record.
+  if (Number.isInteger(record.ports?.api)) removeApiRecord(REPO_ROOT, record.ports.api, record.pids?.api);
   rmSync(RECORD, { force: true });
 }
 

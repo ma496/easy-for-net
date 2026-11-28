@@ -8,12 +8,15 @@
  * A running API holds its `Source/bin/` (under each app's backend in agentic.config.json) open, and on Windows `dotnet build`,
  * `dotnet test` and `dotnet ef migrations add` then fail with MSB3027/MSB3021. The gate calls
  * this before its build step, and the backend agents before every build they run. Only
- * processes running from this checkout's bin directory are touched (see lib/api-process.mjs).
+ * processes running from this checkout's bin directory are touched (see lib/api-process.mjs),
+ * and the `dotnet watch` hosts of this checkout's projects (`pnpm dev` runs the API under one):
+ * a host left running would see its API exit and start it again, taking the lock straight back,
+ * so the hosts are stopped first.
  *
  * Exits 0 when nothing is left running — including when nothing was — and 1 when a process
  * survived being stopped, since the build that follows would fail on the same lock.
  */
-import { apiBinDir, dropDeadServiceRecords, listProcesses, matchApiProcesses } from "./lib/api-process.mjs";
+import { apiBinDir, apiSourceDir, dropDeadServiceRecords, listProcesses, matchApiProcesses, matchWatchHosts } from "./lib/api-process.mjs";
 import { isAlive, killTree, sleepSync } from "./lib/proc.mjs";
 import { APPS, REPO_ROOT } from "./lib/project-config.mjs";
 
@@ -23,7 +26,10 @@ let found;
 try {
   // Every app's API: a build compiles the whole solution, so any of them can hold the lock.
   const processes = listProcesses();
-  found = APPS.flatMap((app) => matchApiProcesses(processes, apiBinDir(REPO_ROOT, app)));
+  // The watch hosts first, so none of them restarts the API it supervises once that is stopped.
+  const hosts = APPS.flatMap((app) => matchWatchHosts(processes, apiSourceDir(REPO_ROOT, app)));
+  const apis = APPS.flatMap((app) => matchApiProcesses(processes, apiBinDir(REPO_ROOT, app)));
+  found = [...hosts, ...apis.filter((p) => !hosts.some((h) => h.pid === p.pid))];
 } catch (err) {
   // Not being able to look is not a reason to fail a build that may well not be locked.
   console.log(`stop-api: ${err.message}; carrying on without stopping anything.`);

@@ -39,15 +39,16 @@ under **Settings → General**.
 answering, installs the web app's packages when they are missing, and runs the API on :5000 (Swagger at
 `/swagger`) and the web app on :3001 behind a dev proxy on :3000. The proxy sends `/api`, `/hubs`,
 `/hangfire` and `/health` to the API and everything else to Next, as Caddy does in production. The web
-app starts once the API answers on `/health`. **Ctrl+C stops everything**. The containers keep running
+app starts once the API answers on `/health`. The API runs under `dotnet watch`, so a backend edit reaches it without a restart by hand, and a saved translation file is served at once. **Ctrl+C stops everything**. The containers keep running
 until `docker compose down`, which keeps the data.
 
 ```sh
 pnpm dev --no-docker            # use the PostgreSQL and Redis you already run
 pnpm dev --api-only             # services + API, no web app and no proxy
 pnpm dev --web-only             # the web app and the proxy, against an API started elsewhere on :5000
-pnpm stop:api                   # stop an API left running from this checkout (it locks bin/ on Windows)
-pnpm stop                       # stop this checkout's whole running app (API, web app, dev proxy); Claude runs it after a backend edit
+pnpm dev --no-watch             # the API as a plain `dotnet run`; by default it runs under `dotnet watch`, which applies an edit or restarts the API itself
+pnpm stop:api                   # stop an API left running from this checkout, and its `dotnet watch` host (it locks bin/ on Windows)
+pnpm stop                       # stop this checkout's whole running app (API, web app, dev proxy)
 ```
 
 The containers publish on `DEV_POSTGRES_PORT` and `DEV_REDIS_PORT` from the root `.env`: 5432 and 6379,

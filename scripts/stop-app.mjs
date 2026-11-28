@@ -4,7 +4,6 @@
  *
  *   pnpm stop                          # stop everything of this checkout that runs
  *   pnpm stop --list                   # say what would be stopped, stop nothing
- *   node scripts/stop-app.mjs --quick  # what the hook runs: give up early when nothing can be running
  *
  * What it reaches:
  *
@@ -12,47 +11,28 @@
  *     found through the record it keeps while it runs (`.agent-runs/dev-run-<pid>.json`): pnpm
  *     starts it by a relative path, so its command line does not name this checkout.
  *   - A dev proxy, `serve-api.mjs` or `next dev` of this checkout's web app, however started.
- *   - Any API running from an app's `Source/bin/` (the match `stop-api.mjs` uses).
+ *   - Any API running from an app's `Source/bin/`, and the `dotnet watch` host of an app's
+ *     project, which would otherwise start its API again (the matches `stop-api.mjs` uses).
  *   - The browser-check stack (`stack.mjs down`), when `.agent-runs/stack.json` records one.
  *
- * Listing every process with its command line costs about a second on Windows, and the hook
- * runs this after every backend edit. `--quick` therefore looks for cheap signs first — a live
- * `pnpm dev` record, a recorded stack, a live service verify left running (`--keep-stack`,
- * `.agent-runs/dev-service-<port>.json`), something listening on the dev ports (DEV_PROXY_PORT /
- * DEV_WEB_PORT / DEV_API_PORT) — and stops there when it finds none. An API started by hand on
- * another port is then missed; `pnpm stop` and the gate's `stop-api` still reach it.
- *
  * Only processes whose command line names this checkout are touched; another checkout's app, a
- * `next build` and the containers (PostgreSQL, Redis) are left alone. Called by
- * .claude/hooks/stop-api-on-backend-edit.mjs after a backend file changes.
+ * `next build` and the containers (PostgreSQL, Redis) are left alone.
  *
  * Prints `stop-app: stopped N process(es).` when anything was stopped, and exits 1 when something
  * survived being stopped (`stop-app: still running: <pids>`), since a surviving API's bin/ lock
  * fails the next build and it keeps serving the old code.
  */
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { apiBinDir, apiSourceDir, dropDeadServiceRecords, listProcesses, matchApiProcesses, matchWatchHosts } from "./lib/api-process.mjs";
 import { DEV_RUN_DIR, DEV_RUN_RECORD, STACK_RECORD, isAppProcessOf } from "./lib/dev-stack.mjs";
-import { isPortFree, readDevPorts } from "./lib/dev-ports.mjs";
 import { isAlive, killTree, runSync, sleepSync } from "./lib/proc.mjs";
+import { APPS, REPO_ROOT } from "./lib/project-config.mjs";
 
-// Resolved here rather than imported from project-config.mjs: that module asks git for the
-// branches when it loads, which the quick path below has no use for.
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const LIST_ONLY = process.argv.includes("--list") || process.argv.includes("--help");
-const QUICK = process.argv.includes("--quick");
 
 const devRuns = liveDevRuns();
 const stackRecorded = existsSync(join(REPO_ROOT, STACK_RECORD));
-
-if (QUICK && !devRuns.length && !stackRecorded && !liveServiceRecorded() && !(await anyDevPortListening())) {
-  console.log("stop-app: nothing of this checkout is running.");
-  process.exit(0);
-}
-
-const { APPS } = await import("./lib/project-config.mjs");
-const { apiBinDir, dropDeadServiceRecords, listProcesses, matchApiProcesses } = await import("./lib/api-process.mjs");
 
 /** pid → what it is, every process to stop, each once. */
 const targets = new Map();
@@ -72,7 +52,9 @@ try {
       if (!targets.has(p.pid)) targets.set(p.pid, (p.commandLine || p.exe).slice(0, 200));
     }
   }
-  for (const p of APPS.flatMap((app) => matchApiProcesses(processes, apiBinDir(REPO_ROOT, app)))) {
+  // A watch host before the API it supervises, so it is gone before it can start that API again.
+  const hosts = APPS.flatMap((app) => matchWatchHosts(processes, apiSourceDir(REPO_ROOT, app)));
+  for (const p of [...hosts, ...APPS.flatMap((app) => matchApiProcesses(processes, apiBinDir(REPO_ROOT, app)))]) {
     if (!targets.has(p.pid)) targets.set(p.pid, (p.commandLine || p.exe).slice(0, 200));
   }
 } catch (err) {
@@ -132,35 +114,4 @@ function liveDevRuns() {
     }
   }
   return runs;
-}
-
-/**
- * Whether verify left an API of this checkout running (`--keep-stack`): it records each service in
- * `.agent-runs/dev-service-<port>.json`, on a port that need not be a dev port.
- */
-function liveServiceRecorded() {
-  const dir = join(REPO_ROOT, DEV_RUN_DIR);
-  if (!existsSync(dir)) return false;
-  return readdirSync(dir)
-    .filter((f) => /^dev-service-\d+\.json$/.test(f))
-    .some((name) => {
-      try {
-        const record = JSON.parse(readFileSync(join(dir, name), "utf8"));
-        return Number.isInteger(record.pid) && isAlive(record.pid);
-      } catch {
-        return false;
-      }
-    });
-}
-
-/** Whether anything listens on one of the dev ports, as `pnpm dev` would have them. */
-async function anyDevPortListening() {
-  let ports;
-  try {
-    ports = readDevPorts({ root: REPO_ROOT });
-  } catch {
-    return true; // a port value that does not parse: look properly rather than guess
-  }
-  const taken = await Promise.all(["proxy", "web", "api"].map(async (key) => !(await isPortFree(ports[key], { timeoutMs: 200 }))));
-  return taken.some(Boolean);
 }

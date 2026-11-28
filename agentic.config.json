@@ -205,6 +205,10 @@
       "identityField": "repoRoot",
       "startTimeoutSeconds": 180,
       "prebuiltBy": "dotnet build",
+      "freshness": {
+        "check": "node scripts/api-fresh.mjs --port {{port}}",
+        "stop": "node scripts/api-fresh.mjs --port {{port}} --stop"
+      },
       "dependsOn": [
         {
           "name": "postgres",
