@@ -22,7 +22,14 @@ edit never restarts the API. A save that breaks a file — invalid JSON, `en.jso
 last good set and logs a warning naming the file; fix it and save again. The languages are the ones the
 API started with: a new `<code>.json` is served only after a restart. Production and the test host
 read the copies embedded in the assembly, exactly as before; both stores share
-`LocalizationResourceParser`, so they flatten a file the same way. In development the web
+`LocalizationResourceParser`, so they flatten a file the same way.
+
+An open page shows the edit by itself: in development the root layout mounts
+`TranslationReloader`, which listens to `GET /localization/resources/changes` (server-sent
+events carrying the store's content version, Development only — 404 anywhere else) and calls
+`router.refresh()` when the version changes. The page keeps its client state; the stream closes
+while the tab is hidden and reconnects with a backoff while the API restarts. The decisions —
+refresh or not, the next delay — are the pure helpers in `i18n/translation-reload.ts`. In development the web
 server also fetches the dictionary uncached for anonymous visitors (`dictionaryFetchInit`), so the
 five-minute public cache never hides the edit.
 

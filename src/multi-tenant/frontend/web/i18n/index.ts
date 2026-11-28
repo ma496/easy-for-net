@@ -12,6 +12,7 @@ export {
 export { i18nConfig, type Locale } from './config'
 export { withLocale, withoutLocale, localeFromPathname } from './locale-path'
 export { decideLocaleGuardTarget, type LocaleGuardInput } from './locale-guard'
+export { decideVersion, nextReconnectDelayMs, parseVersionEventData, translationChangesUrl, type TranslationVersionDecision } from './translation-reload'
 export { enabledLocales, resolveLocale } from './resolve-locale'
 export { decideLocaleRouting, type LocaleRoutingCookies, type LocaleRoutingDecision } from './locale-routing'
 export { useTranslation } from './client'

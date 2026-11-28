@@ -1,4 +1,7 @@
+using System.Buffers.Binary;
 using System.Collections.ObjectModel;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace Backend.Features.Localization.Core;
@@ -38,6 +41,46 @@ sealed class LocalizationSnapshot
     /// <summary>The code in this snapshot matching <paramref name="culture"/> case-insensitively, or <see langword="null"/>.</summary>
     public string? Canonicalize(string culture)
         => Cultures.FirstOrDefault(shipped => string.Equals(shipped, culture, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// The lowercase hex SHA-256 of every culture, key and value in this snapshot. Cultures and keys are
+    /// hashed in ordinal order and every string is length-prefixed, so the result depends on the content
+    /// alone - not on the order files were read in or a dictionary's enumeration order - and no two
+    /// different contents can encode to the same bytes.
+    /// </summary>
+    public string ComputeVersion()
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+
+        foreach (var culture in Cultures.Order(StringComparer.Ordinal))
+        {
+            var resources = _resourcesByCulture[culture];
+            AppendString(hash, culture);
+            AppendInt32(hash, resources.Count);
+
+            foreach (var key in resources.Keys.Order(StringComparer.Ordinal))
+            {
+                AppendString(hash, key);
+                AppendString(hash, resources[key]);
+            }
+        }
+
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
+    private static void AppendString(IncrementalHash hash, string value)
+    {
+        var bytes = Encoding.UTF8.GetBytes(value);
+        AppendInt32(hash, bytes.Length);
+        hash.AppendData(bytes);
+    }
+
+    private static void AppendInt32(IncrementalHash hash, int value)
+    {
+        Span<byte> buffer = stackalloc byte[sizeof(int)];
+        BinaryPrimitives.WriteInt32LittleEndian(buffer, value);
+        hash.AppendData(buffer);
+    }
 }
 
 /// <summary>

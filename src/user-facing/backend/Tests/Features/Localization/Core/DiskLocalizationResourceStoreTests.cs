@@ -17,6 +17,12 @@ public class DiskLocalizationResourceStoreTests : IDisposable
 
     private static readonly TimeSpan WatcherTimeout = TimeSpan.FromSeconds(15);
 
+    /// <summary>How long a signal that should have fired is waited for.</summary>
+    private static readonly TimeSpan SignalTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long a signal that must not fire is given to show it would not.</summary>
+    private static readonly TimeSpan QuietPeriod = TimeSpan.FromMilliseconds(200);
+
     private readonly string _directory = Path.Combine(Path.GetTempPath(), $"easy-for-net-tests-{Guid.NewGuid():N}");
     private readonly CapturingLogger _logger = new();
     private readonly List<DiskLocalizationResourceStore> _stores = [];
@@ -133,6 +139,121 @@ public class DiskLocalizationResourceStoreTests : IDisposable
             store.GetResources(culture).Should().Equal(embedded.GetResources(culture), $"'{culture}' should read the same from disk as embedded");
             store.TryCanonicalize(culture.ToUpperInvariant()).Should().Be(embedded.TryCanonicalize(culture.ToUpperInvariant()));
         }
+    }
+
+    [Fact]
+    public async Task Changing_Reload_Changes_The_Version_And_Signals()
+    {
+        WriteLocale("en", """{ "common": { "save": "Save" } }""");
+        var store = CreateStore(NeverDebounce);
+        var before = store.Version;
+        var changed = store.WaitForChangeAsync(before, TestContext.Current.CancellationToken);
+
+        WriteLocale("en", """{ "common": { "save": "Save now" } }""");
+        store.Reload().Should().BeTrue();
+
+        var signalled = await changed.WaitAsync(SignalTimeout, TestContext.Current.CancellationToken);
+        signalled.Should().Be(store.Version);
+        store.Version.Should().NotBe(before);
+        store.Version.Should().MatchRegex("^[0-9a-f]{64}$", "the version is a lowercase hex SHA-256");
+    }
+
+    [Fact]
+    public async Task Failed_Reload_Leaves_The_Version_And_Does_Not_Signal()
+    {
+        WriteLocale("en", """{ "common": { "save": "Save" } }""");
+        var store = CreateStore(NeverDebounce);
+        var before = store.Version;
+        var changed = store.WaitForChangeAsync(before, TestContext.Current.CancellationToken);
+
+        WriteLocale("en", """{ "common": { "save": "Save" """);
+        store.Reload().Should().BeFalse();
+
+        await Task.Delay(QuietPeriod, TestContext.Current.CancellationToken);
+        changed.IsCompleted.Should().BeFalse("a reload that failed served nothing new");
+        store.Version.Should().Be(before);
+
+        WriteLocale("en", """{ "common": { "save": "Fixed" } }""");
+        store.Reload().Should().BeTrue();
+        (await changed.WaitAsync(SignalTimeout, TestContext.Current.CancellationToken)).Should().Be(store.Version,
+            "the first change after the failure is what the pending wait reports");
+    }
+
+    [Fact]
+    public async Task Unchanged_Save_Leaves_The_Version_And_Does_Not_Signal()
+    {
+        WriteLocale("en", """{ "common": { "save": "Save" } }""");
+        WriteLocale("fr", """{ "common": { "save": "Enregistrer" } }""");
+        var store = CreateStore(NeverDebounce);
+        var before = store.Version;
+        var changed = store.WaitForChangeAsync(before, TestContext.Current.CancellationToken);
+
+        WriteLocale("en", """{ "common": { "save": "Save" } }""");
+        store.Reload().Should().BeTrue();
+        WriteLocale("fr", """
+            {
+              "common": {
+                "save": "Enregistrer"
+              }
+            }
+            """);
+        store.Reload().Should().BeTrue();
+
+        await Task.Delay(QuietPeriod, TestContext.Current.CancellationToken);
+        changed.IsCompleted.Should().BeFalse("a save that changed no culture, key or value is not a change");
+        store.Version.Should().Be(before);
+    }
+
+    [Fact]
+    public void Same_Files_Give_The_Same_Version_In_Every_Store()
+    {
+        WriteLocale("en", """{ "common": { "save": "Save", "cancel": "Cancel" } }""");
+        WriteLocale("fr", """{ "common": { "save": "Enregistrer", "cancel": "Annuler" } }""");
+
+        var first = CreateStore(NeverDebounce);
+        var second = CreateStore(NeverDebounce);
+
+        second.Version.Should().Be(first.Version, "the version depends on the content alone, so it survives a restart");
+    }
+
+    [Fact]
+    public void Key_And_Value_Split_Differently_Give_Different_Versions()
+    {
+        WriteLocale("en", """{ "a": "bc" }""");
+        var first = CreateStore(NeverDebounce);
+        var firstVersion = first.Version;
+
+        WriteLocale("en", """{ "ab": "c" }""");
+        var second = CreateStore(NeverDebounce);
+
+        second.Version.Should().NotBe(firstVersion, "every string is length-prefixed, so no two contents encode alike");
+    }
+
+    [Fact]
+    public async Task Wait_With_A_Stale_Version_Completes_At_Once()
+    {
+        WriteLocale("en", """{ "common": { "save": "Save" } }""");
+        var store = CreateStore(NeverDebounce);
+
+        var current = await store.WaitForChangeAsync("stale", TestContext.Current.CancellationToken);
+
+        current.Should().Be(store.Version);
+    }
+
+    [Fact]
+    public async Task Dispose_Cancels_A_Pending_Wait_And_Later_Ones()
+    {
+        WriteLocale("en", """{ "common": { "save": "Save" } }""");
+        var store = CreateStore(NeverDebounce);
+        var pending = store.WaitForChangeAsync(store.Version, TestContext.Current.CancellationToken);
+
+        store.Dispose();
+
+        var waitPending = async () => await pending.WaitAsync(SignalTimeout, TestContext.Current.CancellationToken);
+        await waitPending.Should().ThrowAsync<OperationCanceledException>();
+        var waitAfter = async () => await store.WaitForChangeAsync(store.Version, TestContext.Current.CancellationToken)
+                                               .WaitAsync(SignalTimeout, TestContext.Current.CancellationToken);
+        await waitAfter.Should().ThrowAsync<OperationCanceledException>();
     }
 
     public void Dispose()

@@ -1,4 +1,4 @@
-import { ProviderComponent, TranslationProvider, LocaleGuard, ThemeScript } from '@/components/layouts'
+import { ProviderComponent, TranslationProvider, LocaleGuard, ThemeScript, TranslationReloader } from '@/components/layouts'
 import { Geist, Geist_Mono } from 'next/font/google'
 import { getDictionary, i18nConfig, type Locale, getServerTranslation } from '@/i18n'
 import { getHostTenant } from '@/lib/server/host-tenant'
@@ -52,6 +52,7 @@ export default async function RootLayout({
       <body className={`${geistSans.variable} ${geistMono.variable}`} suppressHydrationWarning={true}>
         <TranslationProvider dictionary={dictionary}>
           <LocaleGuard urlLocale={lang} servedCulture={dictionary.culture} defaultCulture={dictionary.defaultCulture} languages={dictionary.languages} />
+          {process.env.NODE_ENV === 'development' && <TranslationReloader />}
           <ProviderComponent>
             {hostTenant.kind === 'unknownHost' ? (
               <UnknownHost platformUrl={hostTenant.platformUrl} tenantUrlTemplate={hostTenant.tenantUrlTemplate} visitorHost={hostTenant.visitorHost} />

@@ -1,4 +1,4 @@
-import { ProviderComponent, TranslationProvider, LocaleGuard, ThemeScript } from '@/components/layouts'
+import { ProviderComponent, TranslationProvider, LocaleGuard, ThemeScript, TranslationReloader } from '@/components/layouts'
 import { Inter, Instrument_Serif, JetBrains_Mono } from 'next/font/google'
 import { getDictionary, i18nConfig, type Locale, getServerTranslation } from '@/i18n'
 
@@ -51,6 +51,7 @@ export default async function RootLayout({
       <body className={`${inter.variable} ${instrumentSerif.variable} ${jetBrainsMono.variable}`} suppressHydrationWarning={true}>
         <TranslationProvider dictionary={dictionary}>
           <LocaleGuard urlLocale={lang} servedCulture={dictionary.culture} defaultCulture={dictionary.defaultCulture} languages={dictionary.languages} />
+          {process.env.NODE_ENV === 'development' && <TranslationReloader />}
           <ProviderComponent>{children}</ProviderComponent>
         </TranslationProvider>
       </body>

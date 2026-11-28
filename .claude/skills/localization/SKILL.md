@@ -24,6 +24,13 @@ API started with: a new `<code>.json` is served only after a restart. Production
 read the copies embedded in the assembly, exactly as before; both stores share
 `LocalizationResourceParser`, so they flatten a file the same way.
 
+An open page shows the edit by itself: in development the root layout mounts
+`TranslationReloader`, which listens to `GET /localization/resources/changes` (server-sent
+events carrying the store's content version, Development only — 404 anywhere else) and calls
+`router.refresh()` when the version changes. The page keeps its client state; the stream closes
+while the tab is hidden and reconnects with a backoff while the API restarts. The decisions —
+refresh or not, the next delay — are the pure helpers in `i18n/translation-reload.ts`.
+
 ## How a request is translated
 
 `GET /localization/resources/{culture}` (anonymous) returns

@@ -11,10 +11,12 @@ namespace Backend.Features.Localization.Core;
 /// Every read is answered from one immutable <see cref="LocalizationSnapshot"/> held in a volatile
 /// field and replaced whole, so a reader never sees half of a reload. Saves arrive as bursts of
 /// watcher events (an editor's temporary file, a rename, several writes), so a reload waits until no
-/// event has arrived for the debounce interval.
+/// event has arrived for the debounce interval. Each snapshot's content hash is its
+/// <see cref="Version"/>; a reload that leaves it unchanged - a save of identical content - publishes
+/// nothing and wakes no <see cref="WaitForChangeAsync"/> waiter.
 /// </remarks>
 [NoDirectUse]
-public sealed class DiskLocalizationResourceStore : ILocalizationResourceStore, IDisposable
+public sealed class DiskLocalizationResourceStore : ILocalizationResourceStore, ILocalizationResourceChanges, IDisposable
 {
     private const string FileExtension = ".json";
 
@@ -29,6 +31,8 @@ public sealed class DiskLocalizationResourceStore : ILocalizationResourceStore, 
     private readonly Timer _debounceTimer;
     private readonly FileSystemWatcher? _watcher;
     private volatile LocalizationSnapshot _snapshot;
+    private volatile string _version;
+    private TaskCompletionSource<string> _changed = NewChangeSignal();
     private bool _disposed;
 
     /// <summary>
@@ -44,6 +48,7 @@ public sealed class DiskLocalizationResourceStore : ILocalizationResourceStore, 
 
         _snapshot = LocalizationResourceParser.Parse(CultureFilesOnDisk().Select(SourceFor), _directory);
         _cultures = _snapshot.Cultures;
+        _version = _snapshot.ComputeVersion();
 
         _debounceTimer = new Timer(_ => Reload(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _watcher = StartWatcher();
@@ -60,6 +65,31 @@ public sealed class DiskLocalizationResourceStore : ILocalizationResourceStore, 
 
     /// <inheritdoc />
     public string? TryCanonicalize(string culture) => _snapshot.Canonicalize(culture);
+
+    /// <inheritdoc />
+    public string Version => _version;
+
+    /// <inheritdoc />
+    public Task<string> WaitForChangeAsync(string knownVersion, CancellationToken cancellationToken)
+    {
+        Task<string> changed;
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return Task.FromCanceled<string>(new CancellationToken(canceled: true));
+            }
+
+            if (!string.Equals(_version, knownVersion, StringComparison.Ordinal))
+            {
+                return Task.FromResult(_version);
+            }
+
+            changed = _changed.Task;
+        }
+
+        return changed.WaitAsync(cancellationToken);
+    }
 
     /// <summary>
     /// Re-reads the startup cultures' files and, when every one parses, serves the new snapshot.
@@ -104,7 +134,10 @@ public sealed class DiskLocalizationResourceStore : ILocalizationResourceStore, 
         }
     }
 
-    /// <summary>Stops watching; nothing reloads after this returns.</summary>
+    /// <summary>
+    /// Stops watching and cancels every pending <see cref="WaitForChangeAsync"/>; nothing reloads after
+    /// this returns.
+    /// </summary>
     public void Dispose()
     {
         lock (_gate)
@@ -115,6 +148,7 @@ public sealed class DiskLocalizationResourceStore : ILocalizationResourceStore, 
             }
 
             _disposed = true;
+            _changed.TrySetCanceled();
         }
 
         _watcher?.Dispose();
@@ -122,14 +156,35 @@ public sealed class DiskLocalizationResourceStore : ILocalizationResourceStore, 
     }
 
     /// <summary>
-    /// Makes <paramref name="snapshot"/> the one every read is answered from. The single point a new
-    /// snapshot enters the store, called under <see cref="_gate"/>.
+    /// Makes <paramref name="snapshot"/> the one every read is answered from and wakes every
+    /// <see cref="WaitForChangeAsync"/> waiter with its version - unless its content is what is served
+    /// already, when nothing changes. The single point a new snapshot enters the store, called under
+    /// <see cref="_gate"/>.
     /// </summary>
     private void Publish(LocalizationSnapshot snapshot)
     {
+        var version = snapshot.ComputeVersion();
+        if (string.Equals(version, _version, StringComparison.Ordinal))
+        {
+            _logger.LogDebug("The locale files in {Directory} were saved unchanged.", _directory);
+            return;
+        }
+
         _snapshot = snapshot;
+        _version = version;
+
+        // Swapped before it is completed, so a waiter woken by it that asks again waits for the next
+        // change rather than being handed this one twice. Its continuations run asynchronously, never
+        // inline under the gate.
+        var changed = _changed;
+        _changed = NewChangeSignal();
+        changed.TrySetResult(version);
+
         _logger.LogInformation("Reloaded the locale files in {Directory}.", _directory);
     }
+
+    private static TaskCompletionSource<string> NewChangeSignal()
+        => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>Logs, once per culture, a locale file added since startup - serving it needs a restart.</summary>
     private void ReportNewCultures()
