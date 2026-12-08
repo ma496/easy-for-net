@@ -18,9 +18,9 @@ import { normalizeRoot } from "./api-identity.mjs";
 export const STACK_RECORD = ".agent-runs/stack.json";
 
 /**
- * Where a failed `stack up` is written down. It outlives `stack down` on purpose: the runner
- * reads it after the session to tell "the reviewer skipped the browser" from "there was no app
- * to open", and only the second excuses a review read from code.
+ * Where a failed `stack up` is written down. It outlives `stack down` on purpose, so after
+ * the review it still says why there was no app to open — the one reason a page may be
+ * reviewed from code.
  */
 export const STACK_FAILURE = ".agent-runs/stack-failure.json";
 
@@ -104,23 +104,6 @@ export const STACK_LOCK = ".agent-runs/stack.lock";
 export function lockVerdict(lock, isAlive) {
   const pid = lock && typeof lock === "object" ? lock.pid : null;
   return Number.isInteger(pid) && isAlive(pid) ? "wait" : "take-over";
-}
-
-/** Image files a screenshot can be saved as. */
-const IMAGE = /\.(png|jpe?g|webp)$/i;
-
-/**
- * Screenshots a browser check left at the repository root. A screenshot given a bare file name
- * is written there rather than into the task's folder, and the root is not ignored, so left alone
- * it would join the task's diff and its commit. Reads `git status --porcelain` lines and returns
- * the untracked image files directly at the root — nothing in a folder, nothing tracked.
- */
-export function strayScreenshots(porcelain) {
-  return String(porcelain ?? "")
-    .split(/\r?\n/)
-    .filter((line) => line.startsWith("?? "))
-    .map((line) => line.slice(3).trim().replace(/^"|"$/g, ""))
-    .filter((path) => path && !/[\/]/.test(path) && IMAGE.test(path));
 }
 
 /**

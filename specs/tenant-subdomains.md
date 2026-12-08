@@ -1,4 +1,5 @@
 Serve each tenant on its own subdomain and the platform on app.<domain>, with one session per host
+Status: done
 
 Today the URL never names a tenant. The tenant is chosen at sign-in, from the optional
 `TenantIdentifier` field or the account's single membership, and is stored in the session

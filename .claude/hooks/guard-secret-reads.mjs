@@ -5,7 +5,7 @@
  * The shell guard stops `cat .env`; `settings.json` denies the Read tool on `./.env` alone.
  * That left the Read tool free to open `.env.production` or a per-environment
  * `appsettings.*.json` — the very files the shell guard calls live credentials — and an
- * unattended run with permissions bypassed would do it without asking. Permission `deny`
+ * session with permissions bypassed would do it without asking. Permission `deny`
  * rules cannot carve out the shared `.env.example`, so the rule lives here, where it runs in
  * every permission mode.
  *

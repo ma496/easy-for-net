@@ -27,7 +27,7 @@ export function commandParts(command) {
  *
  * `pnpm verify --full` hands the script `--full`, but `pnpm verify -- --full` (the npm habit)
  * hands it `--`, `--full`: pnpm passes the separator through. Left in, it reads as an unknown
- * flag — and stops the runner answering a lead's verify, which forwards only known flags.
+ * flag.
  */
 export function scriptArgs(argv = process.argv) {
   const args = argv.slice(2);
@@ -196,9 +196,8 @@ function killOne(pid) {
  * `killTree`, and then every process that was below `pid` when it was called, one by one.
  *
  * `taskkill /T` follows the tree as it stands while it walks it, and stops where a link is
- * already broken or a process refuses — and a session's background shells, test hosts and
- * servers are exactly the processes that keep a stopped attempt's pipes open, so the runner
- * waited on them for hours. The table is read first, so what was below the session is known
+ * already broken or a process refuses — and background shells, test hosts and servers are
+ * exactly the processes that outlive a stopped parent. The table is read first, so what was below the session is known
  * before anything in the middle of the tree dies.
  */
 export function killTreeHard(pid) {
@@ -211,72 +210,3 @@ export function killTreeHard(pid) {
   return stopped || below.length > 0;
 }
 
-/**
- * Run a command to completion with a hard deadline, asynchronously.
- *
- * `spawnSync`'s own timeout kills only the process it started — the shell or `node`, not the
- * `dotnet test` beneath it — and then waits for pipes the survivors still hold. This kills the
- * whole tree at the deadline, and stops waiting on the pipes a short grace after the process
- * itself has exited, so a hung check costs its timeout and nothing more.
- *
- * @returns {Promise<{status: number, stdout: string, stderr: string, timedOut: boolean, error?: Error}>}
- */
-export function runWithDeadline(cmd, args = [], { timeoutMs, maxBytes = 64 * 1024 * 1024, graceMs = 15_000, ...options } = {}) {
-  return new Promise((resolve) => {
-    let child;
-    try {
-      child = spawnPortable(cmd, args, { ...options, stdio: ["ignore", "pipe", "pipe"], detached: !IS_WINDOWS });
-    } catch (error) {
-      resolve({ status: 1, stdout: "", stderr: "", timedOut: false, error });
-      return;
-    }
-    const out = [];
-    const err = [];
-    let bytes = 0;
-    const collect = (sink) => (chunk) => {
-      if (bytes >= maxBytes) return;
-      bytes += chunk.length;
-      sink.push(chunk);
-    };
-    child.stdout.on("data", collect(out));
-    child.stderr.on("data", collect(err));
-
-    let timedOut = false;
-    let settled = false;
-    let exitCode = null;
-    let grace = null;
-    const finish = (status, error) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(deadline);
-      clearTimeout(grace);
-      resolve({
-        status,
-        stdout: Buffer.concat(out).toString("utf8"),
-        stderr: Buffer.concat(err).toString("utf8"),
-        timedOut,
-        ...(error ? { error } : {}),
-      });
-    };
-    const deadline = Number.isFinite(timeoutMs)
-      ? setTimeout(() => {
-          timedOut = true;
-          killTreeHard(child.pid);
-          // Whatever still holds the pipes is not worth waiting for once the deadline has passed.
-          grace = setTimeout(() => {
-            child.stdout.destroy();
-            child.stderr.destroy();
-            finish(exitCode ?? 1);
-          }, graceMs);
-        }, Math.max(0, timeoutMs))
-      : null;
-    child.on("error", (error) => finish(1, error));
-    child.on("exit", (code) => {
-      exitCode = code ?? 1;
-      // An orphan that inherited the pipes keeps "close" from ever firing; give the output a
-      // moment to drain, then stop waiting for it.
-      if (!grace) grace = setTimeout(() => finish(exitCode), graceMs);
-    });
-    child.on("close", (code) => finish(timedOut ? (exitCode ?? code ?? 1) : (code ?? exitCode ?? 1)));
-  });
-}

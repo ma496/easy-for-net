@@ -6,7 +6,7 @@
  *   pnpm pr --open # print and open it in the browser
  *
  * It opens nothing on the forge by itself and never merges: creating the pull request is
- * a click, or `auto-ship.mjs` with the GitHub CLI installed.
+ * a click on the page it prints.
  */
 import { spawnSync } from "node:child_process";
 import { BASE_BRANCH } from "./lib/project-config.mjs";

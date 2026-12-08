@@ -1,4 +1,5 @@
 Add a typed settings system with platform and tenant overrides, starting with sign-in and email
+Status: done
 
 Today `Signin` and `EmailSettings` are `appsettings.json` sections bound to `SigninSetting` and
 `EmailSetting` through `IOptions`. Changing either needs a redeploy, and neither can differ between

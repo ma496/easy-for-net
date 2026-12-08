@@ -10,9 +10,8 @@ import { test } from "node:test";
  * `node --check` parses a file; it does not run it, so a module-level `ReferenceError` —
  * a constant used above its definition, an import that was never added — passes the check
  * and passes the gate, then throws on the first real invocation. That happened: a
- * MEMORY_DIR line referencing a ROOT that did not exist in that file crashed
- * `agent-run.mjs` instantly, and because nothing in the gate executes these scripts, an
- * unattended drain failed every task it picked up before anyone noticed.
+ * constant referencing a ROOT that did not exist in that file crashed a script instantly,
+ * and because nothing in the gate executes these scripts, nobody noticed until it was run.
  *
  * These tests are cheap and shallow on purpose. They run each script in a mode that does
  * no work — no argument, or an explicit help/list — and assert only that the module
@@ -20,25 +19,15 @@ import { test } from "node:test";
  *
  * `verify.mjs` is deliberately absent: it has no help flag and treats an unknown one as a
  * normal run, so including it would run the whole gate inside the gate. It is also the
- * script hardest to break unnoticed, since every commit and every task invokes it.
+ * script hardest to break unnoticed, since every commit invokes it.
  */
 const SCRIPTS = resolve(join(dirname(fileURLToPath(import.meta.url)), ".."));
 
 /** Each entry script, and an invocation that must not do any work. */
 const ENTRIES = [
-  { file: "agent-run.mjs", args: [] },
-  { file: "agent-queue.mjs", args: ["list"] },
-  { file: "record-lesson.mjs", args: ["--list"] },
-  { file: "record-build.mjs", args: [] },
-  { file: "run-journal.mjs", args: [] },
-  { file: "schedule-drain.mjs", args: ["status"] },
   { file: "open-pr.mjs", args: [] },
-  { file: "auto-ship.mjs", args: [] },
-  { file: "loop.mjs", args: ["--dry-run"] },
-  { file: "claude-contract.mjs", args: ["--help"] },
   { file: "stop-api.mjs", args: ["--list"] },
   { file: "deploy-vps.mjs", args: ["--help"] },
-  { file: "monitor.mjs", args: ["--help"] },
   { file: "dev-proxy.mjs", args: ["--help"] },
   { file: "stack.mjs", args: ["status"] },
 ];

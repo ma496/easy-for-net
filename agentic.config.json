@@ -4,7 +4,6 @@
     "branch": null,
     "baseBranch": null,
     "workflow": "solo",
-    "coAuthor": null,
     "githubAccount": null,
     "conventions": [
       "Features are isolated vertical slices: a type under Features/X never references a type under Features/Y unless that type is marked [AllowOutside]. Cross-feature access goes through a service interface, never through another feature's entities — the architecture tests fail the gate otherwise.",
@@ -34,11 +33,6 @@
   "tests": {
     "roots": ["scripts/tests"],
     "pattern": "\\.test\\.mjs$"
-  },
-  "docs": {
-    "guide": "CLAUDE.md",
-    "builds": "docs/builds",
-    "capabilities": "docs/capabilities"
   },
   "departments": [
     {
@@ -89,8 +83,12 @@
       "match": [
         "^\\.claude/(hooks|settings|agents|commands)",
         "^agentic\\.config\\.json$",
-        "^scripts/(agent-run|agent-queue|auto-ship|verify|gate|gh-token)\\.mjs$",
-        "^scripts/lib/(departments|project-config|stage-paths|changed-paths|gate-scope|stream-render|claude-events|attempt-outcome|gh-account)\\.mjs$",
+        "^\\.mcp\\.json$",
+        "^scripts/(verify|gate|owes|gh-token|open-pr|deploy-vps|pg-ready|redis-ready|stack)\\.mjs$",
+        "^scripts/lib/(departments|project-config|changed-paths|gate-scope|gh-account|mcp-connections|deploy-vps)\\.mjs$",
+        "^scripts/mcp/",
+        "^scripts/deploy/",
+        "^\\.claude/skills/commit/",
         "^src/(?:[^/]+/)?backend/Source/Permissions/",
         "^src/(?:[^/]+/)?backend/Source/Features/(Identity|Tenancy)/",
         "^src/(?:[^/]+/)?backend/Source/Program\\.cs$",
@@ -111,7 +109,7 @@
       "order": 1,
       "browser": "required",
       "match": ["^src/(?:[^/]+/)?frontend/web/(app|components)/(?!.*\\.test\\.tsx$).*\\.tsx$"],
-      "why": "Layout, hierarchy and states are judged by eye, and nothing else in the loop looks — so it opens the built page in the browser (`pnpm stack up`) unless it states why nothing renders differently."
+      "why": "Layout, hierarchy and states are judged by eye, and nothing else looks — so it opens the built page in the browser (`pnpm stack up`) unless it states why nothing renders differently."
     },
     {
       "agent": "code-reviewer",
@@ -183,7 +181,7 @@
       "why": "A public page's metadata is a SeoPage row resolved through a cache on both the API and the web server; a page that hardcodes it, or a write that skips invalidation, serves stale or missing tags."
     }
   ],
-  "unownedPaths": ["^\\.agent-queue/", "^\\.agent-runs/", "^docs/builds/"],
+  "unownedPaths": ["^\\.agent-runs/", "^docs/builds/"],
   "verify": {
     "gate": "node scripts/gate.mjs --changed",
     "checks": [
@@ -223,30 +221,6 @@
         }
       ]
     }
-  },
-  "cycle": {
-    "preflight": [
-      {
-        "name": "Postgres",
-        "healthyWhen": "node scripts/pg-ready.mjs Testing",
-        "whenMissing": "start the PostgreSQL service (`docker compose up -d`) — the backend tests and live checks need it, so every task fails its gate until it is up"
-      },
-      {
-        "name": "Redis",
-        "healthyWhen": "node scripts/redis-ready.mjs",
-        "whenMissing": "start Redis (`docker compose up -d`) — the live check starts the API, which keeps its sessions there, so every API task fails its verify until it is up"
-      }
-    ],
-    "observe": null,
-    "observeNeeds": []
-  },
-  "budget": {
-    "attempts": 3,
-    "maxTurns": 350,
-    "maxMinutesPerAttempt": 120,
-    "maxMinutesPerTask": 240,
-    "settleSeconds": 60,
-    "model": "opus"
   },
   "hooks": {
     "deniedCommands": [

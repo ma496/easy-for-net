@@ -38,8 +38,8 @@ Run `/ship`: it runs the full verify once, reviews the diff with every reviewer
 `pnpm owes` names, then commits.
 
 If the cause was a trap an unrelated future task would fall into too — not this bug's
-details, the general shape — record it for the task loop:
-`node scripts/record-lesson.mjs --title "…" --scope <area> --body "…"`.
+details, the general shape — record it as a lesson in `.claude/memory/lessons/<slug>.md`
+(the format is in `.claude/memory/README.md`) and commit it with the fix.
 
 ## 6. Report
 

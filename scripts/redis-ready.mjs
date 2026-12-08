@@ -6,7 +6,7 @@
  *   node scripts/redis-ready.mjs Testing      # probes the ones appsettings.Testing.json names
  *
  * Prints "ready host:port" and exits 0 when it is, prints nothing and exits 1 when it is not.
- * The printed line matters: verify.mjs and loop.mjs read a dependency as healthy when its
+ * The printed line matters: verify.mjs reads a dependency as healthy when its
  * probe writes to stdout. Only a TCP connection is attempted — no credentials are read and no
  * command is sent, so the probe is safe to run on a timer and never touches what Redis holds.
  */

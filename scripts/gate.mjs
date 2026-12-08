@@ -93,12 +93,11 @@ const TOOL_PATHS = [/^tool\//, /^global\.json$/, /^[^/]+\.slnx?$/, ...apps.map((
 const ENGINE = [/^scripts\//, /^agentic\.config\.json$/, /^package(-lock)?\.json$/, /^\.mcp\.json$/];
 const HOOKS = [/^\.claude\/hooks\//, /^\.claude\/settings\.json$/, /^\.claude\/statusline\.mjs$/, /^scripts\/lib\//, /^agentic\.config\.json$/];
 
-/** Paths no step needs to see: prose, queue bookkeeping, run records, editor settings. */
+/** Paths no step needs to see: prose, run records, editor settings. */
 const INERT = [
   /\.md$/,
   /^docs\//,
   /^specs\//,
-  /^\.agent-queue\//,
   /^\.agent-runs\//,
   /^\.claude\/memory\//,
   /^\.claude\/settings\.local\.json$/,
@@ -144,7 +143,7 @@ const webSteps = (app) => {
       args: ["install", "--frozen-lockfile"],
       cwd: app.webDir,
       watches: WEB_TESTS,
-      // Only on a fresh checkout — an unattended run cannot type it, and without it every
+      // Only on a fresh checkout — a session cannot always type it, and without it every
       // later web step fails for a reason that has nothing to do with the change.
       when: () => !existsSync(join(app.webDir, "node_modules")),
     },

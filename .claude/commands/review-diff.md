@@ -17,7 +17,7 @@ Beyond ordinary correctness, check:
   feature exists on both the API and the web side.
 - **The conventions a compiler cannot catch** — the ones listed in the config, by hand.
 - **Weakened checks** — a loosened type, a deleted assertion, a narrowed test, a widened
-  guard pattern. This is the failure mode that makes an unattended loop untrustworthy.
+  guard pattern. This is the failure mode that makes a green gate untrustworthy.
 - **Secrets** — no credentials from the per-environment settings or env files inlined, no
   keys in committed files.
 - **Blast radius** — anything that reaches another tenant's data, or that ships to every

@@ -60,7 +60,7 @@ The API that `verify` starts for the live check waits on `scripts/pg-ready.mjs` 
 
 ## GitHub account
 
-Each developer chooses the account `gh` acts as in their clone with `git config agentic.githubAccount <login>` (never committed; `--global` or an `includeIf` block works too), falling back to the shared `project.githubAccount` in `agentic.config.json` (`null` here) and, with neither, to whatever account `gh auth switch` made active globally. The chosen account's token, read from the OS keyring by `gh auth token --user` (`scripts/gh-token.mjs`, `scripts/lib/gh-account.mjs`), is exported as `GH_TOKEN`. In Claude Code the SessionStart hook `.claude/hooks/gh-account.mjs` writes it to `$CLAUDE_ENV_FILE`, so every shell command of the session uses it (`pnpm pr`, `pnpm auto:ship` and `claude -p` runs included); when that account is not signed in to `gh` on the machine, `gh` stays on the global account and the session start says so. Terminal setup (direnv's `.envrc`, the PowerShell profile hook) is in `README.md` under "GitHub account" — never switch the global account with `gh auth switch`.
+Each developer chooses the account `gh` acts as in their clone with `git config agentic.githubAccount <login>` (never committed; `--global` or an `includeIf` block works too), falling back to the shared `project.githubAccount` in `agentic.config.json` (`null` here) and, with neither, to whatever account `gh auth switch` made active globally. The chosen account's token, read from the OS keyring by `gh auth token --user` (`scripts/gh-token.mjs`, `scripts/lib/gh-account.mjs`), is exported as `GH_TOKEN`. In Claude Code the SessionStart hook `.claude/hooks/gh-account.mjs` writes it to `$CLAUDE_ENV_FILE`, so every shell command of the session uses it (`pnpm pr` included); when that account is not signed in to `gh` on the machine, `gh` stays on the global account and the session start says so. Terminal setup (direnv's `.envrc`, the PowerShell profile hook) is in `README.md` under "GitHub account" — never switch the global account with `gh auth switch`.
 
 ## MCP servers
 
@@ -254,108 +254,81 @@ Adding a language means a resource file `Features/Localization/Core/Resources/<c
 
 ## Spec-driven development
 
-Work is described in `specs/` and built by an unattended loop. Saving a markdown file there is
-starting development: the planner splits it into tasks in `.agent-queue/todo/` (with
-`Depends-on:` ordering), and the runner builds them one at a time on the work branch — brief →
-`claude -p` → `pnpm verify` → required reviews → commit. `specs/TEMPLATE.md` is a worked example;
-`specs/README.md` says what makes a brief work; `docs/AGENTIC_WORKFLOW.md` is the whole mechanism.
-The loop reads diffs and commits, so the project must be a git repository; it is created as one with a
-first commit, and when git was missing then, run `git init` and make that first commit before the loop runs.
+Work is described in `specs/` and built **interactively**, in a Claude Code session, with three
+commands. The spec file holds the design and a `Status:` line (`draft` → `planned` → `building` →
+`done`). Its tasks are one file each in the git-ignored `.tasks/`:
+- `doing/<spec>/<NN>-<slug>.md` while planned;
+- `done/<spec>/` once committed;
+- `failed/<spec>/` when a build stopped on it, with a `## Failure` section saying why.
 
-```sh
-pnpm queue add "<task>"             # queue one task directly
-pnpm queue plan                     # turn new specs/*.md into tasks, without building
-pnpm queue drain                    # build everything runnable, serially
-pnpm queue                          # what is waiting, blocked, done or failed
-pnpm auto "<task>"                  # build one task now, outside the queue
-pnpm loop                           # preflight → observe → plan → drain → report
-pnpm schedule install               # run the loop on a timer (Task Scheduler / launchd)
-pnpm auto:status                    # every attempt, its turns, cost and why it failed
-pnpm monitor                        # read-only web page: tasks by lane per spec, live stream of the run (127.0.0.1:4000)
-pnpm lessons                        # what past runs recorded for future ones
-pnpm owes                           # which reviews and skills the working tree's change owes (the runner's rule)
-pnpm pr                             # the pull-request URL for the current branch
-pnpm test:claude-contract           # check the installed Claude CLI still emits what the runner reads
+Nothing builds a spec on its own. `specs/README.md` says what makes a spec work and shows the task-file
+shape, and `specs/TEMPLATE.md` is a worked example. The commands read diffs and commit, so the project
+must be a git repository; it is created as one with a first commit, and when git was missing then, run
+`git init` and make that first commit before building a spec.
+
+```text
+/spec <what you want built>     # read the code, ask what changes the work, write specs/<name>.md (draft)
+/spec-plan specs/<name>.md      # split it into ordered task files under .tasks/doing/<name>/ (planned)
+/spec-build specs/<name>.md     # build every open task in order, committing each and moving it to .tasks/done/ (building → done)
 ```
 
-- **`agentic.config.json` is the one project-specific file.** It names the conventions every brief
-  repeats, the departments (which agent owns which paths), the skills a diff owes, the gate and live
-  checks, the service verify starts, and the hook rules. `scripts/lib/project-config.mjs` reads it;
-  the rest of `scripts/` is stack-agnostic, except `gate.mjs`, `serve-api.mjs`, `api-fresh.mjs`, `stack.mjs`, `stop-api.mjs`, `stop-app.mjs`,
-  `pg-ready.mjs`, `redis-ready.mjs` and `smoke.mjs`, which are how this stack builds and runs.
-- **Delegation is checked, not trusted.** The departments a change owes are derived from its finished
-  diff and compared with the subagents actually seen in the run's stream: `ui-ux-reviewer` designs a
-  screen first; `data-engineer`, `backend-engineer`, `frontend-engineer` build; `qa-engineer`,
-  `security-reviewer` (when owned paths changed) and `code-reviewer` (unless the diff is markdown
-  outside `.claude/` alone, `exceptWhenOnly`) review together, in one tier. A retry keeps the design and build
-  delegations of the run's earlier attempts, since their work is still in the tree; a review counts
-  only in the attempt it judged. The agents are in `.claude/agents/`.
+```sh
+pnpm owes                           # which reviews and skills the working tree's change owes
+pnpm pr                             # the pull-request URL for the current branch
+```
+
+- **`/spec-build` runs `/feature`'s stages for each task.** `ui-ux-reviewer` designs a screen first;
+  `data-engineer`, `backend-engineer` and `frontend-engineer` build their areas (one task covers a
+  feature's API and its screen, the data and backend engineers finishing before the frontend engineer
+  builds against what they produced); then `pnpm verify --autostart --scope working`; then every reviewer
+  `pnpm owes` names (`qa-engineer` and `code-reviewer` always, unless the diff is markdown outside
+  `.claude/` alone, `exceptWhenOnly`; `security-reviewer` and `ui-ux-reviewer` when their paths changed).
+  Each CHANGES NEEDED is fixed and sent back to its reviewer before the commit. A task is committed
+  through the `commit` skill with a `Task: <spec>/<NN>` trailer. `git log --grep "Task: <spec>/"` lists
+  what a spec produced. That is the shared record, since `.tasks/` is never committed, and `/spec-build`
+  counts every task with such a commit as done. It stops on a red verify it cannot fix, a finding that
+  needs a scope change or a missing decision. When it stops, it moves the task to `.tasks/failed/`.
+  Running it again resumes at the first open task, a failed one included.
 - **A changed screen is looked at, in the browser.** `ui-ux-reviewer`'s review is `"browser": "required"`:
-  when the diff owes it, the lead runs `pnpm stack up` just before that tier — the API, `next dev` and the dev
-  proxy, detached on free ports — and runs `pnpm stack down` as soon as the tier has reported (the runner stops
-  a stack the session left running). The session has one browser, so the UI reviewer goes first, on its own,
-  and the rest of the tier (with `qa-engineer`, which may use the browser for a flow a person walks through)
-  follows once it has reported; two delegations whose browser calls overlap are refused. The reviewer's last
-  review must open the page, take a screenshot and close the browser, or say in its own words
-  `BROWSER: NOT NEEDED — <reason>` when nothing renders differently — a waiver the lead named in a delegation
-  or follow-up is refused. A failed `stack up` excuses a review read from code only after the runner has tried
-  `stack up` itself and failed too. Screenshots land in `.playwright-mcp/<branch>/<spec>/<task>/` (`manual/`
-  outside a run); the runner moves any saved at the repository root there, and the build record lists them.
+  when the diff owes it, the session runs `pnpm stack up` just before the reviews — the API, `next dev`
+  and the dev proxy, detached on free ports — and `pnpm stack down` as soon as they have reported. The
+  session has one browser, so the UI reviewer goes first, on its own, and the rest of the reviewers (with
+  `qa-engineer`, which may use the browser for a flow a person walks through) follow once it has
+  reported. Its review opens the page, takes a screenshot and closes the browser, or says in its own
+  words `BROWSER: NOT NEEDED — <reason>` when nothing renders differently. A page is reviewed from code
+  only when `pnpm stack up` failed, and the review says so. Screenshots land in
+  `.playwright-mcp/<branch>/interactive/`.
+- **`agentic.config.json` is the one project-specific file.** It names the conventions, the
+  departments (which agent owns which paths, which `pnpm owes` reads), the skills a diff owes, the gate
+  and live checks, the service verify starts, and the hook rules. `scripts/lib/project-config.mjs`
+  reads it. The rest of `scripts/` is stack-agnostic, except `gate.mjs`, `serve-api.mjs`, `api-fresh.mjs`,
+  `stack.mjs`, `stop-api.mjs`, `stop-app.mjs`, `pg-ready.mjs`, `redis-ready.mjs` and `smoke.mjs`, which are
+  how this stack builds and runs.
 - **Solo or team** is `project.workflow`. `solo` (the default) builds on whatever branch is checked
-  out, the base branch included. `team` never plans or builds on the base branch — `queue plan`/`drain`,
-  `loop`, `auto` and `schedule install` refuse there — so each spec is written, planned and built on a
-  branch of its own and reaches the base through a pull request. `specs/`, `.agent-queue/todo/` and
-  `.agent-queue/planned/` are tracked (planning commits them as `Plan <spec>`); `doing/`, `done/` and `failed/`
-  are per machine and gitignored. A task has landed when a commit reachable from HEAD names it on a
-  `Task:` line, which survives a rebase or squash merge. Each spec's tasks live in a folder named for
-  the spec (`adhoc` for hand-queued tasks) and a task's identity is `<spec>/<name>`, so every spec
-  numbers from `01-`; planning an edited spec again numbers on past the names it already used, and a
-  planning call that writes outside its folder or reuses a name queues nothing.
-- **The work branch** is `project.branch`, or whichever branch is checked out when that is `null`.
-  The runner refuses a dirty tree that is not its own salvage (`--salvage` takes it over), a live
-  drain and a half-finished git operation, commits each task with a `Task: <brief>` trailer, and
-  **never pushes unless `AGENT_AUTO_PUSH=1`** — and nothing here merges. Pull requests go to
-  `project.baseBranch` (else `origin/HEAD`); `pnpm pr` prints the URL, and
-  `pnpm auto:ship "<subject>" --push` pushes a non-protected branch and opens one with `gh`.
-  In `team`, a drain builds only the briefs its own branch added, and the guard refuses a commit
-  on the base branch.
-- **Spend is bounded** by `AGENT_MAX_USD_PER_TASK` (default 50), `AGENT_MAX_USD_PER_DRAIN` (200) and
-  `AGENT_MAX_RUNS_PER_TASK` (3). Each attempt is also stopped by the CLI itself at `budget.maxTurns`
-  parent turns (`--max-turns`) and at what is left of the task's ceiling (`--max-budget-usd`), and
-  after `AGENT_MAX_MINUTES_PER_ATTEMPT` (120) of wall clock; no attempt starts once the task has run
-  `AGENT_MAX_MINUTES_PER_TASK` (240). A stopped session is killed with everything below it, and the
-  runner stops waiting on pipes an orphan still holds. A session whose stream has finished — a final
-  `result`, nothing pending in the background — but whose CLI does not exit is closed after
-  `budget.settleSeconds` (60, `AGENT_SETTLE_SECONDS`) of quiet and judged as finished, not timed out.
-- **A task is verified on its own change.** The runner and the brief run verify with
-  `--scope working` — what is committed on the branch was verified when it was committed — while
-  `/verify`, `/ship` and a pull request still judge the whole branch. Inside a run, the lead's plain
-  `pnpm verify` is answered by the runner (`AGENT_VERIFY_URL`, a loopback endpoint), which runs
-  it itself and reuses that pass after the session when the tree has not changed, so the same gate
-  is not run twice; `pnpm auto:status` shows each run's verify time.
-- **Every session runs on `opus`**, the alias for the newest Opus: the runner and the planner
-  through `budget.model` (overridden by `AGENT_MODEL`; `inherit` passes no `--model`), and every
-  agent in `.claude/agents/` through its `model:` line.
-- **The CLI's output is a contract.** Everything the runner decides — cost, turns, delegations,
-  skills, limit stops, account refusals — is parsed from `claude -p --output-format stream-json`
-  in `scripts/lib/claude-events.mjs`, and nowhere else. `scripts/tests/claude-stream-contract.test.mjs`
-  replays streams captured from real CLI versions (`scripts/tests/fixtures/claude-stream/<version>/`).
-  `pnpm loop` runs `pnpm test:claude-contract` once per new CLI version and builds nothing
-  when it fails; after fixing the adapter, `pnpm test:claude-contract --record` captures the
-  new version's fixtures.
-- **Guards run in every permission mode.** `.claude/hooks/` refuses reading or writing `.env*` and the
-  per-environment `appsettings.*.json`, edits to build output, `dotnet ef database drop`, destructive
-  SQL, `git reset --hard` and its equivalents (`checkout -- .`, `restore .`, `stash clear`,
-  `branch -D`), `git add -A`, force-pushes, pushes to a protected branch (and, in `team`, a commit
-  on the base branch), every merge route and the VPS deploy (`pnpm deploy:vps`, through `hooks.deniedCommands`) — for the Bash and PowerShell tools alike, with git's global options (`git -C …`) seen
-  through — and reading the secret files through the Read and Grep tools. `pnpm test:hooks`
-  holds a block case and a neighbouring allow case for each rule; add both when you add a rule.
-- **Records.** `.agent-runs/` (git-ignored) is every attempt, with its raw stream beside its log
-  (`<run>-attempt-N.stream.jsonl`); each task's commit is its code, its brief leaving `todo/` and its
-  build record — `docs/builds/<date-time>-<spec>/<task>.md`, one directory per planning of a spec, stamped with when
-  planning started (`docs/builds/adhoc/` for a task queued by hand), written just before the commit;
-  `.claude/memory/lessons/` is what runs learned, injected into later briefs; a lesson names
-  no task, since the task that taught it means nothing to the unrelated ones that read it.
+  out, the base branch included. `team` builds nothing on the base branch: each spec is written and
+  built on a branch of its own and reaches the base through a pull request, and the guard refuses a
+  commit on the base branch. Pull requests go to `project.baseBranch` (else `origin/HEAD`). Nothing
+  here pushes to a protected branch or merges.
+- **Every agent runs on `opus`**, the alias for the newest Opus, through its `model:` line in
+  `.claude/agents/`.
+- **Guards run in every permission mode.** `.claude/hooks/` refuses:
+  - reading or writing `.env*` and the per-environment `appsettings.*.json`
+  - edits to build output
+  - `dotnet ef database drop` and destructive SQL
+  - `git reset --hard` and its equivalents (`checkout -- .`, `restore .`, `stash clear`, `branch -D`)
+  - `git add -A` and force-pushes
+  - pushes to a protected branch (and, in `team`, a commit on the base branch)
+  - every merge route
+  - the VPS deploy (`pnpm deploy:vps`, through `hooks.deniedCommands`)
+
+  These apply to the Bash and PowerShell tools alike, with git's global options (`git -C …`) seen
+  through. The Read and Grep tools are also refused the secret files. `pnpm test:hooks` holds a block
+  case and a neighbouring allow case for each rule; add both when you add a rule.
+- **Records.** A task's commit is its record.
+  `.claude/memory/lessons/` is what earlier work learned the hard way; read the relevant one before an
+  unfamiliar change. A lesson names no task, since the task that taught it means nothing to the
+  unrelated ones that read it. `.agent-runs/` (git-ignored) holds the records `serve-api`, `stack` and
+  `pnpm dev` keep about the processes they start.
 
 ## Task guides
 
@@ -366,4 +339,4 @@ pnpm test:claude-contract           # check the installed Claude CLI still emits
 - Web: `rtk-query-api`, `frontend-page`, `frontend-crud`, `ui-component`, `redux-state`, `localization`, `frontend-tests`
 - Spanning both: `api-error-handling`
 - Committing: `commit` — stages deliberately and commits as the configured git user, with no co-author or attribution trailer
-- Process: spec-driven development — `specs/README.md`, the `.claude/commands` (`/orient`, `/feature`, `/fix`, `/auto`, `/queue`, `/spec`, `/spec-split`, `/check`, `/verify`, `/ship`, `/review-diff`, `/trace`, `/pr-msg`), and the agents in `.claude/agents`
+- Process: spec-driven development — `specs/README.md`, the `.claude/commands` (`/spec`, `/spec-plan`, `/spec-build`, `/orient`, `/feature`, `/fix`, `/check`, `/verify`, `/ship`, `/review-diff`, `/trace`, `/pr-msg`), and the agents in `.claude/agents`

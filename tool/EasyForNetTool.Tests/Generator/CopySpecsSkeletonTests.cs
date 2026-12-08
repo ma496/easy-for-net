@@ -3,14 +3,14 @@ using EasyForNetTool.Generator;
 namespace EasyForNetTool.Tests.Generator;
 
 /// <summary>
-/// Unit tests for <see cref="CreateProjectGenerator.CopyTaskLoopSkeleton"/>, run against the template's own
-/// task-loop files, so a new project starts with the loop's guides and no queue - and none
-/// of the template repository's own work.
+/// Unit tests for <see cref="CreateProjectGenerator.CopySpecsSkeleton"/>, run against the template's own
+/// specs folder, so a new project starts with the spec guides - and none of the template
+/// repository's own work.
 /// </summary>
-public class CopyTaskLoopSkeletonTests
+public class CopySpecsSkeletonTests
 {
     /// <summary>
-    /// Tests that the skeleton holds exactly the guides - no queue, no lesson, no build record and no .gitkeep.
+    /// Tests that the skeleton holds exactly the guides - no spec, task, lesson, build record or .gitkeep.
     /// </summary>
     [Fact]
     public void Should_Lay_Out_Only_The_Shared_Skeleton()
@@ -21,7 +21,7 @@ public class CopyTaskLoopSkeletonTests
         try
         {
             // Act
-            CreateProjectGenerator.CopyTaskLoopSkeleton(templateDir, target);
+            CreateProjectGenerator.CopySpecsSkeleton(templateDir, target);
 
             // Assert
             var files = Directory.GetFiles(target, "*", SearchOption.AllDirectories)
@@ -30,14 +30,12 @@ public class CopyTaskLoopSkeletonTests
                 .ToArray();
             Assert.Equal(
                 [
-                    "docs/AGENTIC_WORKFLOW.md",
-                    "docs/capabilities/README.md",
                     "specs/README.md",
                     "specs/TEMPLATE.md",
                 ],
                 files);
-            Assert.False(Directory.Exists(Path.Combine(target, "docs", "builds")));
-            Assert.False(Directory.Exists(Path.Combine(target, ".agent-queue")));
+            Assert.False(Directory.Exists(Path.Combine(target, "docs")));
+            Assert.False(Directory.Exists(Path.Combine(target, ".tasks")));
         }
         finally
         {

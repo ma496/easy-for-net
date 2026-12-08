@@ -18,12 +18,6 @@
       "Bash(pnpm test *)",
       "Bash(pnpm test:hooks)",
       "Bash(pnpm stop:api)",
-      "Bash(pnpm auto:status)",
-      "Bash(pnpm auto:status *)",
-      "Bash(pnpm queue)",
-      "Bash(pnpm queue list*)",
-      "Bash(pnpm queue add*)",
-      "Bash(pnpm lessons)",
       "Bash(pnpm owes)",
       "Bash(pnpm owes --base *)",
       "Bash(node --check *)",
@@ -92,11 +86,7 @@
       "mcp__playwright__browser_close"
     ],
     "ask": [
-      "Bash(git push*)",
-      "Bash(pnpm queue drain*)",
-      "Bash(pnpm auto *)",
-      "Bash(pnpm loop*)",
-      "Bash(pnpm schedule*)"
+      "Bash(git push*)"
     ],
     "deny": [
       "Read(./.env)",

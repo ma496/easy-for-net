@@ -1,15 +1,13 @@
 #!/usr/bin/env node
 /**
  * What the change in this checkout owes before it should be committed: the departments that
- * must see it, in the order the runner enforces, and the skills its shape calls for.
+ * must see it, in the order they run, and the skills its shape calls for.
  *
  *   pnpm owes                    # the working tree's changes
  *   pnpm owes --base main        # everything since the branch left main, plus the tree
  *
- * The runner derives the same set from a task's finished diff and refuses an attempt that
- * skipped one (lib/departments.mjs). Working by hand, nothing told you that set — so a
- * change shipped with `/ship` could get one review where the queue would have required
- * three. This prints it, and spends nothing.
+ * `/spec-build`, `/feature` and `/ship` dispatch the reviewers it names (lib/departments.mjs
+ * reads the map from agentic.config.json). It spends nothing.
  */
 import { spawnSync } from "node:child_process";
 import { expectedSequence, departmentsFor, requiredSkills } from "./lib/departments.mjs";
@@ -58,5 +56,5 @@ for (const tier of tiers) {
     console.log(`    ${d.agent.padEnd(20)} ${why.get(`${d.agent}:${d.phase}`)?.why ?? ""}`);
   }
 }
-const skills = requiredSkills(changed, "");
+const skills = requiredSkills(changed);
 if (skills.length) console.log(`\n  Skills its shape calls for: ${skills.join(", ")}`);

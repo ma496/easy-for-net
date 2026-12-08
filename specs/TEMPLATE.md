@@ -1,4 +1,5 @@
 Let tenant administrators archive a product instead of deleting it
+Status: draft
 
 Archived products stay in the database and in reports, but drop out of the product list and
 cannot be ordered. Administrators can see them with a filter and restore them.

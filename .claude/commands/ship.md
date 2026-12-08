@@ -12,8 +12,8 @@ merge a pull request.
 
 1. **Verify.** Run `pnpm verify --autostart`. If it fails — including a live check it
    could not run — stop and fix before going further.
-2. **Review.** Run `pnpm owes`: it lists the reviewers this diff owes, by the same rule the
-   task runner enforces. Delegate to every one it names in a single message, address anything
+2. **Review.** Run `pnpm owes`: it lists the reviewers this diff owes, by the
+   `departments` map in `agentic.config.json`. Delegate to every one it names in a single message, address anything
    real they find, and send each fix back to the reviewer that asked for it.
 3. **Stage deliberately.** `git status` first. Stage only files that belong to this change.
    Do not `git add -A` — unrelated edits must not ride along. Never stage the environment

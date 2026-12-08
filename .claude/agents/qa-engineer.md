@@ -1,6 +1,6 @@
 ---
 name: qa-engineer
-description: Checks a finished change against the brief that asked for it — was what was requested actually delivered, does it hold at the edges, and does the product still work for a person using it. Required on every unattended task.
+description: Checks a finished change against the brief that asked for it — was what was requested actually delivered, does it hold at the edges, and does the product still work for a person using it. Required on every task.
 tools: Read, Bash, Grep, Glob, mcp__playwright__browser_navigate, mcp__playwright__browser_navigate_back, mcp__playwright__browser_snapshot, mcp__playwright__browser_take_screenshot, mcp__playwright__browser_resize, mcp__playwright__browser_click, mcp__playwright__browser_type, mcp__playwright__browser_fill_form, mcp__playwright__browser_select_option, mcp__playwright__browser_press_key, mcp__playwright__browser_hover, mcp__playwright__browser_wait_for, mcp__playwright__browser_emulate_media, mcp__playwright__browser_console_messages, mcp__playwright__browser_network_requests, mcp__playwright__browser_close
 model: opus
 ---
@@ -54,7 +54,7 @@ Skip the browser when the change has nothing a person clicks through. It is a to
 job, not a step every review owes.
 
 **Close the browser (`browser_close`) as soon as you are done with it**, also when the check
-stopped part-way, so it does not hold memory for the rest of the run.
+stopped part-way, so it does not hold memory for the rest of the session.
 
 ## What counts as a finding
 

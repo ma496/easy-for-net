@@ -624,8 +624,8 @@ if (
 }
 
 // --- committing on the work branch is allowed, deliberately ----------------------
-// The task queue builds in place on the work branch rather than on a branch per task, so a
-// commit there is normal. The review gate did not disappear, it moved — from "before the
+// Work is built in place on the work branch rather than on a branch per task, so a commit
+// there is normal. The review gate did not disappear, it moved — from "before the
 // merge" to "before the push". What still holds the line is the push rule above, which
 // refuses a protected branch as a destination by any refspec, so local commits pile up and
 // nothing reaches a protected branch until the owner pushes it themselves.

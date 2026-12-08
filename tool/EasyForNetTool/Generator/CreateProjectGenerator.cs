@@ -375,7 +375,7 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
             CopyDirectory($"{versionedTemplateDir}/.vscode", $"{targetPath}/.vscode", true);
             // the new-project and template-maintenance skills describe working on the template
             // repository itself, so they are of no use inside a generated project; the lessons
-            // the task loop recorded are about the template repository too
+            // recorded here are about the template repository too
             // the template's excluded skills describe something it does not have (tenancy, plans)
             CopyDirectory($"{versionedTemplateDir}/.claude", $"{targetPath}/.claude", true, ["new-project", "template-maintenance", "lessons", .. template.ExcludedSkills]);
             WriteEmbeddedFile(template.ClaudeResource, Path.Combine(targetPath, "CLAUDE.md"));
@@ -388,10 +388,10 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
                          Path.Combine(backendTargetPath, "Source", "Properties", "launchSettings.json"),
                      })
                 await WriteDevPortsAsync(file, devPorts);
-            // the spec-driven task loop: its engine ships whole, and the places it records work
-            // ship empty, so a new project starts with no specs, queue, build records or lessons
+            // the tooling ships whole, and specs/ ships with its guides only, so a new project
+            // starts with no specs, build records or lessons
             CopyDirectory($"{versionedTemplateDir}/scripts", $"{targetPath}/scripts", true);
-            CopyTaskLoopSkeleton(versionedTemplateDir, targetPath);
+            CopySpecsSkeleton(versionedTemplateDir, targetPath);
             // what the template does differently from the shared root files (its deployment, the
             // skills that describe it) replaces them, before the markdown under .claude is rewritten
             ApplyOverlay(templateSourcePath, targetPath);
@@ -433,7 +433,7 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
             await ReplaceInFiles(Path.Combine(backendProjectTargetPath, "Features", "Localization", "Core", "Resources"), @"Easy\s+For\s+Net", titleCaseProjectName, ".json");
             // update package.json (pnpm-lock.yaml names no package, so it needs no rewrite)
             await JsonPropertyUpdater.UpdateJsonPropertyAsync(Path.Combine(webTargetPath, "package.json"), "name", kebabCaseProjectName);
-            // the workspace scripts and the task loop name the project in briefs, the status line and the scheduled task
+            // the workspace scripts name the project in the session banner and the status line
             await JsonPropertyUpdater.UpdateJsonPropertyAsync(Path.Combine(targetPath, "package.json"), "name", kebabCaseProjectName);
             await JsonPropertyUpdater.UpdateJsonPropertyAsync(Path.Combine(targetPath, "agentic.config.json"), "project.name", kebabCaseProjectName);
             // update CLAUDE.md and README.md
@@ -497,7 +497,7 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
                 await ExecuteCommand("dotnet", $"sln \"{solutionPath}\" add \"{projectFile}\"");
             }
 
-            // the task loop reads diffs and refuses a dirty tree, so the project starts as a repository with one commit
+            // the spec commands read diffs and commit task by task, so the project starts as a repository with one commit
             await InitializeGitRepositoryAsync(targetPath);
 
             Console.WriteLine("Project creation completed successfully!");
@@ -608,7 +608,7 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
     {
         if (!IsGitInstalled())
         {
-            Console.WriteLine("Git was not found, so no repository was created. Run `git init` in the project before using the task loop.");
+            Console.WriteLine("Git was not found, so no repository was created. Run `git init` in the project before running the spec commands.");
             return;
         }
 
@@ -625,7 +625,7 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
 
         try
         {
-            // The first branch is main whatever init.defaultBranch says: the task loop finds the
+            // The first branch is main whatever init.defaultBranch says: the tooling finds the
             // base branch by name until a remote exists, and a team workflow refuses to build on it.
             // symbolic-ref rather than `init -b`, which git before 2.28 does not know.
             await ExecuteCommand("git", $"-C \"{targetPath}\" symbolic-ref HEAD refs/heads/main");
@@ -855,19 +855,14 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
     }
 
     /// <summary>
-    /// Lays out the places the spec-driven task loop records its work - <c>specs/</c> and <c>docs/</c> -
-    /// with their guides but none of the template repository's own specs, build records, queued tasks or
-    /// lessons. The queue creates its lanes and <c>.agent-queue/planned/</c> itself, the first lesson
-    /// creates <c>.claude/memory/lessons/</c>, and <c>docs/builds/</c> appears with the first task that lands.
+    /// Lays out <c>specs/</c> with its guide and worked example but none of the template repository's own
+    /// specs. The git-ignored <c>.tasks/</c> appears when <c>/spec-plan</c> first writes to it, and
+    /// <c>.claude/memory/lessons/</c> with the first lesson.
     /// </summary>
-    internal static void CopyTaskLoopSkeleton(string templateDir, string targetPath)
+    internal static void CopySpecsSkeleton(string templateDir, string targetPath)
     {
         Directory.CreateDirectory(Path.Combine(targetPath, "specs"));
         CopyFiles(Path.Combine(templateDir, "specs"), Path.Combine(targetPath, "specs"), "README.md", "TEMPLATE.md");
-
-        Directory.CreateDirectory(Path.Combine(targetPath, "docs", "capabilities"));
-        CopyFiles(Path.Combine(templateDir, "docs"), Path.Combine(targetPath, "docs"), "AGENTIC_WORKFLOW.md");
-        CopyFiles(Path.Combine(templateDir, "docs", "capabilities"), Path.Combine(targetPath, "docs", "capabilities"), "README.md");
     }
 
     /// <summary>

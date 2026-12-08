@@ -1,4 +1,5 @@
 Push notifications to the web app in real time and make every notification read cost the same at ten users or ten thousand
+Status: done
 
 Today the web app learns about notifications by polling `GET /notifications/unread-count` every 30
 seconds from every open tab, whether anything changed or not — 10,000 signed-in tabs are ~330

@@ -123,20 +123,16 @@ test("every Redis MCP tool that writes is denied in .claude/settings.json", () =
 
 // --- screenshotDir ---------------------------------------------------------------------
 
-test("screenshotDir files a task's screenshots under its branch, spec and task", () => {
-  assert.equal(screenshotDir({ branch: "main", taskId: "users-page/01-list" }), ".playwright-mcp/main/users-page/01-list");
+test("screenshotDir files a session's screenshots under its branch", () => {
+  assert.equal(screenshotDir({ branch: "main" }), ".playwright-mcp/main/interactive");
 });
 
 test("screenshotDir keeps a branch with a slash as one folder", () => {
-  assert.equal(screenshotDir({ branch: "feat/users", taskId: "adhoc/02-fix" }), ".playwright-mcp/feat-users/adhoc/02-fix");
-});
-
-test("screenshotDir files a session outside a run under manual/", () => {
-  assert.equal(screenshotDir({ branch: "main" }), ".playwright-mcp/main/manual");
-  assert.equal(screenshotDir({ branch: "main", taskId: "" }), ".playwright-mcp/main/manual");
+  assert.equal(screenshotDir({ branch: "feat/users" }), ".playwright-mcp/feat-users/interactive");
 });
 
 test("screenshotDir never climbs out of its root", () => {
-  assert.equal(screenshotDir({ branch: "", taskId: "../../etc" }), ".playwright-mcp/detached/etc");
-  assert.equal(screenshotDir({ branch: "a b:c", taskId: "s/t" }), ".playwright-mcp/a-b-c/s/t");
+  assert.equal(screenshotDir({ branch: "" }), ".playwright-mcp/detached/interactive");
+  assert.equal(screenshotDir({ branch: "../../etc" }), ".playwright-mcp/etc/interactive");
+  assert.equal(screenshotDir({ branch: "a b:c" }), ".playwright-mcp/a-b-c/interactive");
 });

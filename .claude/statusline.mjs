@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 /**
- * Status line: branch, working-tree state, and whether a drain is running.
+ * Status line: branch, working-tree state, and how many specs are not done yet.
  *
- * Node rather than a shell script so it reads the same on Windows: the drain lock holds a
- * Windows pid there, which a Git Bash `kill -0` cannot see.
+ * Node rather than a shell script so it reads the same on Windows.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
@@ -29,8 +28,8 @@ try {
 let branch = git("rev-parse", "--abbrev-ref", "HEAD") || "-";
 const dirty = git("status", "--porcelain").split("\n").filter(Boolean).length;
 // A branch the config names as protected is marked, because a commit there is normal and a
-// push there is not. In a team the shared base branch is marked too: the queue refuses to
-// build there, and the mark says why before the refusal does. Kept to what is cheap to read
+// push there is not. In a team the shared base branch is marked too: work belongs on a
+// branch of its own. Kept to what is cheap to read
 // — origin/HEAD, else main or master — since this runs on every prompt.
 if (team && !base) {
   base = git("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD").replace(/^origin\//, "");
@@ -39,18 +38,14 @@ if (team && !base) {
 if (team && branch === base) branch = `⛔ ${branch} (team: use a branch)`;
 else if (configured && branch === configured) branch = `⚠ ${branch}`;
 
-let drain = "drain○";
-const lock = join(root, ".agent-queue", "drain.lock");
-if (existsSync(lock)) {
-  const pid = Number(readFileSync(lock, "utf8").trim());
-  let alive = false;
-  try {
-    process.kill(pid, 0);
-    alive = true;
-  } catch (err) {
-    alive = err.code === "EPERM";
-  }
-  drain = alive ? "drain●" : "drain?";
+// Specs not yet done (scripts/lib/specs.mjs, shared with the session banner).
+let openCount = 0;
+try {
+  const { openSpecs } = await import("../scripts/lib/specs.mjs");
+  openCount = openSpecs(root).length;
+} catch {
+  /* no helper — the line still shows the branch */
 }
+const specs = openCount ? ` │ specs:${openCount}` : "";
 
-console.log(`${branch}${dirty ? `*${dirty}` : ""} │ ${drain}${name ? ` │ ${name}` : ""}`);
+console.log(`${branch}${dirty ? `*${dirty}` : ""}${specs}${name ? ` │ ${name}` : ""}`);

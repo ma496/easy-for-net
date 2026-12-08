@@ -1,25 +1,22 @@
 /**
- * The services a task's verification needs running, and whether they are.
+ * The services the app needs running before it can start, and whether they are.
  *
- * A task spends its whole attempt — a quarter of an hour and several dollars — before verify
- * first asks for the database or the cache. If one is down then, the attempt fails for a
- * reason the change did not cause, and the retry re-verifies everything once it is back. So
- * the runner asks first, before anything is spent, and refuses to start when a dependency
- * is down and cannot be started.
+ * `pnpm stack up` asks first, so a browser check fails at once, naming the database or the
+ * cache that is down, rather than after a slow build with an unrelated error.
  *
- * The list is what `agentic.config.json` already declares: the cycle's `preflight` and the
- * verify service's `dependsOn`, merged by name. Nothing new to configure.
+ * The list is what `agentic.config.json` already declares: the verify service's `dependsOn`,
+ * merged by name. Nothing new to configure.
  */
 import { runCommandSync, sleepSync } from "./proc.mjs";
 
 /**
- * Every dependency the config names, once each. Names compare case-insensitively (the loop
- * says "Postgres", the service "postgres"); the first entry to name one wins, and a later
+ * Every dependency the config names, once each. Names compare case-insensitively
+ * ("Postgres" and "postgres" are one); the first entry to name one wins, and a later
  * one only lends it a start command it lacked.
  */
 export function taskDependencies(cfg) {
   const byName = new Map();
-  for (const dep of [...(cfg?.cycle?.preflight ?? []), ...(cfg?.verify?.service?.dependsOn ?? [])]) {
+  for (const dep of cfg?.verify?.service?.dependsOn ?? []) {
     if (!dep?.name || !dep?.healthyWhen) continue;
     const key = String(dep.name).toLowerCase();
     const known = byName.get(key);
@@ -31,8 +28,7 @@ export function taskDependencies(cfg) {
 
 /**
  * Whether a probe says the dependency is up: it exited 0. A `--filter` listing (docker ps and
- * friends) exits 0 whether or not anything matched, so there the output is the answer — the
- * same reading `loop.mjs` gives its preflight.
+ * friends) exits 0 whether or not anything matched, so there the output is the answer .
  */
 export function probeHealthy(command, cwd) {
   const out = runCommandSync(command, { cwd, encoding: "utf8", stdio: "pipe" });

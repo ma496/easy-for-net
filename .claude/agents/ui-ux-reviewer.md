@@ -49,12 +49,12 @@ can reach the changed screen, then open the changed screen and **look at it**:
 Save each screenshot in the folder `pnpm stack up` printed, passing the whole path as the
 `filename`. A bare name is written to the repository root instead. Name the file
 `ui-<screen>-<width>-<light|dark>[-rtl].png`, for example
-`.playwright-mcp/main/users-page/01-list/ui-users-375-dark.png`.
+`.playwright-mcp/main/interactive/ui-users-375-dark.png`.
 
 The browser is shared by every agent in the session, and the lead holds the other browser
 users back until you have reported. **Close the browser (`browser_close`) when the check is done**, before writing the verdict,
-also when it stopped part-way, so it does not hold memory for the rest of the run. The runner
-checks that your last review opened the page, took a screenshot and closed the browser.
+also when it stopped part-way, so it does not hold memory for the rest of the session. Your last review must have opened
+the page, taken a screenshot and closed the browser.
 
 Two cases are the only exceptions, and both are stated in the verdict:
 

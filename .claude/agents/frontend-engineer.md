@@ -25,7 +25,7 @@ and you should say so rather than inventing it.
   `pnpm verify` or `pnpm gate` — those are the lead's. Translation keys you add to the
   API's resource files are checked by the lead's verify, not by you running backend tests.
 - **Run checks in the foreground**, never with `run_in_background` or a trailing `&`. A
-  background `tsc`/lint/vitest outlives the delegation and has held an attempt open for hours.
+  background `tsc`/lint/vitest outlives the delegation and has held a session open for hours.
   Run the three as separate commands rather than one long chain, so a slow one is visible.
 - **Every route lives under `app/[lang]/`.** A page is a server component that resolves
   `params`, takes its title from `getServerTranslation`, and renders a client component from

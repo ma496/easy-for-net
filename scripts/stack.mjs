@@ -8,7 +8,7 @@
  *   pnpm stack down                   # stop every process it started
  *
  * `pnpm dev` is a developer's foreground session on fixed ports. This is the same app for a review
- * inside a task, where nothing may be left running and nothing may collide with the developer's
+ * during a session, where nothing may be left running and nothing may collide with the developer's
  * own `pnpm dev`:
  *
  * - **Free ports.** Each of the three starts at its usual port and moves up past anything that
@@ -23,13 +23,13 @@
  *   identity check verify uses) and the proxy serves a page from next dev, so the first browser call
  *   does not meet a 502. A first `next dev` compile is slow; the wait is up to 300 s.
  * - **A failure is written down.** When `up` cannot bring the app up it says why, exits 1, and writes
- *   `.agent-runs/stack-failure.json`, which `down` leaves in place: the runner reads it to tell a
- *   review that skipped the browser from one that had no app to open.
+ *   `.agent-runs/stack-failure.json`, which `down` leaves in place, so a review read from code can
+ *   name why there was no app to open.
  *
  * PostgreSQL and Redis must already answer (the probes verify uses); this starts no containers.
  * When an API from this checkout is already running (the developer's `pnpm dev`), its build output
  * is locked on Windows, so this stack's API is built into `.agent-runs/stack-api-bin/` and run from
- * there — the task's current code, never the other API's older build. One `up` runs at a time per
+ * there — the current code, never the other API's older build. One `up` runs at a time per
  * checkout (`.agent-runs/stack.lock`); a second waits and then reuses the first one's stack.
  */
 import { spawn } from "node:child_process";
@@ -162,8 +162,8 @@ async function upLocked() {
 
   // A running API of this checkout (a developer's `pnpm dev`) holds its bin/ on Windows, so a
   // build there fails — and starting on that build would show the reviewers the backend as it was
-  // before the task changed it. So the stack's API is then built into a folder of its own and run
-  // from there: the task's current code, with the developer's API left alone.
+  // before the latest change. So the stack's API is then built into a folder of its own and run
+  // from there: the current code, with the developer's API left alone.
   const binLocked = (() => {
     try {
       return matchApiProcesses(listProcesses(), apiBinDir(REPO_ROOT, app)).length > 0;
@@ -354,13 +354,13 @@ function pageStatus(port, host, timeoutMs) {
 }
 
 /**
- * The addresses, and the folder this task's screenshots belong in. A screenshot given a bare file
+ * The addresses, and the folder this session's screenshots belong in. A screenshot given a bare file
  * name is written to the repository root, not to the MCP server's output folder, so a reviewer
  * passes the whole path: `<folder>/ui-users-375-dark.png`.
  */
 function printUrls(record) {
   const branch = String(runSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: REPO_ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).stdout ?? "").trim();
-  const shots = screenshotDir({ branch, taskId: process.env.AGENT_TASK_ID });
+  const shots = screenshotDir({ branch });
   console.log("");
   for (const url of record.urls ?? []) console.log(`  ${url}`);
   console.log("");
@@ -428,7 +428,7 @@ function failStarted(record, reason, logName) {
 function writeFailure(reason) {
   try {
     mkdirSync(RUNS, { recursive: true });
-    writeFileSync(FAILURE, `${JSON.stringify({ reason, runId: process.env.AGENT_RUN_ID ?? null, at: new Date().toISOString() }, null, 2)}\n`);
+    writeFileSync(FAILURE, `${JSON.stringify({ reason, at: new Date().toISOString() }, null, 2)}\n`);
   } catch {
     /* the message on stderr still says why */
   }

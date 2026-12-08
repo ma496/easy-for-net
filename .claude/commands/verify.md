@@ -23,4 +23,4 @@ start the app and re-run, or say plainly which check did not happen.
 
 Report which checks ran and which were skipped; the script prints both. Then stop — this
 command only verifies. Commit only when the command that called it (`/ship`, `/feature`,
-`/auto`) says to; pushing to a protected branch and merging are the owner's alone.
+`/spec-build`) says to; pushing to a protected branch and merging are the owner's alone.

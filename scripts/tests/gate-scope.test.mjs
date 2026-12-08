@@ -8,7 +8,7 @@ const steps = [
   { name: "web tests", watches: [/^src\/frontend\/web\//, /^src\/backend\/Source\/Resources\//] },
   { name: "engine tests", watches: [/^scripts\//] },
 ];
-const inert = [/\.md$/, /^\.agent-queue\//];
+const inert = [/\.md$/, /^\.agent-runs\//];
 const names = (r) => r.steps.map((s) => s.name);
 
 test("a backend-only change runs only the steps that watch the backend", () => {
@@ -23,7 +23,7 @@ test("a file two areas read runs both of their steps", () => {
 });
 
 test("a documentation-only change runs no step at all", () => {
-  const r = selectGateSteps(steps, ["docs/guide.md", ".agent-queue/done/01-x.md"], { inert });
+  const r = selectGateSteps(steps, ["docs/guide.md", ".agent-runs/api-5000.json"], { inert });
   assert.deepEqual(names(r), []);
   assert.equal(r.full, false);
 });

@@ -12,7 +12,7 @@ This repository holds two coupled deliverables:
   SaaS with tenants, editions and feature management) and `src/user-facing` (a single-tenant site:
   public SEO pages at `/`, administration at `/admin`, visitor accounts). Each is a working application, but its primary job is to be copied
   into new projects, together with the agentic layer at the root (`.claude`, `scripts/`,
-  `agentic.config.json`, the task-loop skeleton). The templates share no code — each stands alone
+  `agentic.config.json`, the `specs/` skeleton). The templates share no code — each stands alone
   when generated.
 - `tool/EasyForNetTool` — the `dotnet efn` CLI, packaged as `EasyForNetTool` with command
   `dotnet-efn`. One command: `createproject` / `cp` with `-n/--name`, `-o/--output`,
@@ -98,24 +98,22 @@ would want. The templates share no code, so a fix that applies to both is made i
 - the template's `overlay/`, applied over the copied root files, and `apps` in `agentic.config.json`
   rewritten to the single generated entry (`WriteAppsAsync`); the template's `ExcludedSkills` are also
   dropped from `agentic.config.json`
-- **the task loop's records as an empty skeleton** (`CopyTaskLoopSkeleton`): `specs/README.md`,
-  `specs/TEMPLATE.md`, `docs/AGENTIC_WORKFLOW.md` and `docs/capabilities/README.md`, with no
-  `.gitkeep` anywhere. The queue creates its lanes and `planned/` itself, the first lesson creates
-  `.claude/memory/lessons/` (`doing/`, `done/` and `failed/` are per machine, gitignored by the copied
-  `.gitignore`), and `docs/builds/` appears with the first landed task;
-  `CopyTaskLoopSkeletonTests` pins the exact file list.
+- **`specs/` as an empty skeleton** (`CopySpecsSkeleton`): `specs/README.md` and `specs/TEMPLATE.md`,
+  with no `.gitkeep` anywhere. `/spec-plan` creates the git-ignored `.tasks/` (`doing/`, `done/`,
+  `failed/`) when it first writes a task, and the first lesson creates `.claude/memory/lessons/`;
+  `CopySpecsSkeletonTests` pins the exact file list.
 
 Not copied: this repository's `README.md`, `LICENSE`, `EasyForNet.slnx` (a new `<Name>.slnx` is created with
 `dotnet new sln -f slnx` and both `.csproj` files added), `publish-package.sh`, `tool/`, and this
-repository's own specs, build records, queued tasks and lessons.
+repository's own specs, build records and lessons.
 
 Last, the generator runs `git init`, `git add .` and `git commit -m "Initial project"` in the new
-project, since the task loop needs a repository and a clean tree; no git, or a refused commit (no
+project, since `/spec-build` needs a repository and a clean tree; no git, or a refused commit (no
 `user.name`), is reported and generation still succeeds.
 
 **A new root-level file or directory reaches generated projects only if it is added to that list.**
-A new file under `scripts/` ships automatically; one under `specs/`, `docs/` or `.agent-queue/`
-does not unless `CopyTaskLoopSkeleton` names it.
+A new file under `scripts/` ships automatically; one under `specs/` or `docs/` does not unless
+`CopySpecsSkeleton` names it.
 
 **Inside `.claude` the rule inverts.** `CopyDirectory` excludes by directory *name* at any depth, so
 anything added under `.claude` — a new skill, agent, command or hook — ships with no generator
@@ -230,7 +228,7 @@ into `new-project-claude.md`, and into `user-facing-claude.md` when the user-fac
 same code** — they are separate files, and nothing copies one into another. The same holds for a
 shared skill or agent that the user-facing overlay replaces: change both copies. The embedded files
 differ from `CLAUDE.md` on purpose in: their opening (project layout rather than this repository),
-generic namespace forms, no tool commands, the git-init note for the task loop, and no
+generic namespace forms, no tool commands, the git-init note for the spec commands, and no
 `new-project` / `template-maintenance` entries in their skill lists. Keep all of them purely
 operational: no provenance or origin statements. The embedded files are compiled into the tool, so a
 change to one ships with the next package, not the next tag alone.

@@ -1,9 +1,9 @@
 /**
  * The one file that knows anything about *this* repository.
  *
- * Everything else in `scripts/` is the engine: it queues work, spawns a headless Claude,
- * routes the diff to the agents that own it, verifies, commits, and records what happened.
- * None of that should have to know what the project builds. The project-specific half —
+ * Everything else in `scripts/` is the tooling: it gates and verifies a change, says which
+ * agents and skills a diff owes, and runs the app. None of that should have to know what the
+ * project builds. The project-specific half —
  * which paths belong to which specialist, what the gate command is, which checks a change
  * demands, how the app is started for a live check — lives in `agentic.config.json` at the
  * repository root, and is read here.
@@ -12,7 +12,7 @@
  * repository is writing one JSON file, not editing nine scripts.
  *
  * Missing config is not fatal. The defaults below describe a repository with a `gate`
- * script, no live checks and no services, which is enough for the loop to run end to end;
+ * script, no live checks and no services, which is enough for the tooling to run;
  * a project adds only what it actually has.
  */
 import { spawnSync } from "node:child_process";
@@ -49,14 +49,11 @@ const DEFAULTS = {
     /** Where pull requests go. `null` means `origin/HEAD`, else `main` or `master`. */
     baseBranch: null,
     /**
-     * `solo`: one developer, and the queue builds on whatever branch is checked out — the
-     * base branch included. `team`: several developers share the base branch, so nothing
-     * plans or builds on it; each spec is planned and built on a branch of its own and
-     * reaches the base branch through a pull request.
+     * `solo`: one developer, building on whatever branch is checked out — the base branch
+     * included. `team`: several developers share the base branch, so nothing is built on it;
+     * each spec is built on a branch of its own and reaches the base through a pull request.
      */
     workflow: "solo",
-    /** A trailer the runner's commits end with. `null` adds none, leaving the author line — each developer's own git user.name/user.email — as the only identity. */
-    coAuthor: null,
     /**
      * A GitHub login `gh` acts as in every clone, whatever account `gh auth switch` made active
      * globally — exported as GH_TOKEN by the SessionStart hook and by `.envrc`
@@ -65,7 +62,7 @@ const DEFAULTS = {
      * developer's chosen or global account.
      */
     githubAccount: null,
-    /** Lines every unattended run is told before it starts — the traps a typecheck misses. */
+    /** The traps a typecheck misses, which every change must respect. */
     conventions: [],
   },
   commands: {
@@ -83,12 +80,6 @@ const DEFAULTS = {
   tests: {
     roots: ["tests"],
     pattern: "\\.test\\.(m?js|ts)$",
-  },
-  docs: {
-    /** Where each landed task's build record is written, one directory per planned spec. */
-    builds: "docs/builds",
-    capabilities: "docs/capabilities",
-    guide: "CLAUDE.md",
   },
   /**
    * Which agent owns which paths. `match` entries are regular expressions as strings,
@@ -112,10 +103,10 @@ const DEFAULTS = {
       why: "Sees what a green gate cannot: a check weakened to pass, a guard quietly removed.",
     },
   ],
-  /** Procedures a change owes, keyed on the diff's paths or on what the brief says. */
+  /** Procedures a change owes, keyed on the diff's paths. */
   skills: [],
-  /** Paths that belong to no department: queue bookkeeping and generated records. */
-  unownedPaths: ["^\\.agent-queue/", "^\\.agent-runs/", "^docs/builds/"],
+  /** Paths that belong to no department: generated records. */
+  unownedPaths: ["^\\.agent-runs/", "^docs/builds/"],
   verify: {
     /** Always runs, first. Non-zero here stops everything after it. */
     gate: "pnpm gate",
@@ -123,42 +114,6 @@ const DEFAULTS = {
     checks: [],
     /** How to start the app when a check needs it live. `null` means there is nothing to start. */
     service: null,
-  },
-  cycle: {
-    /** Things that must be up before a cycle can observe or verify. */
-    preflight: [],
-    /** A command that reads production and files briefs into `specs/`. `null` to skip. */
-    observe: null,
-  },
-  budget: {
-    attempts: 3,
-    /** The parent session's turns per attempt, counted as real API turns (see agent-run.mjs). */
-    maxTurns: 350,
-    /** Wall-clock minutes per attempt, for a session that hangs and so reports neither turns nor cost. */
-    maxMinutesPerAttempt: 120,
-    /**
-     * Wall-clock minutes for the whole task — every attempt and the verifies between them. The
-     * per-attempt limit alone let three attempts and their verifies run for most of a day.
-     */
-    maxMinutesPerTask: 240,
-    /**
-     * Seconds of quiet after a session's stream says it has finished (a final result, nothing
-     * pending in the background) before a CLI that has not exited is closed and the attempt
-     * judged as finished. Without it, one finished task waited out its whole per-attempt limit.
-     */
-    settleSeconds: 60,
-    /**
-     * The planner's own limits. It writes task files and nothing else, so a planning call
-     * that runs long is lost, not working — and on a timer an unbounded one is the one
-     * session that could spend without a ceiling. `planAttempts` is how many times one
-     * version of a spec may fail to plan before intake stops paying for it.
-     */
-    planMaxTurns: 60,
-    planMaxUsd: 15,
-    planMaxMinutes: 30,
-    planAttempts: 2,
-    /** `opus` is the alias for the newest Opus. `inherit` passes no `--model` at all. */
-    model: "opus",
   },
   hooks: {
     /** Extra shell patterns the Bash guard refuses, as regular expression strings. */
@@ -239,10 +194,8 @@ export function appArg(argv) {
   return at >= 0 ? argv[at + 1] : undefined;
 }
 
-/** The ways a project may share its queue — see `project.workflow` in DEFAULTS. */
+/** The ways a project may share its base branch — see `project.workflow` in DEFAULTS. */
 export const WORKFLOWS = ["solo", "team"];
-
-const isPositiveInt = (n) => Number.isInteger(n) && n > 0;
 
 /** Every entry of `list` that is not a usable regular expression, as a problem message. */
 function regexProblems(list, where, flags = "") {
@@ -263,10 +216,8 @@ function regexProblems(list, where, flags = "") {
  * Everything wrong with a merged config, one message per problem.
  *
  * Parsing alone let through the values that do the most damage precisely because nothing
- * notices them: `budget.attempts: 0` or `"three"` meant the attempt loop never ran, the run
- * exited as "account blocked", the drain requeued it, and it went round every minute for
- * ever; an invalid department regex was logged once and dropped, silently removing that
- * reviewer's requirement from every unattended run. Both are now refusals at startup.
+ * notices them: an invalid department regex was logged once and dropped, silently removing
+ * that reviewer's requirement from every change. It is now a refusal.
  */
 export function validateConfig(cfg) {
   const problems = [];
@@ -288,18 +239,6 @@ export function validateConfig(cfg) {
   const account = cfg.project?.githubAccount;
   if (account !== null && account !== undefined && (typeof account !== "string" || !GITHUB_LOGIN.test(account))) {
     problems.push(`project.githubAccount must be a GitHub login or null (got ${JSON.stringify(account)})`);
-  }
-  const budget = cfg.budget ?? {};
-  for (const key of ["attempts", "maxTurns", "maxMinutesPerAttempt", "maxMinutesPerTask", "settleSeconds", "planMaxTurns", "planMaxMinutes", "planAttempts"]) {
-    if (!isPositiveInt(budget[key])) {
-      problems.push(`budget.${key} must be a positive integer (got ${JSON.stringify(budget[key])})`);
-    }
-  }
-  if (!(typeof budget.planMaxUsd === "number" && budget.planMaxUsd > 0)) {
-    problems.push(`budget.planMaxUsd must be a positive number (got ${JSON.stringify(budget.planMaxUsd)})`);
-  }
-  if (typeof budget.model !== "string" || !budget.model.trim()) {
-    problems.push("budget.model must be a model name or alias");
   }
   for (const key of ["gate", "verify"]) {
     if (typeof cfg.commands?.[key] !== "string" || !cfg.commands[key].trim()) {
@@ -335,8 +274,9 @@ export function validateConfig(cfg) {
   for (const [i, sk] of (Array.isArray(cfg.skills) ? cfg.skills : []).entries()) {
     const where = `skills[${i}]${sk?.skill ? ` (${sk.skill})` : ""}`;
     if (typeof sk?.skill !== "string" || !sk.skill) problems.push(`${where}.skill is required`);
+    // A skill is owed only by the paths it matches: an entry without any is never owed.
+    if (!Array.isArray(sk?.match) || sk.match.length === 0) problems.push(`${where} needs \`match\` paths`);
     problems.push(...regexProblems(sk?.match, `${where}.match`));
-    if (sk?.brief !== undefined) problems.push(...regexProblems([sk.brief], `${where}.brief`));
   }
 
   problems.push(...regexProblems(cfg.unownedPaths, "unownedPaths"));
@@ -373,33 +313,16 @@ export function assertValidConfig(cfg = config) {
 
 /**
  * A positive integer from an environment variable or flag, else the fallback. A value that
- * is set but is not one stops the run: `AGENT_MAX_RUNS_PER_TASK=abc` read as NaN, and every
+ * is set but is not one stops the run: a value such as `abc` read as NaN, and every
  * comparison with NaN is false, so the limit it named silently stopped existing.
  */
 export function positiveInt(raw, fallback, label = "value") {
   if (raw === undefined || raw === null || String(raw).trim() === "") return fallback;
   const n = Number(raw);
-  if (isPositiveInt(n)) return n;
+  if (Number.isInteger(n) && n > 0) return n;
   console.error(`${label} must be a positive integer (got ${JSON.stringify(raw)}).`);
   process.exit(1);
 }
-
-/**
- * The model a session runs on: the environment, then a flag, then `budget.model`. Blank
- * means unset. `inherit` is returned as-is; `modelArgs` turns it into no `--model` at all.
- *
- * One rule for every place that starts a session — the runner, the planner, the timer — so
- * the planner can no longer be the one call quietly left on the CLI's default.
- */
-export function resolveModel({ env, arg, configured = config.budget.model } = {}) {
-  for (const v of [env, arg, configured]) {
-    if (typeof v === "string" && v.trim()) return v.trim();
-  }
-  return "opus";
-}
-
-/** The `--model` arguments for a resolved model — none for `inherit`. */
-export const modelArgs = (model) => (model && model !== "inherit" ? ["--model", model] : []);
 
 /** Compile an array of regular-expression strings, skipping anything unusable. */
 export function compileRules(patterns, label = "rule") {
@@ -451,10 +374,8 @@ export function resolveBaseBranch(configured, { originHead = "", existing = [] }
 }
 
 /** The branch work happens on. Everything refuses to build anywhere else. */
-// AGENT_WORK_BRANCH is what the timer is installed with (lib/schedule.mjs): a cycle it fires
-// on another branch then refuses rather than building there.
 export const WORK_BRANCH = resolveWorkBranch(
-  config.project.branch || process.env.AGENT_WORK_BRANCH,
+  config.project.branch,
   git("rev-parse", "--abbrev-ref", "HEAD"),
 );
 
@@ -469,27 +390,27 @@ export const BASE_BRANCH = resolveBaseBranch(config.project.baseBranch, {
 
 /**
  * The branches nothing here pushes to: the base branch, `project.branch` when one is named,
- * and the usual shared names (`main`, `master`, `develop`). One list, so the shell guard, auto-ship and the session
+ * and the usual shared names (`main`, `master`, `develop`). One list, so the shell guard and the session
  * banner cannot disagree about which branch is safe — they did, over `develop`.
  */
 export const PROTECTED_BRANCHES = Object.freeze(
   [...new Set([BASE_BRANCH, config.project.branch, "main", "master", "develop"].filter(Boolean))],
 );
 
-/** The project's own name, for briefs and launchd labels. */
+/** The project's own name, for the session banner. */
 export const PROJECT_NAME = config.project.name || "this repository";
 
 /** The shared default GitHub login (`project.githubAccount`), or null; `git config agentic.githubAccount` wins over it (`lib/gh-account.mjs`). */
 export const GITHUB_ACCOUNT = config.project.githubAccount ?? null;
 
-/** `solo` or `team` — how this project shares its queue (`project.workflow`). */
+/** `solo` or `team` — how this project shares its base branch (`project.workflow`). */
 export const WORKFLOW = config.project.workflow;
 
 /**
- * Why the queue may not plan or build on `branch`, or null when it may.
+ * Why work may not be built on `branch`, or null when it may.
  *
- * In a team the base branch is shared: a spec planned there by one developer's loop is
- * planned again by the next one's, and a task committed there reaches everyone unreviewed.
+ * In a team the base branch is shared: a spec built there by one developer is
+ * built again by the next, and a task committed there reaches everyone unreviewed.
  * So team mode refuses it outright and the developer works on a branch of their own. Solo
  * mode builds wherever it is, the base branch included. Pure, so the rule is testable.
  */

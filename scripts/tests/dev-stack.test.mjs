@@ -1,8 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 
-import { isAppProcessOf, lockVerdict, logTail, stackReuseVerdict, stackUrls, strayScreenshots, webAnswered, webEnv } from "../lib/dev-stack.mjs";
-import { browserSection } from "../lib/build-record.mjs";
+import { isAppProcessOf, lockVerdict, logTail, stackReuseVerdict, stackUrls, webAnswered, webEnv } from "../lib/dev-stack.mjs";
 
 const NOW = Date.parse("2026-11-23T10:00:00Z");
 const record = (overrides = {}) => ({
@@ -56,38 +55,11 @@ test("logTail keeps the last lines of a log", () => {
   assert.equal(logTail("a\r\nb\nc\n\n", 2), "b\nc");
 });
 
-test("the build record lists the browser notes and the task's screenshots", () => {
-  const text = browserSection({ dir: ".playwright-mcp/main/s/01-t", screenshots: ["ui-users-375-dark.png"], notes: ["ui-ux-reviewer: rendered the page (1 screenshot(s))"] });
-  assert.match(text, /^## Browser checks/);
-  assert.match(text, /- ui-ux-reviewer: rendered the page/);
-  assert.match(text, /in `\.playwright-mcp\/main\/s\/01-t\/`/);
-  assert.match(text, /- `ui-users-375-dark\.png`/);
-});
-
-test("a task with no browser check gets no browser section", () => {
-  assert.equal(browserSection(null), "");
-  assert.equal(browserSection({ dir: "x", screenshots: [], notes: [] }), "");
-});
-
 test("a lock held by a running stack up is waited for; a dead or unreadable one is taken over", () => {
   assert.equal(lockVerdict({ pid: 42 }, (pid) => pid === 42), "wait");
   assert.equal(lockVerdict({ pid: 42 }, () => false), "take-over");
   assert.equal(lockVerdict(null, () => true), "take-over");
   assert.equal(lockVerdict({ pid: "42" }, () => true), "take-over");
-});
-
-test("only untracked images directly at the root count as stray screenshots", () => {
-  const porcelain = [
-    "?? ui-users-375-dark.png",
-    "?? qa-signin.JPEG",
-    '?? "page shot.webp"',
-    "?? src/frontend/web/public/logo.png",
-    " M README.md",
-    "?? notes.md",
-    "M  hero.png",
-  ].join("\n");
-  assert.deepEqual(strayScreenshots(porcelain), ["ui-users-375-dark.png", "qa-signin.JPEG", "page shot.webp"]);
-  assert.deepEqual(strayScreenshots(""), []);
 });
 
 test("isAppProcessOf matches this checkout's dev launcher, proxy, API launcher and next dev, and nothing else", () => {
@@ -106,7 +78,7 @@ test("isAppProcessOf matches this checkout's dev launcher, proxy, API launcher a
   // Another checkout, a sibling whose name starts the same, the engine's own scripts, the caller.
   assert.equal(is(String.raw`node D:\Other\scripts\dev-proxy.mjs`), false);
   assert.equal(is(String.raw`node D:\Repo2\scripts\dev-proxy.mjs`), false);
-  assert.equal(is(String.raw`node D:\Repo\scripts\agent-run.mjs`), false);
+  assert.equal(is(String.raw`node D:\Repo\scripts\verify.mjs`), false);
   assert.equal(is(String.raw`node D:\Repo\scripts\dev-proxy.mjs`, 99), false);
   // POSIX paths are case-sensitive.
   assert.equal(isAppProcessOf({ pid: 1, commandLine: "node /repo/scripts/dev-proxy.mjs" }, { root: "/repo", windows: false }), true);

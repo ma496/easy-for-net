@@ -28,7 +28,7 @@ instead of trusting it.
 - ⚡ **Optimized** – lean projected queries, compile-time mapping, Redis sessions, background jobs and a scale-out-ready real-time hub.
 - 🔒 **Secured** – server-side sessions revoked the moment access changes, tenant isolation from the session (multi-tenant), hierarchical permissions, guard hooks that block destructive commands.
 - 🎯 **Consistent** – a `CLAUDE.md`, 20+ skills and 7 specialist agents, written for the template you chose, teach every session the same conventions; reviewers sign off before anything is committed.
-- 🧠 **Learns as it builds** – when a run hits a trap, it records the lesson in `.claude/memory/lessons/`, and every later task whose work it touches gets that lesson in its brief, so the project gets smarter with every task instead of rediscovering the same pitfalls.
+- 🧠 **Learns as it builds** – when a change hits a trap the guides do not mention, the lesson goes in `.claude/memory/lessons/`, and later work in the same area reads it first, so the project gets smarter with every task instead of rediscovering the same pitfalls.
 
 ## Quick Start
 
@@ -74,15 +74,16 @@ The lead agent loads the matching skills, delegates design, data, backend and fr
 specialists, runs the quality gate, has QA, security and code reviewers sign off, and commits — then
 stops for your review.
 
-For bigger work, write a spec in `specs/` and let the loop build it unattended:
+For bigger work, describe it as a spec and build it task by task, in the same session:
 
-```sh
-pnpm loop          # plan the spec into tasks, build each one, verify, review, commit
-pnpm monitor       # watch the run live
+```text
+/spec add invoices with line items and PDF export   # asks what matters, writes specs/<name>.md
+/spec-plan specs/invoices.md                        # splits it into ordered task files in .tasks/doing/
+/spec-build specs/invoices.md                       # builds every task: design, build, verify, review, commit
 ```
 
-Every task is verified by the runner itself, capped in cost, committed one task at a time, and never
-pushed or merged without your say-so.
+Every task is verified, reviewed and committed on its own, and nothing is pushed or merged without
+your say-so.
 
 ## Two Templates
 

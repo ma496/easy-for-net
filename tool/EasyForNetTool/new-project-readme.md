@@ -22,8 +22,7 @@ git add src/backend/Source/Migrations && git commit -m "Add the initial migratio
 pnpm dev
 ```
 
-Commit the migration: the task loop builds only from a clean tree, so an uncommitted one stops the
-first `pnpm loop`.
+Commit the migration: `/spec-build` builds only from a clean tree, so an uncommitted one stops it.
 
 Open **http://app.localhost:3000** and sign in as `admin` (the platform administrator: tenants and
 editions), or **http://default.localhost:3000** as `tenantadmin` (the Default tenant's administrator).
@@ -67,7 +66,7 @@ and run it again. The API's `Web` origins follow `DEV_PROXY_PORT` without any ot
 ## GitHub account
 
 Optional, for anyone with more than one GitHub account signed in to `gh` (gh 2.40 or later). You
-can pick the account `gh` uses inside your clone (`pnpm pr`, `pnpm auto:ship`, `gh pr …`), whatever
+can pick the account `gh` uses inside your clone (`pnpm pr`, `gh pr …`), whatever
 account `gh auth switch` made active globally, so you never have to switch. If you have one account,
 or are happy with the active one, skip this section: nothing changes until you choose an account.
 This only affects `gh`. git authenticates through whatever URL or SSH key you cloned with.
@@ -176,18 +175,19 @@ Describe a feature and the agents in `.claude/agents` build it the way the codeb
 The lead loads the matching skills, hands design, data, backend and frontend work to specialists, runs
 the gate, has QA, security and code reviewers sign off, and commits. Then it stops for your review.
 
-For bigger work, write a spec in `specs/` (see `specs/TEMPLATE.md`) and let the loop build it unattended.
-`/spec <what you want built>` drafts one with you in `specs/drafts/`, and moving it into `specs/` approves it:
+For bigger work, describe it as a spec and build it task by task, in the same session:
 
-```sh
-pnpm loop                       # plan the spec into tasks, build each one, verify, review, commit
-pnpm monitor                    # watch the run live on http://127.0.0.1:4000
-pnpm auto "<task>"              # build one task now, outside the queue
+```text
+/spec add invoices with line items and PDF export   # asks what matters, writes specs/<name>.md
+/spec-plan specs/invoices.md                        # splits it into ordered task files in .tasks/doing/
+/spec-build specs/invoices.md                       # builds every task: design, build, verify, review, commit
 ```
 
-The runner verifies every task itself, caps what each one costs, and commits one task at a time. It
-never pushes or merges unless you tell it to. `specs/README.md` and `docs/AGENTIC_WORKFLOW.md` explain
-the loop, and `agentic.config.json` configures it.
+Each task is verified, reviewed and committed on its own, and its file moves from `.tasks/doing/` to
+`.tasks/done/`. `.tasks/` is git-ignored, local progress. `/spec-build` stops when a task fails or needs
+a decision, moving it to `.tasks/failed/` with the reason, and picks up where it stopped when you run it
+again. Nothing is pushed or merged. `specs/README.md` explains the format (`specs/TEMPLATE.md` is a
+worked example), and `agentic.config.json` says which agent owns which paths.
 
 ## Production (Docker)
 

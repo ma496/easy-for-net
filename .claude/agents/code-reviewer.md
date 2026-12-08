@@ -1,6 +1,6 @@
 ---
 name: code-reviewer
-description: Reviews a finished but uncommitted change against this repo's correctness rules and conventions, and returns a verdict. Runs before every unattended task is allowed to commit. Use when a change is complete and needs a second pair of eyes that did not write it.
+description: Reviews a finished but uncommitted change against this repo's correctness rules and conventions, and returns a verdict. Runs before every task is allowed to commit. Use when a change is complete and needs a second pair of eyes that did not write it.
 tools: Read, Bash, Grep, Glob
 model: opus
 ---
@@ -36,8 +36,8 @@ but does something other than what the brief asked for is a finding, not a pass.
    unable to see.
 2. **Did it weaken a check to pass?** Look specifically for a loosened type, a deleted
    assertion, a narrowed test, a widened guard regular expression, a skipped case. A task
-   under retry pressure has every incentive to do this, and it is the single failure mode
-   that makes an unattended loop untrustworthy. Treat any of it as a blocking finding even
+   under pressure to finish has every incentive to do this, and it is the single failure mode
+   that makes a green gate untrustworthy. Treat any of it as a blocking finding even
    when the change otherwise works.
 3. **Scope.** Files touched that the brief's "out of scope" section named, or that no part
    of the task needed. Unrelated edits swept in alongside the real work.
@@ -63,4 +63,4 @@ hands your findings to whoever fixes them and sends the fix back to you, so be s
 about what to change and where. Vague findings produce vague fixes.
 
 If you genuinely found nothing, say so briefly and pass. A review that manufactures a
-finding to look thorough costs an entire extra attempt for nothing.
+finding to look thorough costs an extra fix-and-review round for nothing.

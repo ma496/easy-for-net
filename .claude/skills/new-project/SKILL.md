@@ -64,17 +64,16 @@ What you get — the same layout whichever template you chose:
 - A git repository holding everything generated in one commit, `Initial project` (skipped with a
   message when git is missing; when the commit is refused — no `user.name` — the repository is left
   initialized for you to commit).
-- Root files `.editorconfig`, `.gitignore`, `.gitattributes`, `global.json`, `package.json` (the gate
-  and task-loop scripts) and `agentic.config.json`, plus `.config` (pinned `dotnet-ef`) and `.vscode`.
+- Root files `.editorconfig`, `.gitignore`, `.gitattributes`, `global.json`, `package.json` (the gate,
+  verify and dev-stack scripts) and `agentic.config.json`, plus `.config` (pinned `dotnet-ef`) and `.vscode`.
 - The Docker files: `docker-compose.yml` (development PostgreSQL and Redis),
   `docker-compose.prod.yml`, `docker-compose.coolify.yml`, `.env.docker.example` and `docker/` — the
   user-facing template's own single-domain versions of the last four.
 - `CLAUDE.md` and the agentic layer: `.claude` (agents, commands, hooks, `settings.json`, status
   line, skills, `memory/README.md`) — both written for the chosen template: a multi-tenant project has
   no `seo` skill, a user-facing one no `multi-tenancy` or `feature-management` skill —, `scripts/`
-  (the loop's engine), and an empty task-loop skeleton —
-  `specs/{README,TEMPLATE}.md`, `docs/AGENTIC_WORKFLOW.md` and `docs/capabilities/README.md`
-  (`.agent-queue/` and `.claude/memory/lessons/` appear when the loop first writes to them).
+  (gate, verify, the dev stack), and an empty `specs/` skeleton — `specs/{README,TEMPLATE}.md`
+  (the git-ignored `.tasks/` and `.claude/memory/lessons/` appear when they are first written).
 
 Namespaces, project file names, `InternalsVisibleTo`, the `ReflectionCache.AddFrom…` call, the
 package names (web and root), `agentic.config.json`'s `project.name`, the app's display name and the
@@ -92,7 +91,7 @@ Run these from the new project's root.
    reading or editing `appsettings.*.json` and `.env*`. Development and Testing already have a
    generated `Auth:Jwt:Key`.
 2. **Git repository.** Already initialized with one commit. If the generator reported that the commit
-   failed, finish it (the task loop reads diffs and the runner refuses a dirty tree):
+   failed, finish it (`/spec-build` reads diffs and refuses a dirty tree):
 
    ```sh
    git add .
@@ -211,8 +210,8 @@ Run these from the new project's root.
 ## Then
 
 The generated project's `CLAUDE.md`, `.claude/skills` and `specs/README.md` carry the code guides and
-the spec-driven workflow: save a spec under `specs/` and run `pnpm loop`, or `pnpm queue` /
-`pnpm auto "<task>"`. Review `agentic.config.json` — `project.workflow` (`solo`, or `team`
+the spec-driven workflow: `/spec <what you want built>` writes a spec, `/spec-plan specs/<name>.md`
+splits it into tasks, and `/spec-build specs/<name>.md` builds them. Review `agentic.config.json` — `project.workflow` (`solo`, or `team`
 when several developers share the repository), `project.branch` / `project.baseBranch`,
-conventions, departments — since it is the one project-specific file of the loop. This scaffolding
+conventions, departments — since it is the one project-specific file of the tooling. This scaffolding
 guide and `template-maintenance` are not in the generated project.

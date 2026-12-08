@@ -1,4 +1,5 @@
 Keep sign-in sessions in Redis and validate them on every request, so access changes revoke live sessions at once
+Status: done
 
 Today a session's authority is fixed when its token is minted: `Helper.CreateClaims` writes the user,
 roles, every permission, `tenant_id` and `is_platform` into the JWT and the auth cookie, and nothing

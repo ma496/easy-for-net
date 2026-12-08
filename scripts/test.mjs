@@ -57,9 +57,8 @@ for (const f of files) console.log(`  ${relative(ROOT, f)}`);
 console.log("");
 
 // Node's test runner waits for ever by default, and "for ever" is not a test result. One
-// test whose bound did not work started a real key derivation, and the unattended loop sat
-// on that single file for a quarter of an hour with the whole queue behind it and nothing
-// in the log to say why. A hung test is a failing test.
+// test whose bound did not work started a real key derivation and sat on that single file
+// for a quarter of an hour with nothing in the log to say why. A hung test is a failing test.
 const TEST_TIMEOUT_MS = 60_000;
 
 // tsx is only needed to run TypeScript tests, and only some projects have it installed.

@@ -2,12 +2,12 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { ensureDependencies, taskDependencies } from "../lib/dependencies.mjs";
 
-test("the cycle's preflight and the service's dependencies merge by name, case aside", () => {
+test("the service's dependencies merge by name, case aside", () => {
   const deps = taskDependencies({
-    cycle: { preflight: [{ name: "Postgres", healthyWhen: "pg-probe Testing", whenMissing: "start it" }] },
     verify: {
       service: {
         dependsOn: [
+          { name: "Postgres", healthyWhen: "pg-probe Testing" },
           { name: "postgres", healthyWhen: "pg-probe", start: "pg-start", waitSeconds: 10 },
           { name: "redis", healthyWhen: "redis-probe" },
         ],
@@ -23,8 +23,8 @@ test("the cycle's preflight and the service's dependencies merge by name, case a
   );
 });
 
-test("an entry without a probe is not a dependency the runner can check", () => {
-  assert.deepEqual(taskDependencies({ cycle: { preflight: [{ name: "x" }] } }), []);
+test("an entry without a probe is not a dependency that can be checked", () => {
+  assert.deepEqual(taskDependencies({ verify: { service: { dependsOn: [{ name: "x" }] } } }), []);
   assert.deepEqual(taskDependencies(undefined), []);
 });
 

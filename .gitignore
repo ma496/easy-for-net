@@ -282,16 +282,11 @@ appsettings.Production.json
 # Custom directories
 uploads/
 
-# Spec-driven task loop: run journals, logs, parked work and locks are per machine
+# Per-machine tool records: the API fingerprint verify and serve-api keep, the browser-check stack, logs
 .agent-runs/
-.agent-worktrees/
-.agent-queue/drain.lock
-.agent-queue/retries.json
-# Which tasks this machine is building, has landed or has failed. What is shared is todo/
-# and planned/ (one plan record per spec); that a task landed is read from its commit's `Task:` line.
-.agent-queue/doing/
-.agent-queue/done/
-.agent-queue/failed/
+
+# Local spec task progress written by /spec-plan and /spec-build (specs/README.md → Tasks)
+/.tasks/
 
 # Screenshots and traces of the Playwright MCP server (scripts/mcp/playwright.mjs)
 /.playwright-mcp/

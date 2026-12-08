@@ -1,17 +1,17 @@
 #!/usr/bin/env node
 /**
- * Scope-aware verification — the gate the autonomous loop actually trusts.
+ * Scope-aware verification — the gate every change is judged by before it is committed.
  *
  *   pnpm verify                     # decide from the diff what needs checking, run it
  *   pnpm verify --autostart         # bring the service up if a live check needs it
- *   pnpm verify --json              # machine-readable summary for the runner
+ *   pnpm verify --json              # machine-readable summary
  *   pnpm verify --scope working         # judge only uncommitted changes
  *   pnpm verify --full              # every gate step, not only those the diff reaches
  *
  * A static gate proves the code compiles, the unit suite passes, and everything builds.
  * For most products that is a weak signal on its own: a green gate says nothing about
  * whether the thing still works for a person. This looks at *what changed* and adds the
- * checks that change demands, so an unattended run cannot report success on behaviour it
+ * checks that change demands, so a session cannot report success on behaviour it
  * never exercised.
  *
  * The contract is the exit code. Non-zero means do not ship. A required check that could
@@ -23,7 +23,6 @@
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, openSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { request as httpRequest } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -33,54 +32,12 @@ import { workingTreePaths } from "./lib/changed-paths.mjs";
 import { gateBuilt, readGateReport, stepTimings } from "./lib/gate-report.mjs";
 import { IS_WINDOWS, killTree, runCommandSync, sleepSync, spawnCommand, scriptArgs } from "./lib/proc.mjs";
 import { BASE_BRANCH, compileRules, config, fill } from "./lib/project-config.mjs";
-import { shouldForwardVerify } from "./lib/verify-scope.mjs";
 
-// Same reason as agent-run.mjs: cwd may hold only committed code, so the checks are driven
-// from this file's own directory and run against cwd.
+// The checks are driven from this file's own directory and run against cwd.
 const SCRIPTS = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(SCRIPTS, "..");
 
 const argv = scriptArgs();
-
-// --- 0. inside an unattended run, the runner verifies -----------------------------------
-// The runner verifies the finished tree itself and cannot take the session's word for a pass,
-// so a lead's verify followed by the runner's was the same gate twice. A plain verify asked
-// from inside a run goes to the runner instead (lib/verify-scope.mjs says which calls may);
-// its pass is then the runner's own and is reused when the session ends on the same tree.
-if (shouldForwardVerify(argv, process.env)) {
-  const answer = await askRunner(process.env.AGENT_VERIFY_URL);
-  if (answer) {
-    process.stdout.write(answer.output ?? "");
-    console.log(
-      answer.status === 0
-        ? "\n(verify was run by the task runner; it reuses this pass after the session if the tree does not change.)"
-        : "\n(verify was run by the task runner.)",
-    );
-    process.exit(answer.status === 0 ? 0 : 1);
-  }
-  console.log("The task runner did not answer — verifying here instead.");
-}
-
-/** The runner's verdict, or null when it cannot be reached. No timeout: a verify takes minutes. */
-function askRunner(url) {
-  return new Promise((resolve) => {
-    const req = httpRequest(url, { method: "POST" }, (res) => {
-      const chunks = [];
-      res.on("data", (c) => chunks.push(c));
-      res.on("end", () => {
-        if (res.statusCode !== 200) return resolve(null);
-        try {
-          resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
-        } catch {
-          resolve(null);
-        }
-      });
-      res.on("error", () => resolve(null));
-    });
-    req.on("error", () => resolve(null));
-    req.end();
-  });
-}
 
 const flag = (name) => argv.includes(`--${name}`);
 const argOf = (name, fallback) => {
@@ -118,7 +75,7 @@ try {
 // The branch a pull request would target. It defaulted to the work branch, which with
 // `project.branch` unset is the branch checked out — so on a feature branch the merge base
 // was HEAD itself, "branch" scope judged only the uncommitted tree, and committed work
-// reached its pull request unverified. The runner passes --base explicitly.
+// reached its pull request unverified. --base names another target.
 const BASE = argOf("base", BASE_BRANCH);
 // "branch" asks what a pull request would contain — every commit on this branch plus the
 // working tree. That is the blast radius the owner actually reviews, so it is the default.
@@ -126,13 +83,7 @@ const BASE = argOf("base", BASE_BRANCH);
 const SCOPE = argOf("scope", "branch");
 const JSON_OUT = flag("json");
 const RUNS_DIR = join(CWD, ".agent-runs");
-// Inside an unattended run (AGENT_RUN_ID) there is nobody to start the app, and the lead's
-// verify of a backend change otherwise always failed on "nothing is serving" — a wasted
-// gate, then a second one from the runner. So a run autostarts unless told not to — by the
-// flag, or by the runner's own --no-autostart passed down as AGENT_NO_AUTOSTART.
-const AUTOSTART =
-  flag("autostart") ||
-  (Boolean(process.env.AGENT_RUN_ID) && !flag("no-autostart") && process.env.AGENT_NO_AUTOSTART !== "1");
+const AUTOSTART = flag("autostart");
 const KEEP_STACK = flag("keep-stack");
 const FULL = flag("full");
 
@@ -146,8 +97,7 @@ const runCommand = (command, opts = {}) => {
 };
 
 // --- 1. what changed ---------------------------------------------------------------
-// Committed work on this branch plus anything still in the working tree. An unattended
-// run leaves its change uncommitted by design, so the second half is the usual case.
+// Committed work on this branch plus anything still in the working tree.
 function changedPaths() {
   const paths = new Set();
 

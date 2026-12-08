@@ -44,7 +44,7 @@ anything, then load the skill for the job: `backend-feature`, `backend-endpoint`
   open. Never work around the lock by building to another output path.
 - **Run build and test commands in the foreground**, never with `run_in_background` or a
   trailing `&`. A background run outlives the delegation, holds the build output and the test
-  database, and keeps the attempt open after you have reported.
+  database, and keeps the session waiting after you have reported.
 - **The build stays at zero warnings.** Every compiler or analyzer warning `dotnet build`
   prints (nullable `CS86xx`, unused code, xUnit and async analyzers, …) is fixed in the code
   before you report, whether your change caused it or it was already there in a file you

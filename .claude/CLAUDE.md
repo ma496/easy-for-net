@@ -7,11 +7,11 @@ them. Configuration for Claude Code, checked in so the whole team gets the same 
 |------|------|-----|
 | `settings.json` | Policy | Permissions, hooks, statusline — shared by everyone |
 | `agents/` | **Workforce** | Specialised subagents, one per area of the codebase |
-| `commands/` | **Shortcuts** | Slash commands: the repeatable loops |
+| `commands/` | **Shortcuts** | Slash commands: `/spec` → `/spec-plan` → `/spec-build`, and the other repeatable loops |
 | `skills/` | **Procedures** | Loaded on demand, one per fiddly job |
 | `hooks/` | **Guards** | What refuses, on every matching tool call |
-| `memory/` | **Learning** | **What the loop learned.** Lessons recorded by past runs, injected into future briefs |
-| `statusline.mjs` | Display | Branch, tree state, and drain status in the prompt |
+| `memory/` | **Learning** | Lessons earlier work learned the hard way, read before an unfamiliar change |
+| `statusline.mjs` | Display | Branch, tree state, and how many specs are open, in the prompt |
 
 These four directory names are a contract, not a preference: Claude Code finds the agents
 because they sit in `agents/`, the skills because they sit in `skills/`. Renaming them does
@@ -22,7 +22,7 @@ not rename the framework, it removes it.
 ## The hooks are the real safety net
 
 Documentation asks; hooks enforce. These run regardless of permission mode, which is what
-makes an unattended run safe to leave alone.
+makes a session in any permission mode safe.
 
 | Hook | Blocks |
 |------|--------|
@@ -55,58 +55,47 @@ flags beside it stay — and only when nothing downstream could run what it prin
 holding `$(…)`, a backtick or an escaped quote is kept, and under PowerShell, whose quoting
 differs, no message is dropped at all.
 
-## Delegation is enforced, not suggested
+## Delegation is the command's duty
 
-`agent-run.mjs` routes each task to the agents that own its area and **requires every
-department that owns part of the finished diff to have seen it**. The map lives in
-`agentic.config.json` under `departments`, and `scripts/lib/departments.mjs` reads it.
+`/spec-build`, `/feature` and `/ship` route each change to the agents that own its area: every
+department that owns part of the finished diff must see it. The map lives in
+`agentic.config.json` under `departments`, `scripts/lib/departments.mjs` reads it, and
+`pnpm owes` prints what the working tree's diff owes — the reviewers and the skills.
 
-A green gate proves a change builds and its tests pass; it cannot see a missing isolation
-filter, a prompt that invites the model to invent, or an assertion deleted to make the gate
-go green — which is exactly what a task under retry pressure is tempted to do.
+A green gate proves a change builds and its tests pass; it cannot see a missing permission
+check, a prompt that invites the model to invent, or an assertion deleted to make the gate go
+green. That is what the reviewers are for.
 
-The requirement is checked rather than trusted: `lib/stream-render.mjs` collects the `Agent`/`Task`
-tool calls actually observed in the run's stream, and an attempt missing any owed department
-is fed back naming each one and the paths that made it necessary.
+The set is derived from the **diff**, not the task text — a task that promised not to touch
+the schema and did must still answer to the data engineer.
 
-The set is derived from the **diff**, not the brief — a task that promised not to touch the
-schema and did must still answer to the data engineer.
-
-**Skills are required too.** The same file maps work to the procedures it owes. Loads are
-collected from the stream like delegations.
-
-**Design comes before code, and that order is enforced.** A department with `"phase":
-"design"` is delegated to *first*, and returns a brief the engineer builds from. It then
-appears again in the review tier, checking the built page against what it specified — that
-repeat is the design closing its own loop, not a duplicate.
+**Design comes before code.** A department with `"phase": "design"` is delegated to *first*,
+and returns a brief the engineer builds from. It appears again in the review tier, checking
+the built page against what it specified — that repeat is the design closing its own loop,
+not a duplicate.
 
 **A page is reviewed by looking at it.** The UI reviewer's review is `"browser": "required"`,
-so its last pass must have opened the changed screen through the Playwright MCP, screenshotted
-it and closed the browser. Otherwise its verdict must say `BROWSER: NOT NEEDED — <reason>`, in its
-own words: a waiver the lead suggested is refused. The app exists only for that tier:
-`pnpm stack up` before it, `pnpm stack down` after it. The stack runs one fixed build, so after a
-backend fix made while it runs, `pnpm stack up` again: it replaces a stack whose API no longer
-matches the source (`scripts/api-fresh.mjs`) rather than reusing it. A claimed failure to start is re-tried by the runner. The session has one browser, so the UI reviewer goes first and alone, and two agents
-driving it at once are refused. QA has the same tools for a flow a person clicks through, and uses
-them only when the change has one.
+so its last pass opens the changed screen through the Playwright MCP, screenshots it and closes
+the browser, or its verdict says `BROWSER: NOT NEEDED — <reason>` in its own words. The app
+exists only for that tier: `pnpm stack up` before it, `pnpm stack down` after it. The stack runs
+one fixed build, so after a backend fix made while it runs, `pnpm stack up` again: it replaces a
+stack whose API no longer matches the source (`scripts/api-fresh.mjs`) rather than reusing it.
+The session has one browser, so the UI reviewer goes first and alone. QA has the same tools for
+a flow a person clicks through, and uses them only when the change has one.
 
-**The rest of the order is enforced too.** Everything that writes finishes before anything
-that judges; reviewers sharing a tier run together, because they ask unrelated questions and
-running them in sequence spends wall-clock for nothing; a later tier, where a project declares
-one, runs once the earlier ones have reported. A reviewer returning CHANGES NEEDED means the run
-fixes and reviews again, so the check reads each reviewer's *last* delegation — a repeat is
-expected, not a violation. A department marked `always` may name `exceptWhenOnly` paths it has
-nothing to add to (the code reviewer and markdown), and a retry keeps its earlier attempts'
-design and build delegations but never their reviews.
+**Then the order.** Everything that writes finishes before anything that judges; reviewers
+sharing a tier run together, in one message, because they ask unrelated questions. A reviewer
+returning CHANGES NEEDED means fix and send it back to that reviewer. A department marked
+`always` may name `exceptWhenOnly` paths it has nothing to add to (the code reviewer and
+markdown).
 
-## Memory is the only part that changes by itself
+## Memory is the only part that changes
 
-Everything else here is static: the agents, the commands, the skills and the guides all say
-the same thing on run one and run two hundred. `memory/` is written *by* runs and read *into*
-later ones, which is what stops the loop rediscovering the same trap for ever. The journal
-already gives a retry its own task's history; memory is what carries a lesson from one task
-to an unrelated one. See [`memory/README.md`](memory/README.md) for the contract, and keep
-the bar there high — injection is capped, so every platitude evicts something real.
+Everything else here is static: the agents, the commands, the skills and the guides say the
+same thing every time. `memory/lessons/` is written when a change finds a trap the guides do
+not mention, and read before an unrelated change in the same area, which is what stops the
+same trap being rediscovered. See [`memory/README.md`](memory/README.md) for the contract,
+and keep the bar high — a memory full of the obvious buries what is real.
 
 ## Rules
 

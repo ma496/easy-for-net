@@ -3,12 +3,12 @@
  *
  * A full gate runs every suite whatever changed: a change to one markdown file still builds
  * the solution, runs every backend test, lints and typechecks the web app and builds it for
- * production — minutes of work that cannot fail because of that change. An unattended task
- * verifies several times per attempt, so those minutes are paid over and over.
+ * production — minutes of work that cannot fail because of that change. A spec built task by
+ * task verifies every task, so those minutes are paid over and over.
  *
  * Each step names the paths that can break it (`watches`). A step runs when a changed path
- * matches one of them. A path no step watches is either declared inert (documentation, queue
- * bookkeeping) or unknown — and an unknown path runs the whole gate, because a scope that
+ * matches one of them. A path no step watches is either declared inert (documentation, run
+ * records) or unknown — and an unknown path runs the whole gate, because a scope that
  * guesses wrong about what a file affects is a gate that passes without testing the change.
  *
  * Pure: steps and paths in, a decision out. The stack-specific rules live with the gate.
