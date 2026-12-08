@@ -79,6 +79,98 @@ free ports, if those were taken when the project was created. `pnpm dev` refuses
 something else already holds, says what holds it and suggests a free one; change the value in `.env`
 and run it again. The API's `Web` origins follow `DEV_PROXY_PORT` without any other edit.
 
+## GitHub account
+
+Optional, for anyone with more than one GitHub account signed in to `gh` (gh 2.40 or later). You
+can pick the account `gh` uses inside your clone (`pnpm pr`, `pnpm auto:ship`, `gh pr …`), whatever
+account `gh auth switch` made active globally, so you never have to switch. If you have one account,
+or are happy with the active one, skip this section: nothing changes until you choose an account.
+This only affects `gh`. git authenticates through whatever URL or SSH key you cloned with.
+
+Every developer picks their own account in **git config**, which git never commits:
+
+```sh
+gh auth login                                  # once per machine, for each account (it doesn't need to be the active one)
+gh auth status                                 # lists every signed-in account
+git config agentic.githubAccount <your-login>  # in this clone only
+```
+
+A global default works too, as does one for every clone in a folder:
+
+```sh
+git config --global agentic.githubAccount <login>          # every clone of a repo using this mechanism
+# ~/.gitconfig: clones under ~/work/ use your work account
+[includeIf "gitdir:~/work/"]
+    path = ~/.gitconfig-work                               # holding: [agentic] githubAccount = <work-login>
+```
+
+`project.githubAccount` in `agentic.config.json` is a shared default for every clone (a team bot
+account, say). It is `null` here, and your git config always wins over it. `scripts/gh-token.mjs`
+reads the chosen account's token from the OS keyring (`gh auth token --user`), and each shell exports
+it as `GH_TOKEN`, which `gh` uses ahead of the active account. No token is ever stored in the
+repository. If the chosen account isn't signed in on your machine, nothing is exported, `gh` keeps the
+global account, and Claude Code says so when a session starts.
+
+Then set up the shells you use:
+
+- **Claude Code**: nothing to do. The SessionStart hook `.claude/hooks/gh-account.mjs` sets it for
+  every session, `claude -p` runs included. It does so the only way a hook can give the session an
+  environment variable: by appending `export GH_TOKEN=…` to `$CLAUDE_ENV_FILE`, a file in Claude
+  Code's own session folder under your home directory (never in the repository). So while that file
+  lives, the token sits there in plain text, readable by your user account, as well as in the
+  keyring. If that is not acceptable on a machine, don't choose an account there
+  (`git config --unset agentic.githubAccount`): the hook then writes nothing.
+- **Git Bash (Windows) or zsh/bash (macOS)**: the committed `.envrc`, through
+  [direnv](https://direnv.net). Once per machine:
+
+  ```sh
+  # Windows, in Git Bash
+  winget install direnv.direnv
+  echo 'eval "$(direnv hook bash)"' >> ~/.bashrc
+  echo '[ -f ~/.bashrc ] && . ~/.bashrc' >> ~/.bash_profile
+
+  # macOS
+  brew install direnv
+  echo 'eval "$(direnv hook zsh)"' >> ~/.zshrc
+  ```
+
+  Open a new terminal, then run `direnv allow` once in each clone.
+
+- **PowerShell (Windows PowerShell or `pwsh`)**: direnv has no PowerShell hook, so add this to your
+  profile once per machine (`notepad $PROFILE`; create the file first with
+  `New-Item -ItemType File -Force $PROFILE` if it doesn't exist). It works for every clone of a repo
+  that has `scripts/gh-token.mjs`:
+
+  ```powershell
+  # gh: act as the account a repo names (its scripts/gh-token.mjs); the PowerShell counterpart of .envrc
+  $global:GhAccountRoot = $null
+  $global:GhOuterToken = $env:GH_TOKEN               # a GH_TOKEN you set yourself, put back outside a repo
+  function Update-GhAccount {
+    $dir = (Get-Location).ProviderPath
+    $root = $null
+    while ($dir) {
+      if (Test-Path (Join-Path $dir 'scripts/gh-token.mjs')) { $root = $dir; break }
+      $parent = Split-Path $dir -Parent
+      if ($parent -eq $dir) { break }
+      $dir = $parent
+    }
+    if ($root -eq $global:GhAccountRoot) { return }   # only re-check when you enter or leave a repo
+    $global:GhAccountRoot = $root
+    $token = if ($root) { node (Join-Path $root 'scripts/gh-token.mjs') }
+    if ($token) { $env:GH_TOKEN = $token }
+    elseif ($global:GhOuterToken) { $env:GH_TOKEN = $global:GhOuterToken }
+    else { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue }
+  }
+  $global:GhOriginalPrompt = $function:prompt
+  function prompt { Update-GhAccount; & $global:GhOriginalPrompt }
+  ```
+
+  If PowerShell refuses to load the profile because running scripts is disabled, run
+  `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once.
+
+Check it in a new terminal: `gh api user --jq .login` prints your chosen account inside the
+repository and your global account outside it.
+
 ## Tests
 
 ```sh

@@ -87,8 +87,8 @@ would want. The templates share no code, so a fix that applies to both is made i
   `launchSettings.json`
 - root files `.editorconfig`, `.gitignore`, `.gitattributes`, `global.json`, `package.json`,
   `agentic.config.json`, `docker-compose.yml`, `docker-compose.prod.yml`, `docker-compose.coolify.yml`
-  (what `pnpm deploy:vps` points Coolify at), `.env.docker.example`, `.mcp.json`
-  (`CopyFiles` throws if one is missing)
+  (what `pnpm deploy:vps` points Coolify at), `.env.docker.example`, `.mcp.json`,
+  `.envrc` (direnv: exports the chosen GitHub account's token as `GH_TOKEN`) (`CopyFiles` throws if one is missing)
 - directories `.config`, `.vscode`, `docker`, `scripts` (whole), and `.claude` minus any directory named
   `new-project`, `template-maintenance` or `lessons`, and the template's `ExcludedSkills`
 - `CLAUDE.md` and `README.md`, written from the template's embedded resources

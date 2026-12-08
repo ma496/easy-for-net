@@ -109,6 +109,7 @@ const INERT = [
   /^docker-compose[^/]*\.ya?ml$/,
   /^docker\//,
   /^\.env\.docker\.example$/,
+  /^\.envrc$/,
 ];
 
 /** One app's backend test steps. */

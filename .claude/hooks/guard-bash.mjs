@@ -335,8 +335,9 @@ const block = (reason) => {
 // settings.json denies the Read tool on .env, but the allow-list pre-approves
 // `cat *`, `grep *`, `head *`, `sed -n *` — so the shell is the open door to whatever live
 // keys the file holds. Any reference to a real dotenv file is refused; `*.example` files
-// are shared templates and carry no secrets, so they stay readable.
-const ENV_REF = /(?:^|[\s"'`=(:;|&/\\,])((?:[\w.:/\\-]*[/\\])?\.env(?:\.[\w-]+)*)/g;
+// are shared templates and carry no secrets, so they stay readable. The name must end there:
+// `.envrc` (direnv) is another file, not a dotenv one — the same line `secret-paths.mjs` draws.
+const ENV_REF = /(?:^|[\s"'`=(:;|&/\\,])((?:[\w.:/\\-]*[/\\])?\.env(?:\.[\w-]+)*)(?![\w-])/g;
 const envRefs = [...scanned.matchAll(ENV_REF)]
   .map((m) => m[1])
   .filter((ref) => !/\.example$/.test(ref));

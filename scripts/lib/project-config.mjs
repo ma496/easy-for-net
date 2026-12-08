@@ -19,6 +19,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { GITHUB_LOGIN } from "./gh-account.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -56,6 +57,14 @@ const DEFAULTS = {
     workflow: "solo",
     /** A trailer the runner's commits end with. `null` adds none, leaving the author line — each developer's own git user.name/user.email — as the only identity. */
     coAuthor: null,
+    /**
+     * A GitHub login `gh` acts as in every clone, whatever account `gh auth switch` made active
+     * globally — exported as GH_TOKEN by the SessionStart hook and by `.envrc`
+     * (`lib/gh-account.mjs`). Each developer's own `git config agentic.githubAccount` wins over
+     * it, so it is only a shared default (a team bot account, say). `null` leaves `gh` on each
+     * developer's chosen or global account.
+     */
+    githubAccount: null,
     /** Lines every unattended run is told before it starts — the traps a typecheck misses. */
     conventions: [],
   },
@@ -276,6 +285,10 @@ export function validateConfig(cfg) {
   if (!WORKFLOWS.includes(cfg.project?.workflow)) {
     problems.push(`project.workflow must be ${WORKFLOWS.join(" or ")} (got ${JSON.stringify(cfg.project?.workflow)})`);
   }
+  const account = cfg.project?.githubAccount;
+  if (account !== null && account !== undefined && (typeof account !== "string" || !GITHUB_LOGIN.test(account))) {
+    problems.push(`project.githubAccount must be a GitHub login or null (got ${JSON.stringify(account)})`);
+  }
   const budget = cfg.budget ?? {};
   for (const key of ["attempts", "maxTurns", "maxMinutesPerAttempt", "maxMinutesPerTask", "settleSeconds", "planMaxTurns", "planMaxMinutes", "planAttempts"]) {
     if (!isPositiveInt(budget[key])) {
@@ -465,6 +478,9 @@ export const PROTECTED_BRANCHES = Object.freeze(
 
 /** The project's own name, for briefs and launchd labels. */
 export const PROJECT_NAME = config.project.name || "this repository";
+
+/** The shared default GitHub login (`project.githubAccount`), or null; `git config agentic.githubAccount` wins over it (`lib/gh-account.mjs`). */
+export const GITHUB_ACCOUNT = config.project.githubAccount ?? null;
 
 /** `solo` or `team` — how this project shares its queue (`project.workflow`). */
 export const WORKFLOW = config.project.workflow;
