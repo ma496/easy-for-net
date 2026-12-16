@@ -18,9 +18,9 @@ public class LanguageSettingConfiguration : IEntityTypeConfiguration<LanguageSet
     {
         builder.ToTable("LanguageSettings", "localization");
 
-        // Maps cleanly to a PostgreSQL "text[]" column via Npgsql - the provider maps a CLR
-        // List<string>/string[] property to an array column natively, with no value converter needed.
-        builder.Property(x => x.EnabledCultures)
+        // A primitive collection: Npgsql maps a CLR List<string>/string[] to a PostgreSQL "text[]"
+        // array column natively, with no value converter. Property() would map it as a scalar (EF warning 10636).
+        builder.PrimitiveCollection(x => x.EnabledCultures)
             .IsRequired();
 
         builder.Property(x => x.DefaultCulture)
