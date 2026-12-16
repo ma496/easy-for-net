@@ -12,7 +12,7 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/ma496/EasyForNet</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <PackageProjectUrl>https://github.com/ma496/EasyForNet</PackageProjectUrl>
+    <PackageProjectUrl>https://easyfornet.com</PackageProjectUrl>
   </PropertyGroup>
 
   <ItemGroup>
