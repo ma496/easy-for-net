@@ -14,7 +14,7 @@ dotnet efn --version                       # or -v
 dotnet efn cp --help
 ```
 
-Prerequisites: the .NET SDK pinned in `global.json` (10.0.x), **git on PATH** (the tool clones the
+Prerequisites: the .NET SDK pinned in `global.json` (11.0.x), **git on PATH** (the tool clones the
 template), Node >= 24 with pnpm 10, a reachable PostgreSQL on `localhost:5432` (user `postgres`), and a Redis on
 `localhost:6379` (`docker compose up -d` in the project root starts both, see step 4).
 

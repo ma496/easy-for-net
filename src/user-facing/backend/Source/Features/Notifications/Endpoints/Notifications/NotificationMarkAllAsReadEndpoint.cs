@@ -49,7 +49,7 @@ sealed class NotificationMarkAllAsReadEndpoint(AppDbContext dbContext, ICurrentU
 
         // Read state for a broadcast is the caller's read cursor. It is written by hand so two requests
         // racing cannot both insert one; GREATEST keeps it from moving backwards.
-        await dbContext.Database.ExecuteSqlInterpolatedAsync($"""
+        await dbContext.Database.ExecuteSqlAsync($"""
             INSERT INTO notifications."NotificationReadCursors" AS existing ("Id", "UserId", "ReadAllAt")
             VALUES (gen_random_uuid(), {userId.Value}, {readAllAt})
             ON CONFLICT ("UserId") DO UPDATE SET "ReadAllAt" = GREATEST(existing."ReadAllAt", EXCLUDED."ReadAllAt")

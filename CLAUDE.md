@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Two coupled deliverables live here:
 
-- `src/<template>/` — the **project templates**, each an ASP.NET 10 (FastEndpoints) backend (`backend/{Source,Tests}`) and a Next.js 16 frontend (`frontend/web`). Each is a working application, but its primary purpose is to be the source that gets copied into new projects. `src/multi-tenant` is the multi-tenant SaaS (tenants, editions, feature management) that the rest of this file describes and the default template.
+- `src/<template>/` — the **project templates**, each an ASP.NET 11 (FastEndpoints) backend (`backend/{Source,Tests}`) and a Next.js 16 frontend (`frontend/web`). Each is a working application, but its primary purpose is to be the source that gets copied into new projects. `src/multi-tenant` is the multi-tenant SaaS (tenants, editions, feature management) that the rest of this file describes and the default template.
 - `tool/EasyForNetTool` — the **`dotnet efn` CLI** (packaged as `EasyForNetTool`, command `dotnet-efn`). `efn cp -n <name> [-t <template>]` clones `https://github.com/ma496/EasyForNet.git` into `%LOCALAPPDATA%/EasyForNet/Templates/<version>`, checks out the tag `v{tool version}`, copies `src/<template>/backend` and `src/<template>/frontend/web` to the generated project's `src/backend` and `src/frontend/web` — a generated project has the same layout whichever template it came from — and rewrites namespaces/project names (see `Generator/CreateProjectGenerator.cs`, `ProjectTemplate.cs`, `NamespaceRewriter.cs`).
 
 Consequences to keep in mind when editing:
@@ -23,7 +23,7 @@ Consequences to keep in mind when editing:
 Backend (from the repository root):
 
 ```sh
-dotnet tool restore                 # restores dotnet-ef 10 pinned in .config/dotnet-tools.json
+dotnet tool restore                 # restores dotnet-ef 11 pinned in .config/dotnet-tools.json
 dotnet build EasyForNet.slnx        # or dotnet build from src/multi-tenant/backend/Source
 dotnet ef migrations add <Name> --project src/multi-tenant/backend/Source/Backend.csproj
 dotnet ef database update --project src/multi-tenant/backend/Source/Backend.csproj

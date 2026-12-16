@@ -24,6 +24,15 @@ test("dotnet watch's own lines are read as they are worded in .NET 10", () => {
   assert.equal(watchLineEvent("dotnet watch : No C# changes to apply."), "hot-reload-succeeded");
 });
 
+test("dotnet watch's own lines are read as they are worded in .NET 11", () => {
+  // An applied edit (a comment that moves code lines counts as one) is worded this way…
+  assert.equal(watchLineEvent("dotnet watch : C# and Razor changes applied in 3812ms."), "hot-reload-succeeded");
+  // …and a save that changes no code this way.
+  assert.equal(watchLineEvent("dotnet watch : No managed code changes to apply."), "hot-reload-succeeded");
+  assert.equal(watchLineEvent("dotnet watch 🔥 C# and Razor changes applied in 12ms."), "hot-reload-succeeded");
+  assert.equal(watchLineEvent("dotnet watch : File updated: .\\src\\backend\\Source\\Program.cs"), "files-changed");
+});
+
 test("colour codes and the emoji spelling do not hide a line", () => {
   assert.equal(watchLineEvent("\u001b[32mdotnet watch : Build succeeded: x.csproj\u001b[0m"), "build-succeeded");
   assert.equal(watchLineEvent("dotnet watch 🔥 [Backend (net10.0)] Hot reload succeeded."), "hot-reload-succeeded");
@@ -34,6 +43,7 @@ test("lines that are not dotnet watch's say nothing, even when they use its word
   assert.equal(watchLineEvent("Now listening on: http://localhost:5000"), null);
   assert.equal(watchLineEvent("dotnet watch : Restart is needed to apply the changes."), null);
   assert.equal(watchLineEvent("dotnet watch : Press Ctrl+R to restart."), null);
+  assert.equal(watchLineEvent("dotnet watch : No changes applied."), null);
   assert.equal(watchLineEvent(""), null);
   assert.equal(watchLineEvent(undefined), null);
 });

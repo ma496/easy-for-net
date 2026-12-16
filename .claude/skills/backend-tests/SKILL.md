@@ -225,7 +225,7 @@ Worth knowing before changing the fixtures, because each of these is load-bearin
 `-parallelMode`, `-maxThreads` and `-class "<fully qualified name>"`:
 
 ```sh
-./src/backend/Tests/bin/Debug/net10.0/Backend.Tests.exe
+./src/backend/Tests/bin/Debug/net11.0/Backend.Tests.exe
 ```
 
 ## Architecture tests

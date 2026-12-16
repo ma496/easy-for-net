@@ -51,17 +51,21 @@ public class UserListTests(App app) : UsersTestsBase(app)
     {
         await SetAuthTokenAsync();
 
+        // Other test classes create accounts at the same time, so the pages are taken over this test's
+        // own accounts alone (found by a marker in their usernames); paging the whole table would let a
+        // concurrent insert shift page 2 onto page 1's rows.
+        var marker = $"pg{Guid.NewGuid():N}"[..14];
         var faker = new Faker<UserCreateRequest>()
-            .RuleFor(u => u.Username, f => f.Internet.UserName() + f.UniqueIndex)
+            .RuleFor(u => u.Username, f => $"{marker}{f.UniqueIndex}")
             .RuleFor(u => u.Email, f => f.Internet.Email() + f.UniqueIndex)
             .RuleFor(u => u.Password, f => f.Internet.Password())
-            .RuleFor(u => u.FirstName, f => f.Name.FirstName())
-            .RuleFor(u => u.LastName, f => f.Name.LastName())
-            .RuleFor(u => u.IsActive, f => true);
+            .RuleFor(u => u.IsActive, f => true)
+            .RuleFor(u => u.Roles, f => [TestRoles.TestRoleId]);
         var requests = faker.Generate(5);
         foreach (var request in requests)
         {
-            await Client.POSTAsync<UserCreateEndpoint, UserCreateRequest, UserCreateResponse>(request);
+            var (createRsp, _) = await Client.POSTAsync<UserCreateEndpoint, UserCreateRequest, UserCreateResponse>(request);
+            createRsp.StatusCode.Should().Be(HttpStatusCode.OK);
         }
 
         // Get first page with 2 users
@@ -69,10 +73,12 @@ public class UserListTests(App app) : UsersTestsBase(app)
             new()
             {
                 Page = 1,
-                PageSize = 2
+                PageSize = 2,
+                Search = marker
             });
 
         page1Rsp.StatusCode.Should().Be(HttpStatusCode.OK);
+        page1Res.Total.Should().Be(5);
         page1Res.Items.Count.Should().Be(2);
 
         // Get second page
@@ -80,12 +86,13 @@ public class UserListTests(App app) : UsersTestsBase(app)
             new()
             {
                 Page = 2,
-                PageSize = 2
+                PageSize = 2,
+                Search = marker
             });
 
         page2Rsp.StatusCode.Should().Be(HttpStatusCode.OK);
         page2Res.Items.Count.Should().Be(2);
-        page2Res.Should().NotBeEquivalentTo(page1Res);
+        page2Res.Items.Select(u => u.Id).Should().NotIntersectWith(page1Res.Items.Select(u => u.Id));
     }
 
     /// <summary>

@@ -39,7 +39,9 @@ export function watchLineEvent(line) {
   if (/\bBuilding\b/i.test(text)) return "build-started";
   if (/\bFiles? updated\b|\bFiles? changed\b/i.test(text)) return "files-changed";
   // A save that changes no code (a comment, whitespace) leaves the running API as current as an applied one.
-  if (/\bHot reload (?:of changes )?succeeded\b|\bNo C# changes to apply\b/i.test(text)) return "hot-reload-succeeded";
+  // .NET 10 says "Hot reload succeeded" (or "No C# changes to apply"); .NET 11 says
+  // "C# and Razor changes applied in <n>ms" (or "No managed code changes to apply").
+  if (/\bHot reload (?:of changes )?succeeded\b|\bNo (?:C#|managed code) changes to apply\b|\bC# (?:and Razor )?changes applied\b/i.test(text)) return "hot-reload-succeeded";
   return null;
 }
 

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project layout
 
-- `src/backend/Source` — ASP.NET 10 API built on FastEndpoints, EF Core (PostgreSQL) and Hangfire.
+- `src/backend/Source` — ASP.NET 11 API built on FastEndpoints, EF Core (PostgreSQL) and Hangfire.
 - `src/backend/Tests` — xUnit v3 integration tests that boot the real API host.
 - `src/frontend/web` — Next.js 16 App Router frontend (React 19, Redux Toolkit Query, Tailwind): a public, server-rendered site at `/`, the visitor's account screens, and an admin area at `/admin`.
 

@@ -76,7 +76,7 @@ sealed class NotificationMarkAllAsReadEndpoint(AppDbContext dbContext, ICurrentU
         // from moving backwards when two requests race.
         if (activeTenantId is { } tenantId)
         {
-            await dbContext.Database.ExecuteSqlInterpolatedAsync($"""
+            await dbContext.Database.ExecuteSqlAsync($"""
                 INSERT INTO notifications."NotificationReadCursors" AS existing ("Id", "UserId", "TenantId", "ReadAllAt")
                 VALUES (gen_random_uuid(), {userId.Value}, {tenantId}, {readAllAt})
                 ON CONFLICT ("UserId", "TenantId") DO UPDATE SET "ReadAllAt" = GREATEST(existing."ReadAllAt", EXCLUDED."ReadAllAt")
@@ -86,7 +86,7 @@ sealed class NotificationMarkAllAsReadEndpoint(AppDbContext dbContext, ICurrentU
         // The platform-wide cursor's tenant is written as a literal NULL: a parameter carrying no value
         // cannot be typed for the column, and the unique index treats nulls as equal, so the conflict
         // clause finds the caller's one platform-wide cursor.
-        await dbContext.Database.ExecuteSqlInterpolatedAsync($"""
+        await dbContext.Database.ExecuteSqlAsync($"""
             INSERT INTO notifications."NotificationReadCursors" AS existing ("Id", "UserId", "TenantId", "ReadAllAt")
             VALUES (gen_random_uuid(), {userId.Value}, NULL, {readAllAt})
             ON CONFLICT ("UserId", "TenantId") DO UPDATE SET "ReadAllAt" = GREATEST(existing."ReadAllAt", EXCLUDED."ReadAllAt")

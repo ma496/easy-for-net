@@ -132,7 +132,7 @@ internal static class NotificationQueries
     /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
     /// <returns>The number of rows written.</returns>
     internal static Task<int> SetAudienceReadStateAsync(AppDbContext dbContext, Guid notificationId, Guid userId, bool isRead, CancellationToken cancellationToken)
-        => dbContext.Database.ExecuteSqlInterpolatedAsync($"""
+        => dbContext.Database.ExecuteSqlAsync($"""
             INSERT INTO notifications."NotificationVisits" ("Id", "UserId", "VisitedAt", "IsRead", "NotificationId")
             VALUES (gen_random_uuid(), {userId}, NOW(), {isRead}, {notificationId})
             ON CONFLICT ("NotificationId", "UserId") DO UPDATE SET "IsRead" = EXCLUDED."IsRead", "VisitedAt" = EXCLUDED."VisitedAt"

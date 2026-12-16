@@ -200,7 +200,7 @@ public class NotificationRetentionServiceTests(App app) : NotificationsTestsBase
         _arrangedNotificationIds.Add(notification.Id);
 
         var createdAt = DateTime.UtcNow - age;
-        await DbContext.Database.ExecuteSqlInterpolatedAsync($"""
+        await DbContext.Database.ExecuteSqlAsync($"""
             UPDATE notifications."Notifications"
             SET "CreatedAt" = {createdAt}, "IsDeleted" = {softDeleted}
             WHERE "Id" = {notification.Id}
@@ -234,14 +234,14 @@ public class NotificationRetentionServiceTests(App app) : NotificationsTestsBase
 
         if (tenantId is { } id)
         {
-            await DbContext.Database.ExecuteSqlInterpolatedAsync($"""
+            await DbContext.Database.ExecuteSqlAsync($"""
                 INSERT INTO notifications."NotificationReadCursors" ("Id", "UserId", "TenantId", "ReadAllAt")
                 VALUES (gen_random_uuid(), {userId}, {id}, {readAllAt})
                 """, cancellationToken);
         }
         else
         {
-            await DbContext.Database.ExecuteSqlInterpolatedAsync($"""
+            await DbContext.Database.ExecuteSqlAsync($"""
                 INSERT INTO notifications."NotificationReadCursors" ("Id", "UserId", "TenantId", "ReadAllAt")
                 VALUES (gen_random_uuid(), {userId}, NULL, {readAllAt})
                 """, cancellationToken);
@@ -274,10 +274,10 @@ public class NotificationRetentionServiceTests(App app) : NotificationsTestsBase
         var userIds = _arrangedUserIds.ToArray();
         var cancellationToken = CancellationToken.None;
 
-        await DbContext.Database.ExecuteSqlInterpolatedAsync($"""
+        await DbContext.Database.ExecuteSqlAsync($"""
             DELETE FROM notifications."Notifications" WHERE "Id" = ANY({notificationIds})
             """, cancellationToken);
-        await DbContext.Database.ExecuteSqlInterpolatedAsync($"""
+        await DbContext.Database.ExecuteSqlAsync($"""
             DELETE FROM notifications."NotificationReadCursors" WHERE "UserId" = ANY({userIds})
             """, cancellationToken);
     }

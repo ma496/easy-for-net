@@ -2,7 +2,7 @@
 
 ### Build your app with AI agents on a solid, maintainable architecture.
 
-Full-stack **ASP.NET 10 + Next.js 16** templates — a **multi-tenant SaaS** or a **user-facing web app** —
+Full-stack **ASP.NET 11 + Next.js 16** templates — a **multi-tenant SaaS** or a **user-facing web app** —
 and a one-command CLI that gives your coding agents the structure, rules and guardrails to build
 production-grade software — not just code that runs.
 
@@ -32,7 +32,7 @@ instead of trusting it.
 
 ## Quick Start
 
-You need the **.NET 10 SDK**, **Node.js 24+** with **pnpm 10** (`npm install -g pnpm`, or `corepack enable`), **Git** and **Docker**.
+You need the **.NET 11 SDK**, **Node.js 24+** with **pnpm 10** (`npm install -g pnpm`, or `corepack enable`), **Git** and **Docker**.
 
 ```sh
 # 1. Install the CLI
@@ -109,7 +109,7 @@ your say-so.
 | **Testing** | xUnit v3, architecture tests, Vitest and one quality gate: `pnpm gate` |
 | **Deployment** | Docker Compose with automatic HTTPS, or one command to a VPS: `pnpm deploy:vps` |
 
-**Stack:** ASP.NET 10 · FastEndpoints · EF Core 10 · PostgreSQL · Redis · Hangfire · SignalR · Next.js 16 · React 19 · RTK Query · Tailwind CSS 4
+**Stack:** ASP.NET 11 · FastEndpoints · EF Core 11 · PostgreSQL · Redis · Hangfire · SignalR · Next.js 16 · React 19 · RTK Query · Tailwind CSS 4
 
 ## Learn More
 

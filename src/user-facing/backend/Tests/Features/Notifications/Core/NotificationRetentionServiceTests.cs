@@ -125,7 +125,7 @@ public class NotificationRetentionServiceTests(App app) : NotificationsTestsBase
         _arrangedNotificationIds.Add(notification.Id);
 
         var createdAt = DateTime.UtcNow - age;
-        await DbContext.Database.ExecuteSqlInterpolatedAsync($"""
+        await DbContext.Database.ExecuteSqlAsync($"""
             UPDATE notifications."Notifications"
             SET "CreatedAt" = {createdAt}, "IsDeleted" = {softDeleted}
             WHERE "Id" = {notification.Id}
@@ -152,7 +152,7 @@ public class NotificationRetentionServiceTests(App app) : NotificationsTestsBase
     private async Task ArrangeCursorAsync(Guid userId, TimeSpan age)
     {
         var readAllAt = DateTime.UtcNow - age;
-        await DbContext.Database.ExecuteSqlInterpolatedAsync($"""
+        await DbContext.Database.ExecuteSqlAsync($"""
             INSERT INTO notifications."NotificationReadCursors" ("Id", "UserId", "ReadAllAt")
             VALUES (gen_random_uuid(), {userId}, {readAllAt})
             """, TestContext.Current.CancellationToken);
@@ -184,10 +184,10 @@ public class NotificationRetentionServiceTests(App app) : NotificationsTestsBase
         var userIds = _arrangedUserIds.ToArray();
         var cancellationToken = CancellationToken.None;
 
-        await DbContext.Database.ExecuteSqlInterpolatedAsync($"""
+        await DbContext.Database.ExecuteSqlAsync($"""
             DELETE FROM notifications."Notifications" WHERE "Id" = ANY({notificationIds})
             """, cancellationToken);
-        await DbContext.Database.ExecuteSqlInterpolatedAsync($"""
+        await DbContext.Database.ExecuteSqlAsync($"""
             DELETE FROM notifications."NotificationReadCursors" WHERE "UserId" = ANY({userIds})
             """, cancellationToken);
     }

@@ -1,6 +1,6 @@
 # {{Name}}
 
-An **ASP.NET 10 (FastEndpoints)** API in `src/backend` and a **Next.js 16** web app in
+An **ASP.NET 11 (FastEndpoints)** API in `src/backend` and a **Next.js 16** web app in
 `src/frontend/web`, generated with [EasyForNet](https://easyfornet.com).
 `CLAUDE.md` describes the architecture and `.claude/skills` holds a step-by-step guide for each recurring task.
 The full documentation is at [easyfornet.com/docs](https://easyfornet.com/docs).

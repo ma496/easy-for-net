@@ -430,7 +430,7 @@ public class TenantMembershipService(AppDbContext dbContext,
     /// </para>
     /// </remarks>
     private Task LockTenantAsync(Guid tenantId, CancellationToken cancellationToken)
-        => dbContext.Database.ExecuteSqlInterpolatedAsync(
+        => dbContext.Database.ExecuteSqlAsync(
             $"""SELECT 1 FROM tenancy."Tenants" WHERE "Id" = {tenantId} FOR UPDATE""",
             cancellationToken);
 }

@@ -42,7 +42,7 @@ public class NotificationRetentionService(AppDbContext dbContext, IOptions<Notif
     {
         var cutoff = DateTime.UtcNow.AddDays(-options.Value.RetentionDays);
 
-        await DeleteInBatchesAsync(() => dbContext.Database.ExecuteSqlInterpolatedAsync($"""
+        await DeleteInBatchesAsync(() => dbContext.Database.ExecuteSqlAsync($"""
             DELETE FROM notifications."Notifications"
             WHERE "Id" IN (
                 SELECT "Id" FROM notifications."Notifications"
@@ -55,7 +55,7 @@ public class NotificationRetentionService(AppDbContext dbContext, IOptions<Notif
         // "IsRead" is repeated on the delete target on purpose: when a concurrent mark-as-unread flips a visit
         // the subquery picked, PostgreSQL re-checks only the target's own predicates against the updated row,
         // so without it the now-unread visit would be deleted and the cursor would read it as read again.
-        await DeleteInBatchesAsync(() => dbContext.Database.ExecuteSqlInterpolatedAsync($"""
+        await DeleteInBatchesAsync(() => dbContext.Database.ExecuteSqlAsync($"""
             DELETE FROM notifications."NotificationVisits"
             WHERE "IsRead"
               AND "Id" IN (

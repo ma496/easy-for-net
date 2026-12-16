@@ -1,6 +1,6 @@
 # {{Name}}
 
-An **ASP.NET 10 (FastEndpoints)** API in `src/backend` and a **Next.js 16** web app in
+An **ASP.NET 11 (FastEndpoints)** API in `src/backend` and a **Next.js 16** web app in
 `src/frontend/web`, generated with [EasyForNet](https://easyfornet.com):
 a public, server-rendered site at `/` whose SEO (titles, descriptions, social images, sitemap, robots)
 is edited from the admin area at `/admin`, with visitor accounts, users, roles and permissions.
