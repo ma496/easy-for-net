@@ -13,6 +13,12 @@ namespace Backend.Tests.Features.Identity.Sessions;
 /// unreachable for one session or account a test created (see <see cref="SessionStoreFaults"/>), so no
 /// test running beside it notices.
 /// </summary>
+/// <remarks>
+/// In the <c>Localization</c> collection because the localized message is served through the platform's
+/// language settings, which that collection's tests rewrite: run beside one that enables only English and
+/// another culture, a Spanish request would be answered in that culture's default instead.
+/// </remarks>
+[Collection("Localization")]
 public class SessionStoreUnavailableTests(App app) : UsersTestsBase(app)
 {
     private const string RefreshRoute = "api/account/refresh-token";
