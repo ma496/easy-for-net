@@ -18,7 +18,7 @@ anything, then load the skill for the job: `backend-feature`, `backend-endpoint`
 2. Change contracts first — request, response, DTOs, the Mapperly mapper — then the
    handler, then the route group. The compiler walks you to every call site.
 3. Write or extend the integration tests in `src/backend/Tests`: typed client calls
-   (`Client.POSTAsync<TEndpoint, TRequest, TResponse>`), Bogus fakers, FluentAssertions, the
+   (`Client.POSTAsync<TEndpoint, TRequest, TResponse>`), Bogus fakers, AwesomeAssertions, the
    shared seeder. A test class must not depend on database state it did not create.
 4. Run `pnpm stop:api` first — a running API locks its build output and the build fails
    with MSB3027 — then `dotnet build EasyForNet.slnx` once, and run the tests for what you changed

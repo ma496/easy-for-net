@@ -1,11 +1,11 @@
 ---
 name: backend-tests
-description: Write or run xUnit v3 integration tests for the API under src/backend/Tests — App/AppTestsBase fixtures, typed FastEndpoints client calls, Bogus fakers, FluentAssertions, the shared seeder, the suite base classes (accounts, roles, sessions, settings overlays), and the parallel-safety rules. Use whenever an endpoint or backend service is added or changed.
+description: Write or run xUnit v3 integration tests for the API under src/backend/Tests — App/AppTestsBase fixtures, typed FastEndpoints client calls, Bogus fakers, AwesomeAssertions, the shared seeder, the suite base classes (accounts, roles, sessions, settings overlays), and the parallel-safety rules. Use whenever an endpoint or backend service is added or changed.
 ---
 
 # Backend tests
 
-Stack: xUnit v3 + `FastEndpoints.Testing` + FluentAssertions + Bogus. Tests boot the **real** host
+Stack: xUnit v3 + `FastEndpoints.Testing` + AwesomeAssertions + Bogus. Tests boot the **real** host
 (`AppFixture<Program>` with environment `Testing`) against a **real PostgreSQL** matching
 `appsettings.Testing.json`; the Testing environment migrates on startup, `App.SetupAsync` runs
 `TestsDataSeeder`, and `App.TearDownAsync` drops the database at the end of the run.
@@ -83,7 +83,7 @@ public class UserCreateTests(App app) : AppTestsBase(app)
   **assembly fixture** (`Tests/Meta.cs`): one host, migrated and seeded once before the first test
   and dropped after the last. The class gets no collection of its own, so xunit runs it concurrently
   with the other test classes.
-- `Tests/Meta.cs` already global-imports FluentAssertions, xUnit, Bogus, FastEndpoints(.Testing),
+- `Tests/Meta.cs` already global-imports AwesomeAssertions, xUnit, Bogus, FastEndpoints(.Testing),
   EF Core, `Backend.ErrorHandling`, `Backend.Permissions`, `Backend.Tests.Seeder` and the rest — do
   not re-add them per file.
 - Test method names are `Pascal_Snake` describing the case: `Valid_Input`, `Invalid_Input`,

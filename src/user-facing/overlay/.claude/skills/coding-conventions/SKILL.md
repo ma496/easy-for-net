@@ -50,7 +50,7 @@ the top of the file.
 `Backend.Extensions` and `Backend.Exceptions`.
 Never re-import those in a file; add genuinely project-wide usings to `Meta.cs` instead.
 `Backend.ShareData.Entities.Base` and each feature's own namespaces are *not* global — import them.
-The test project has its own `Meta.cs` (adds xUnit, FluentAssertions, Bogus,
+The test project has its own `Meta.cs` (adds xUnit, AwesomeAssertions, Bogus,
 FastEndpoints.Testing, `System.Net`, `Backend.Tests.Seeder`).
 
 **Accessibility.** `.editorconfig` sets `dotnet_style_require_accessibility_modifiers = never:error`,
