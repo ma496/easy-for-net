@@ -32,6 +32,7 @@ public interface IEmailBackgroundJobs
 {
     string Enqueue(string to, string subject, string body, bool isHtml = false);
     string EnqueueForPlatform(string to, string subject, string body, bool isHtml = false);
+    string EnqueueAccountMail(Guid userId, AccountMailKind kind, string origin);
 }
 
 /// <summary>Default <see cref="IEmailBackgroundJobs"/> implementation…</summary>
@@ -44,6 +45,9 @@ public class EmailBackgroundJobs(ITenantContext tenantContext) : IEmailBackgroun
     public string EnqueueForPlatform(string to, string subject, string body, bool isHtml = false)
         => EnqueueFor(null, to, subject, body, isHtml);
 
+    public string EnqueueAccountMail(Guid userId, AccountMailKind kind, string origin)
+        => BackgroundJob.Enqueue<IAccountMailJob>(job => job.SendAsync(userId, kind, origin));
+
     private static string EnqueueFor(Guid? tenantId, string to, string subject, string body, bool isHtml)
         => BackgroundJob.Enqueue<IEmailService>(service => service.SendEmailAsync(tenantId, to, subject, body, isHtml));
 }
@@ -52,7 +56,7 @@ public class EmailBackgroundJobs(ITenantContext tenantContext) : IEmailBackgroun
 The endpoint then just calls it and returns immediately:
 
 ```csharp
-emailBackgroundJobs.EnqueueForPlatform(user.Email, "Reset Password", body);
+emailBackgroundJobs.EnqueueAccountMail(userId, AccountMailKind.PasswordReset, tenantHostResolver.RequestOrigin(HttpContext));
 ```
 
 Rules for the job expression:
@@ -62,6 +66,9 @@ Rules for the job expression:
   the current user.
 - Pass **serializable arguments only** — ids and primitives, never entities. Re-load what you need
   inside the job.
+- Never pass a secret, a resolved setting, a token or a body holding one as an argument — Hangfire
+  stores arguments unencrypted in its tables (and every backup of them) and shows them on its
+  dashboard. Generate or resolve it inside the job, as `IAccountMailJob` generates its token.
 - Jobs are retried, so make them idempotent: re-running must not double-charge, double-send or
   duplicate rows.
 
@@ -131,9 +138,19 @@ job argument; the job calls `SendEmailAsync(tenantId, …)`, which resolves `Get
 when it runs — so a retry after a settings change uses the settings standing then. Which enqueue to
 call is a security decision, because a tenant's administrator controls that tenant's server:
 
-- `EnqueueForPlatform` for mail about an **account** — sign-up and resend verification, password
-  reset, anything carrying a credential or an access link. It always uses the platform's settings,
-  whichever tenant the caller acts in (an anonymous endpoint still carries a signed-in caller's scope).
+- `EnqueueAccountMail(userId, kind, origin)` for mail carrying a **credential or an access link** —
+  sign-up and resend verification (`AccountMailKind.EmailVerification`), password reset
+  (`AccountMailKind.PasswordReset`). The job arguments are the account, the kind and the origin the
+  link starts from (`tenantHostResolver.RequestOrigin(HttpContext)`, or the new tenant's origin for
+  sign-up) — never the token or the body. `IAccountMailJob` (contract in `External/Email/AccountMail.cs`,
+  implemented by Identity's `AccountMailJob`) loads the account when it runs, generates the token through
+  `ITokenService`, builds the subject and body and sends them with the platform's settings,
+  `SendEmailAsync(null, …)`. A verification job for an account verified in the meantime sends nothing; a
+  retry issues a fresh token (the undelivered one expires unused). A new access-granting mail is a new
+  `AccountMailKind` member and a new case in `AccountMailJob`, never a body handed to an enqueue.
+- `EnqueueForPlatform` for other mail about an account, sent with the platform's settings whichever
+  tenant the caller acts in (an anonymous endpoint still carries a signed-in caller's scope). Its subject
+  and body are stored as job arguments, so it must **never** carry a token or a link that grants access.
 - `Enqueue` for a tenant's own content, sent on its behalf with the acting tenant's settings — the
   platform's when there is no tenant scope. A tenant administrator chooses that server and port, so
   the worker connects wherever they point it: before the first caller of `Enqueue`, hold the SMTP host
@@ -149,6 +166,14 @@ replaces `IEmailTransport` with `RecordingEmailTransport`, which delivers nothin
 message with the settings it was sent with. Test the endpoint's own effects, and test the job's
 service method by resolving it and calling it directly with the tenant id the job would carry (or
 opening the tenant scope it would open).
+
+A stored job can be read back and run as the worker would: `JobStorage` from `App.Services` gives
+`GetMonitoringApi().EnqueuedJobs("default", 0, int.MaxValue)` and `GetConnection().GetJobData(jobId)`.
+`Tests/AccountMailJobs.cs` does this for account mail — `EnqueuedFor(services, userId)` finds the job,
+`StoredArguments(services, jobId)` returns its arguments as stored (assert no token or `token=` link is
+in them), `RunAsync(services, job)` runs it in a fresh scope with no tenant established, and
+`LinkIn(body)` reads the link from the mail `RecordingEmailTransport` recorded. `AccountMailTests` shows
+the pattern.
 
 ## Local development
 

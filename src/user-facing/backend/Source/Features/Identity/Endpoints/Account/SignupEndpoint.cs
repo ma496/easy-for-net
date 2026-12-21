@@ -17,7 +17,6 @@ namespace Backend.Features.Identity.Endpoints.Account;
 /// verification email links to the site origin, <c>Web:DefaultDomain</c>.
 /// </remarks>
 sealed class SignupEndpoint(IUserService userService,
-                            ITokenService tokenService,
                             IEmailBackgroundJobs emailBackgroundJobs,
                             IOptions<WebSetting> webSetting,
                             ISettingProvider settingProvider,
@@ -64,7 +63,7 @@ sealed class SignupEndpoint(IUserService userService,
                 .Select(role => (Guid?)role.Id)
                 .FirstOrDefaultAsync(cancellationToken);
 
-        // One transaction over the account, its role and its verification token, so a failure part-way
+        // One transaction over the account and its role, so a failure part-way
         // leaves no account behind that cannot sign in.
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
@@ -82,26 +81,18 @@ sealed class SignupEndpoint(IUserService userService,
 
         await userService.CreateAsync(user, request.Password);
 
-        var verificationToken = generalSettings.IsEmailVerificationRequired
-            ? await tokenService.GenerateTokenAsync(user.Id, TokenPurpose.EmailVerification)
-            : null;
-
         await transaction.CommitAsync(cancellationToken);
 
         // Queued only once everything is committed. The background store is written on its own
-        // connection, so enqueuing before the commit would leave a verification email in flight
-        // naming a token row that a rollback had just discarded.
-        if (verificationToken is not null)
+        // connection, so enqueuing before the commit would leave a verification email in flight for an
+        // account a rollback had just discarded. The job generates the token when it runs, so the token is
+        // never stored with the job.
+        if (generalSettings.IsEmailVerificationRequired)
         {
-            emailBackgroundJobs.Enqueue(user.Email, "Verify Email",
-                @$"
-            <div>
-                <p>Click the link below to verify your email:</p>
-                <a href=""{webSetting.Value.SiteOrigin()}/verify-email?token={verificationToken.Value}"">Verify Email</a>
-            </div>", true);
+            emailBackgroundJobs.EnqueueAccountMail(user.Id, AccountMailKind.EmailVerification, webSetting.Value.SiteOrigin());
         }
 
-        await Send.OkAsync(new SignupResponse { IsEmailVerificationRequired = verificationToken is not null }, cancellationToken);
+        await Send.OkAsync(new SignupResponse { IsEmailVerificationRequired = generalSettings.IsEmailVerificationRequired }, cancellationToken);
     }
 }
 

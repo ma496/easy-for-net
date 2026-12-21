@@ -1,6 +1,5 @@
 using Backend.External.Email;
 using Backend.Features.Identity.Core;
-using Backend.Features.Identity.Core.Entities;
 using Backend.Features.Settings.Core;
 using Backend.Features.Tenancy.Core.Hosting;
 
@@ -22,7 +21,6 @@ namespace Backend.Features.Identity.Endpoints.Account;
 /// </para>
 /// </remarks>
 sealed class ResendVerifyEmailEndpoint(IUserService userService,
-                               ITokenService tokenService,
                                IEmailBackgroundJobs emailBackgroundJobs,
                                ITenantHostResolver tenantHostResolver,
                                ISettingProvider settingProvider)
@@ -45,13 +43,13 @@ sealed class ResendVerifyEmailEndpoint(IUserService userService,
             return;
         }
 
-        // Only what this flow reads: the account to issue the token to, its address, and whether it is
-        // already verified.
+        // Only what this flow reads: the account the mail is about and whether it is already verified; the
+        // job loads the address when it runs.
         var emailOrUsername = request.EmailOrUsername.ToLowerInvariant();
         var user = await userService.Users()
             .AsNoTracking()
             .Where(u => u.EmailNormalized == emailOrUsername || u.UsernameNormalized == emailOrUsername)
-            .Select(u => new { u.Id, u.Email, u.IsEmailVerified })
+            .Select(u => new { u.Id, u.IsEmailVerified })
             .FirstOrDefaultAsync(cancellationToken);
         if (user == null)
         {
@@ -66,16 +64,9 @@ sealed class ResendVerifyEmailEndpoint(IUserService userService,
             return;
         }
 
-        // Generate verification token
-        var token = await tokenService.GenerateTokenAsync(user.Id, TokenPurpose.EmailVerification);
-
-        // Send verification email
-        emailBackgroundJobs.EnqueueForPlatform(user.Email, "Verify Email",
-            @$"
-            <div>
-                <p>Click the link below to verify your email:</p>
-                <a href=""{tenantHostResolver.RequestOrigin(HttpContext)}/verify-email?token={token.Value}"">Verify Email</a>
-            </div>", true);
+        // The job generates the verification token and builds the link when it runs, so the token is never
+        // stored with the job.
+        emailBackgroundJobs.EnqueueAccountMail(user.Id, AccountMailKind.EmailVerification, tenantHostResolver.RequestOrigin(HttpContext));
 
         await Send.OkAsync(cancellationToken);
     }

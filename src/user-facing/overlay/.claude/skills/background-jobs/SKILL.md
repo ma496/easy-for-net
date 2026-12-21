@@ -31,6 +31,7 @@ namespace Backend.External.Email;
 public interface IEmailBackgroundJobs
 {
     string Enqueue(string to, string subject, string body, bool isHtml = false);
+    string EnqueueAccountMail(Guid userId, AccountMailKind kind, string origin);
 }
 
 /// <summary>Default <see cref="IEmailBackgroundJobs"/> implementation that delegates to Hangfire.</summary>
@@ -39,13 +40,17 @@ public class EmailBackgroundJobs : IEmailBackgroundJobs
 {
     public string Enqueue(string to, string subject, string body, bool isHtml = false)
         => BackgroundJob.Enqueue<IEmailService>(service => service.SendEmailAsync(to, subject, body, isHtml));
+
+    public string EnqueueAccountMail(Guid userId, AccountMailKind kind, string origin)
+        => BackgroundJob.Enqueue<IAccountMailJob>(job => job.SendAsync(userId, kind, origin));
 }
 ```
 
 The endpoint then just calls it and returns immediately:
 
 ```csharp
-emailBackgroundJobs.Enqueue(user.Email, "Reset Password", body);
+emailBackgroundJobs.Enqueue(user.Email, "Welcome", body);                                        // nothing that grants access
+emailBackgroundJobs.EnqueueAccountMail(userId, AccountMailKind.PasswordReset, webSetting.Value.SiteOrigin()); // a token, made in the job
 ```
 
 Rules for the job expression:
@@ -55,8 +60,9 @@ Rules for the job expression:
   the current user.
 - Pass **serializable arguments only** — ids and primitives, never entities. Re-load what you need
   inside the job.
-- Never pass a secret, a resolved setting or a token as an argument — Hangfire stores arguments
-  unencrypted and shows them on its dashboard. Resolve settings inside the job.
+- Never pass a secret, a resolved setting, a token or a body holding one as an argument — Hangfire
+  stores arguments unencrypted in its tables (and every backup of them) and shows them on its
+  dashboard. Resolve settings, or generate the token, inside the job, as `IAccountMailJob` does.
 - Jobs are retried, so make them idempotent: re-running must not double-charge, double-send or
   duplicate rows.
 
@@ -106,6 +112,17 @@ a request. The job resolves `GetAsync<EmailSettings>()` when it runs — so a re
 change uses the settings standing then. Links in a message are built from the site origin
 (`WebSetting.SiteOrigin()`, `Web:DefaultDomain`), never from the request's host.
 
+Mail carrying a **credential or an access link** — sign-up and resend verification
+(`AccountMailKind.EmailVerification`), password reset (`AccountMailKind.PasswordReset`) — goes through
+`EnqueueAccountMail(userId, kind, origin)`, never `Enqueue`: `Enqueue` stores its subject and body as job
+arguments, readable in Hangfire's tables, their backups and the dashboard. The account-mail job's
+arguments are the account, the kind and the origin only. `IAccountMailJob` (contract in
+`External/Email/AccountMail.cs`, implemented by Identity's `AccountMailJob`) loads the account when it
+runs, generates the token through `ITokenService`, and builds and sends the mail. A verification job for
+an account verified in the meantime sends nothing; a retry issues a fresh token (the undelivered one
+expires unused). A new access-granting mail is a new `AccountMailKind` member and a new case in
+`AccountMailJob`, never a body handed to `Enqueue`.
+
 `EmailService`, `EmailBackgroundJobs` and `SmtpEmailTransport` (`IEmailTransport`, the part that talks
 to the server) are `[NoDirectUse]` and registered in `Program.cs`: depend on the interfaces.
 
@@ -115,6 +132,10 @@ No worker runs under `Testing`, so an enqueued job is stored and never executed,
 replaces `IEmailTransport` with `RecordingEmailTransport`, which delivers nothing but records each
 message with the settings it was sent with. Test the endpoint's own effects, and test the job's
 service method by resolving it and calling it directly with the arguments the job would carry.
+A stored job can be read back and run as the worker would: `Tests/AccountMailJobs.cs` finds an account
+mail job (`EnqueuedFor(services, userId)`), returns its arguments as stored (`StoredArguments`, to assert
+no token or `token=` link is in them), runs it in a fresh scope (`RunAsync`) and reads the link from the
+recorded mail (`LinkIn`); `AccountMailTests` shows the pattern.
 `HangfireDashboardTests` and `HangfireAuthorizationFilterTests` pin the dashboard's permission gate.
 
 ## Local development

@@ -311,10 +311,10 @@ public class EmailSettingsTests(App app) : SettingsTestsBase(app)
         var response = await client.POSTAsync<ForgetPasswordEndpoint, ForgetPasswordRequest>(new() { Email = account.Email });
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var job = FindEnqueuedJobTo(account.Email);
-        job.Args[0].Should().BeNull("an account's mail is never sent through the caller's tenant's server");
+        var (_, job) = AccountMailJobs.EnqueuedFor(App.Services, account.Id);
+        job.Args.Should().NotContain(tenant.Id, "an account's mail is never sent through the caller's tenant's server");
 
-        await RunInFreshScopeAsync(job);
+        await AccountMailJobs.RunAsync(App.Services, job);
         var sent = Transport.SentTo(account.Email).Should().ContainSingle().Subject;
         sent.Settings.SmtpServer.Should().Be(ConfiguredEmailSettings().SmtpServer).And.NotBe(tenantServer);
     }
@@ -421,18 +421,6 @@ public class EmailSettingsTests(App app) : SettingsTestsBase(app)
         data!.LoadException.Should().BeNull();
         data.Job.Method.DeclaringType.Should().Be<IEmailService>();
         return data.Job;
-    }
-
-    /// <summary>The single enqueued email job addressed to <paramref name="recipient"/>.</summary>
-    private Hangfire.Common.Job FindEnqueuedJobTo(string recipient)
-    {
-        var monitoring = App.Services.GetRequiredService<JobStorage>().GetMonitoringApi();
-        var jobs = monitoring.EnqueuedJobs("default", 0, int.MaxValue)
-            .Select(entry => entry.Value.Job)
-            .Where(job => job?.Method.DeclaringType == typeof(IEmailService) && job.Args.Contains(recipient))
-            .ToList();
-        jobs.Should().ContainSingle();
-        return jobs[0];
     }
 
     /// <summary>

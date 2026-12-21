@@ -34,7 +34,6 @@ namespace Backend.Features.Identity.Endpoints.Account;
 /// </para>
 /// </remarks>
 sealed class SignupEndpoint(IUserService userService,
-                            ITokenService tokenService,
                             ITenantService tenantService,
                             IEmailBackgroundJobs emailBackgroundJobs,
                             ITenantHostResolver tenantHostResolver,
@@ -128,29 +127,21 @@ sealed class SignupEndpoint(IUserService userService,
                 user.Id,
                 cancellationToken);
 
-            var verificationToken = generalSettings.IsEmailVerificationRequired
-                ? await tokenService.GenerateTokenAsync(user.Id, TokenPurpose.EmailVerification)
-                : null;
-
             await transaction.CommitAsync(cancellationToken);
 
             // Queued only once everything is committed. The background store is written on its own
-            // connection, so enqueuing before the commit would leave a verification email in flight
-            // naming a token row that a rollback had just discarded.
-            if (verificationToken is not null)
+            // connection, so enqueuing before the commit would leave a verification email in flight for an
+            // account a rollback had just discarded. The job generates the token when it runs, so the token
+            // is never stored with the job.
+            if (generalSettings.IsEmailVerificationRequired)
             {
                 // The link opens the new tenant's own origin, where the account will sign in; with host
                 // resolution off there is no such origin and it opens the platform's.
                 var origin = tenantHostResolver.TenantUrl(tenant.Identifier) ?? tenantHostResolver.PlatformUrl();
-                emailBackgroundJobs.EnqueueForPlatform(user.Email, "Verify Email",
-                    @$"
-            <div>
-                <p>Click the link below to verify your email:</p>
-                <a href=""{origin}/verify-email?token={verificationToken.Value}"">Verify Email</a>
-            </div>", true);
+                emailBackgroundJobs.EnqueueAccountMail(user.Id, AccountMailKind.EmailVerification, origin);
             }
 
-            await Send.OkAsync(new SignupResponse { IsEmailVerificationRequired = verificationToken is not null }, cancellationToken);
+            await Send.OkAsync(new SignupResponse { IsEmailVerificationRequired = generalSettings.IsEmailVerificationRequired }, cancellationToken);
         }
     }
 }

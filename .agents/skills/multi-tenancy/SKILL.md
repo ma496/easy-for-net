@@ -286,7 +286,7 @@ platform account inside a tenant); `ClientForAsync` gives a second identity its 
 - An anonymous endpoint reading a per-tenant setting or sending mail from the ambient scope: a
   signed-in caller still carries its tenant scope there, so name the target — the platform for
   account-level work (sign-up, password reset, verification: `GetAsync<T>(null)`,
-  `EnqueueForPlatform`), or the tenant being entered once its membership is checked (sign-in).
+  `EnqueueAccountMail`, `EnqueueForPlatform`), or the tenant being entered once its membership is checked (sign-in).
 - A new endpoint that changes a membership, a tenant's status or its plan without revoking the
   affected sessions through `ISessionRevocationService` after it commits: the sessions keep acting on
   what they were created with until they are replaced.

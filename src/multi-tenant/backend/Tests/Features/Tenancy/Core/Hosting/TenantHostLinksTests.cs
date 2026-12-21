@@ -7,7 +7,6 @@ using Backend.Features.Tenancy.Core;
 using Backend.Features.Tenancy.Endpoints.Tenants;
 using Backend.Settings;
 using Backend.Tests.Fakes;
-using Hangfire;
 using Microsoft.Extensions.Options;
 using TokenRequest = Backend.Features.Identity.Endpoints.Account.TokenRequest;
 
@@ -383,28 +382,21 @@ public class TenantHostLinksTests(App app) : TenancyTestsBase(app)
             .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.IsDeleted, true), TestContext.Current.CancellationToken);
 
     /// <summary>
-    /// Runs the one email job enqueued to <paramref name="recipient"/> the way the worker would, and returns
-    /// the link the delivered message carries.
+    /// Runs the one account mail job enqueued for the account at <paramref name="recipient"/> the way the
+    /// worker would, and returns the link the delivered message carries.
     /// </summary>
     private async Task<string> LinkMailedToAsync(string recipient)
     {
-        var monitoring = App.Services.GetRequiredService<JobStorage>().GetMonitoringApi();
-        var job = monitoring.EnqueuedJobs("default", 0, int.MaxValue)
-            .Select(entry => entry.Value.Job)
-            .Where(candidate => candidate?.Method.DeclaringType == typeof(IEmailService) && candidate.Args.Contains(recipient))
-            .Should().ContainSingle().Subject;
+        var normalized = recipient.ToLowerInvariant();
+        var userId = await DbContext.Users.AsNoTracking()
+            .Where(user => user.EmailNormalized == normalized)
+            .Select(user => user.Id)
+            .SingleAsync(TestContext.Current.CancellationToken);
+        var (_, job) = AccountMailJobs.EnqueuedFor(App.Services, userId);
 
-        using (var scope = App.Services.CreateScope())
-        {
-            var service = scope.ServiceProvider.GetRequiredService<IEmailService>();
-            await (Task)job.Method.Invoke(service, [.. job.Args])!;
-        }
+        await AccountMailJobs.RunAsync(App.Services, job);
 
         var body = Transport.SentTo(recipient).Should().ContainSingle().Subject.Message.Body;
-        const string marker = "href=\"";
-        var start = body.IndexOf(marker, StringComparison.Ordinal);
-        start.Should().BeGreaterThanOrEqualTo(0, "the message carries a link");
-        start += marker.Length;
-        return body[start..body.IndexOf('"', start)];
+        return AccountMailJobs.LinkIn(body);
     }
 }

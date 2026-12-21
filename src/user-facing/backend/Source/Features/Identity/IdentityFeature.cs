@@ -1,4 +1,5 @@
 using Backend.Attributes;
+using Backend.External.Email;
 using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Sessions;
 
@@ -31,6 +32,7 @@ public class IdentityFeature : IFeature
         services.AddScoped<IAuthTokenService, AuthTokenService>();
         services.AddScoped<IPasswordHasher, PasswordHasher>();
         services.AddScoped<ITokenService, TokenService>();
+        services.AddScoped<IAccountMailJob, AccountMailJob>();
         services.AddScoped<IAuthTokenCleanService, AuthTokenCleanService>();
         services.AddScoped<ITokenCleanService, TokenCleanService>();
 
