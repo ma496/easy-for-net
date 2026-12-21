@@ -27,11 +27,15 @@ makes a session in any permission mode safe.
 | Hook | Blocks |
 |------|--------|
 | `guard-protected-paths.mjs` | Writes to any `.env*` but a template, to the per-environment `appsettings.*.json`, to build output (`bin/`, `obj/`, `.next/`, `node_modules/`, …), and to anything in `hooks.protectedPaths` |
-| `guard-secret-reads.mjs` | The Read and Grep tools opening those same secret files — `secret-paths.mjs` is the one list both guards read |
+| `guard-secret-reads.mjs` | The Read and Grep tools opening those same secret files, and a search whose file filter aims at them (`.env*`, `appsettings.*.json`) — `secret-paths.mjs` is the one list both guards read |
 | `guard-bash.mjs` | For **both** the Bash and PowerShell tools: reading `.env` or the per-environment appsettings through the shell, `dotnet ef database drop`, dropping a Docker volume, `DROP`/`TRUNCATE`/`DELETE`, `git reset --hard`, `git clean -f`, `git checkout -- .` / `git restore .`, `git stash clear`, `git branch -D`, `dotnet ef database update 0`, `find` that deletes or runs a non-read command, `sed -n -i`, force-push (`-f` bundled or a `+` refspec included), blind `git add -A`, **pushing to the protected branch by any refspec — quoted, wrapped in `sh -c`, or by none, from a checkout of it**, **merging any pull request** (`git merge`, `gh pr merge`, the hosting APIs, `gh api`), in `team` a commit on the base branch, plus every pattern in `hooks.deniedCommands`. git's global options (`-C`, `-c`, `--no-pager`, …) are stripped before the git rules look, and an existence check (`ls`, `test`) excuses only its own segment of a compound command |
 | `project-conventions.mjs` | Nothing — reports the conventions in `hooks.conventions` back to the model after every edit |
 | `session-start.mjs` | Nothing — orients a fresh session |
 | `gh-account.mjs` | Nothing — exports the token of the developer's chosen account (`git config agentic.githubAccount`, else `project.githubAccount`) as `GH_TOKEN` through `$CLAUDE_ENV_FILE`, so `gh` acts as that account for the session |
+
+Each guard reads its tool call through `hooks/lib/harness-input.mjs`, which turns Claude Code's,
+Codex's and OpenCode's payloads into one record (a patch naming several files is refused if any
+one is), so a rule is written once whichever harness made the call.
 
 Every hook is a Node script, so it behaves the same under Git Bash, PowerShell and a POSIX
 shell, and paths are normalised to forward slashes before a rule sees them — a Windows path

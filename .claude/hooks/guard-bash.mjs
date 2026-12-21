@@ -19,23 +19,14 @@
  */
 import { execSync } from "node:child_process";
 import { BASE_BRANCH, config, PROTECTED_BRANCHES as SHARED_PROTECTED } from "../../scripts/lib/project-config.mjs";
+import { normalizeToolCall, readStdin } from "./lib/harness-input.mjs";
 
-const raw = await new Promise((resolve) => {
-  let buf = "";
-  process.stdin.setEncoding("utf8");
-  process.stdin.on("data", (c) => (buf += c));
-  process.stdin.on("end", () => resolve(buf));
-});
-
-let command = "";
-let tool = "";
-try {
-  const input = JSON.parse(raw);
-  command = input?.tool_input?.command ?? "";
-  tool = String(input?.tool_name ?? "");
-} catch {
-  process.exit(0);
-}
+// Claude Code, Codex and OpenCode each describe the call their own way (lib/harness-input.mjs).
+// Every call's `command` is judged here; a Codex patch carries none and is the path guard's.
+const call = normalizeToolCall(await readStdin());
+if (!call) process.exit(0);
+const command = call.command;
+const tool = call.tool;
 if (!command.trim()) process.exit(0);
 
 /**

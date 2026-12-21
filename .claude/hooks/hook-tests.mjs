@@ -493,6 +493,25 @@ for (const c of conventionCases) {
   const actual = verdict(res);
   report(actual === c.expect, c.label, c.expect, actual);
 }
+// A Codex patch names its files relative to `cwd`: the rules still see the full path.
+for (const c of [
+  { label: "Codex patch: relative import missing .js", source: 'import { a } from "./a";\n', expect: "block" },
+  { label: "Codex patch: relative import with .js", source: 'import { a } from "./a.js";\n', expect: "allow" },
+]) {
+  writeFileSync(join(scratch, "src", "patched.ts"), c.source);
+  const res = spawnSync("node", [CONVENTIONS], {
+    input: JSON.stringify({
+      turn_id: "t",
+      cwd: scratch,
+      tool_name: "apply_patch",
+      tool_input: { command: "*** Begin Patch\n*** Update File: src/patched.ts\n*** End Patch" },
+    }),
+    encoding: "utf8",
+    env: { ...process.env, AGENTIC_CONFIG: fixtureConfig },
+  });
+  report(verdict(res) === c.expect, c.label, c.expect, verdict(res));
+  extraCases += 1;
+}
 
 // --- guard-protected-paths.mjs ------------------------------------------------
 const pathCases = [
@@ -553,6 +572,248 @@ extraCases += readCases.length;
   const res = spawnSync("node", [join(HOOKS_DIR, "..", "statusline.mjs")], { input: "{}", encoding: "utf8" });
   report(res.status === 0 && res.stdout.trim() !== "", "the status line renders", "output", res.status === 0 ? "output" : `exit ${res.status}`);
   extraCases += 1;
+}
+
+// --- one adapter, three harnesses ------------------------------------------------
+// lib/harness-input.mjs turns Claude Code's, Codex's and OpenCode's payloads into one record.
+// The shapes below are the verified ones in specs/multi-harness.md ("Harness formats").
+const { normalizeToolCall, patchPaths } = await import("./lib/harness-input.mjs");
+const PATCH = [
+  "*** Begin Patch",
+  `*** Add File: ${DOTENV}`,
+  "+KEY=x",
+  "*** Update File: src/x.cs",
+  "@@",
+  "-a",
+  "+b",
+  "*** End Patch",
+].join("\n");
+const sameAs = (actual, expected) =>
+  Object.entries(expected).every(([k, v]) => JSON.stringify(actual?.[k]) === JSON.stringify(v));
+const adapterCases = [
+  {
+    label: "adapter: Claude Bash",
+    input: { tool_name: "Bash", tool_input: { command: "ls" } },
+    expect: { harness: "claude", kind: "shell", command: "ls", paths: [] },
+  },
+  {
+    label: "adapter: Claude Write",
+    input: { tool_name: "Write", tool_input: { file_path: "/r/a.ts", content: "x" } },
+    expect: { harness: "claude", kind: "edit", command: "", paths: ["/r/a.ts"] },
+  },
+  {
+    label: "adapter: Claude Read",
+    input: { tool_name: "Read", tool_input: { file_path: "/r/a.ts" } },
+    expect: { harness: "claude", kind: "read", paths: ["/r/a.ts"] },
+  },
+  {
+    label: "adapter: Claude Grep glob",
+    input: { tool_name: "Grep", tool_input: { pattern: "K", path: "/r", glob: "*.json" } },
+    expect: { kind: "search", paths: ["/r"], glob: "*.json" },
+  },
+  {
+    label: "adapter: Claude MCP tool",
+    input: { tool_name: "mcp__redis__get", tool_input: { key: "k" } },
+    expect: { kind: "mcp", command: "", paths: [] },
+  },
+  {
+    label: "adapter: Codex shell",
+    input: { turn_id: "t", cwd: "/r", tool_name: "Bash", tool_input: { command: "ls" } },
+    expect: { harness: "codex", kind: "shell", command: "ls", cwd: "/r" },
+  },
+  {
+    label: "adapter: Codex apply_patch, two files",
+    input: { turn_id: "t", cwd: "/r", tool_name: "apply_patch", tool_input: { command: PATCH } },
+    expect: { harness: "codex", kind: "edit", command: "", paths: [`/r/${DOTENV}`, "/r/src/x.cs"] },
+  },
+  {
+    label: "adapter: Codex subagent's call",
+    input: { turn_id: "t", agent_type: "code-reviewer", tool_name: "Bash", tool_input: { command: "ls" } },
+    expect: { agent: "code-reviewer" },
+  },
+  {
+    label: "adapter: OpenCode shell",
+    input: { harness: "opencode", tool: "shell", agent: "build", input: { command: "ls" } },
+    expect: { harness: "opencode", kind: "shell", command: "ls", agent: "build" },
+  },
+  {
+    label: "adapter: OpenCode edit",
+    // OpenCode names files relative to the session; its plugin adds the `cwd` the event lacks.
+    input: { harness: "opencode", tool: "edit", cwd: "/r", input: { path: "a.ts" } },
+    expect: { kind: "edit", paths: ["/r/a.ts"], command: "" },
+  },
+  {
+    label: "adapter: OpenCode patch",
+    input: { harness: "opencode", tool: "patch", cwd: "/r", input: { patchText: PATCH } },
+    expect: { kind: "edit", paths: [`/r/${DOTENV}`, "/r/src/x.cs"] },
+  },
+  {
+    label: "adapter: OpenCode read",
+    input: { harness: "opencode", tool: "read", cwd: "/r", input: { path: "a.ts" } },
+    expect: { kind: "read", paths: ["/r/a.ts"] },
+  },
+  {
+    label: "adapter: OpenCode grep include",
+    input: { harness: "opencode", tool: "grep", input: { pattern: "K", include: "*.json" } },
+    expect: { kind: "search", glob: "*.json" },
+  },
+  {
+    label: "adapter: OpenCode MCP tool",
+    input: { harness: "opencode", tool: "redis_get", input: { key: "k" } },
+    expect: { kind: "mcp", command: "" },
+  },
+  // A tool name the table does not know is judged by what it carries, never waved through.
+  {
+    label: "adapter: OpenCode unknown tool with a command",
+    input: { harness: "opencode", tool: "bash", input: { command: "ls" } },
+    expect: { kind: "shell", command: "ls" },
+  },
+  {
+    label: "adapter: OpenCode unknown tool with a file",
+    input: { harness: "opencode", tool: "multiedit", cwd: "/r", input: { filePath: "a.ts" } },
+    expect: { kind: "edit", paths: ["/r/a.ts"] },
+  },
+  {
+    label: "adapter: a patch run through the shell",
+    input: { turn_id: "t", cwd: "/r", tool_name: "Bash", tool_input: { command: `apply_patch <<'EOF'\n${PATCH}\nEOF` } },
+    expect: { kind: "shell", paths: [`/r/${DOTENV}`, "/r/src/x.cs"] },
+  },
+  {
+    label: "adapter: an indented patch header",
+    input: { turn_id: "t", cwd: "/r", tool_name: "apply_patch", tool_input: { command: "*** Begin Patch\n\t*** Update File: a.ts\n*** End Patch" } },
+    expect: { paths: ["/r/a.ts"] },
+  },
+  {
+    label: "adapter: an absolute path is kept",
+    input: { turn_id: "t", cwd: "/r", tool_name: "apply_patch", tool_input: { command: "*** Update File: /elsewhere/a.ts" } },
+    expect: { paths: ["/elsewhere/a.ts"] },
+  },
+];
+for (const c of adapterCases) {
+  const actual = normalizeToolCall(JSON.stringify(c.input));
+  const ok = sameAs(actual, c.expect);
+  report(ok, c.label, JSON.stringify(c.expect), ok ? "same" : JSON.stringify(actual));
+}
+// Input that is no tool call is null, which every guard reads as "allow", as before.
+for (const [label, raw] of [
+  ["adapter: not JSON", "{oops"],
+  ["adapter: empty input", ""],
+  ["adapter: JSON array", "[]"],
+  ["adapter: object with no tool", '{"session_id":"s"}'],
+]) {
+  const actual = normalizeToolCall(raw);
+  report(actual === null, label, "null", JSON.stringify(actual));
+}
+{
+  const ok = JSON.stringify(patchPaths(`*** Update File: a.ts\n*** Move to: b.ts\n*** Delete File: a.ts`)) === '["a.ts","b.ts"]';
+  report(ok, "adapter: a move names both ends once", "a.ts,b.ts", ok ? "a.ts,b.ts" : "other");
+}
+extraCases += adapterCases.length + 5;
+
+// The guards judge those payloads the way they judge Claude Code's.
+const harnessCases = [
+  {
+    label: "Codex apply_patch touching the env file",
+    hook: PATHS_GUARD,
+    input: { turn_id: "t", cwd: "/r", tool_name: "apply_patch", tool_input: { command: PATCH } },
+    expect: "block",
+    says: DOTENV,
+  },
+  {
+    label: "Codex apply_patch touching source only",
+    hook: PATHS_GUARD,
+    input: { turn_id: "t", cwd: "/r", tool_name: "apply_patch", tool_input: { command: "*** Begin Patch\n*** Update File: src/x.cs\n*** End Patch" } },
+    expect: "allow",
+  },
+  {
+    label: "Codex apply_patch moving a file into obj/",
+    hook: PATHS_GUARD,
+    input: { turn_id: "t", tool_name: "apply_patch", tool_input: { command: "*** Begin Patch\n*** Update File: src/x.cs\n*** Move to: src/obj/x.cs\n*** End Patch" } },
+    expect: "block",
+  },
+  {
+    label: "Codex apply_patch is no shell command",
+    hook: HOOK,
+    input: { turn_id: "t", tool_name: "apply_patch", tool_input: { command: `*** Begin Patch\n*** Add File: notes.md\n+git reset --hard\n*** End Patch` } },
+    expect: "allow",
+  },
+  { label: "Codex shell reading the env file", hook: HOOK, input: { turn_id: "t", tool_name: "Bash", tool_input: { command: `cat ${DOTENV}` } }, expect: "block" },
+  { label: "Codex shell reading the template", hook: HOOK, input: { turn_id: "t", tool_name: "Bash", tool_input: { command: `cat ${DOTENV}.example` } }, expect: "allow" },
+  { label: "OpenCode shell reading the env file", hook: HOOK, input: { harness: "opencode", tool: "shell", input: { command: `cat ${DOTENV}` } }, expect: "block" },
+  { label: "OpenCode shell listing files", hook: HOOK, input: { harness: "opencode", tool: "shell", input: { command: "ls -la" } }, expect: "allow" },
+  { label: "OpenCode write to the env file", hook: PATHS_GUARD, input: { harness: "opencode", tool: "write", input: { path: `/r/${DOTENV}`, content: "x" } }, expect: "block" },
+  { label: "OpenCode write to the template", hook: PATHS_GUARD, input: { harness: "opencode", tool: "write", input: { path: `/r/${DOTENV}.example`, content: "x" } }, expect: "allow" },
+  { label: "OpenCode patch touching the env file", hook: PATHS_GUARD, input: { harness: "opencode", tool: "patch", input: { patchText: PATCH } }, expect: "block" },
+  { label: "OpenCode edit of build output", hook: PATHS_GUARD, input: { harness: "opencode", tool: "edit", input: { path: "/r/src/backend/Source/bin/x.dll" } }, expect: "block" },
+  { label: "OpenCode read of the env file", hook: READS_GUARD, input: { harness: "opencode", tool: "read", cwd: "/r", input: { path: DOTENV } }, expect: "block" },
+  { label: "OpenCode read of source", hook: READS_GUARD, input: { harness: "opencode", tool: "read", cwd: "/r", input: { path: "src/app.ts" } }, expect: "allow" },
+  // Renamed or unknown tools are judged by what they carry.
+  { label: "OpenCode unknown tool with a patch", hook: PATHS_GUARD, input: { harness: "opencode", tool: "apply_patch", input: { patchText: PATCH } }, expect: "block" },
+  { label: "OpenCode unknown tool, source patch", hook: PATHS_GUARD, input: { harness: "opencode", tool: "apply_patch", input: { patchText: "*** Update File: src/x.cs" } }, expect: "allow" },
+  { label: "OpenCode write by filePath", hook: PATHS_GUARD, input: { harness: "opencode", tool: "write", input: { filePath: `/r/${DOTENV}` } }, expect: "block" },
+  { label: "OpenCode bash alias reading env", hook: HOOK, input: { harness: "opencode", tool: "bash", input: { command: `cat ${DOTENV}` } }, expect: "block" },
+  { label: "OpenCode bash alias listing", hook: HOOK, input: { harness: "opencode", tool: "bash", input: { command: "ls" } }, expect: "allow" },
+  // A patch header a trimming parser would apply is read too.
+  { label: "Codex patch, indented env header", hook: PATHS_GUARD, input: { turn_id: "t", tool_name: "apply_patch", tool_input: { command: `*** Begin Patch\n  *** Add File: ${DOTENV}\n+K=1\n*** End Patch` } }, expect: "block" },
+  { label: "Codex patch, indented source header", hook: PATHS_GUARD, input: { turn_id: "t", tool_name: "apply_patch", tool_input: { command: "*** Begin Patch\n  *** Add File: src/a.ts\n+x\n*** End Patch" } }, expect: "allow" },
+  // A patch handed to the shell: its body is a heredoc the shell guard drops, so the path guard reads it.
+  { label: "patch through the shell, env file", hook: PATHS_GUARD, input: { turn_id: "t", tool_name: "Bash", tool_input: { command: `apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: ${DOTENV}\n+K=1\n*** End Patch\nEOF` } }, expect: "block" },
+  { label: "patch through the shell, source", hook: PATHS_GUARD, input: { turn_id: "t", tool_name: "Bash", tool_input: { command: "apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: src/a.ts\n+x\n*** End Patch\nEOF" } }, expect: "allow" },
+  { label: "OpenCode grep inside the env file", hook: READS_GUARD, input: { harness: "opencode", tool: "grep", input: { pattern: "K", path: `/r/${DOTENV}` } }, expect: "block" },
+  { label: "OpenCode grep including env files", hook: READS_GUARD, input: { harness: "opencode", tool: "grep", input: { pattern: "K", path: "/r", include: `${DOTENV}*` } }, expect: "block" },
+  { label: "OpenCode grep including json", hook: READS_GUARD, input: { harness: "opencode", tool: "grep", input: { pattern: "K", path: "/r", include: "*.json" } }, expect: "allow" },
+  // A search filter can name the secret files without naming any one of them.
+  { label: "Grep glob over env files", hook: READS_GUARD, input: { tool_name: "Grep", tool_input: { pattern: "K", path: "/r", glob: `${DOTENV}*` } }, expect: "block" },
+  { label: "Grep glob over per-env appsettings", hook: READS_GUARD, input: { tool_name: "Grep", tool_input: { pattern: "K", path: "/r", glob: "appsettings.*.json" } }, expect: "block" },
+  { label: "Grep glob over base appsettings", hook: READS_GUARD, input: { tool_name: "Grep", tool_input: { pattern: "K", path: "/r", glob: "appsettings.json" } }, expect: "allow" },
+  { label: "Grep glob naming env in braces", hook: READS_GUARD, input: { tool_name: "Grep", tool_input: { pattern: "K", path: "/r", glob: `{${DOTENV},*.ts}` } }, expect: "block" },
+  { label: "Grep glob with braces over code", hook: READS_GUARD, input: { tool_name: "Grep", tool_input: { pattern: "K", path: "/r", glob: "*.{json,ts}" } }, expect: "allow" },
+  { label: "Grep glob with a character class", hook: READS_GUARD, input: { tool_name: "Grep", tool_input: { pattern: "K", path: "/r", glob: ".e[n]v" } }, expect: "block" },
+  { label: "Grep glob ?env", hook: READS_GUARD, input: { tool_name: "Grep", tool_input: { pattern: "K", path: "/r", glob: "?env" } }, expect: "block" },
+  { label: "Grep glob appsettings.D*", hook: READS_GUARD, input: { tool_name: "Grep", tool_input: { pattern: "K", path: "/r", glob: "appsettings.D*" } }, expect: "block" },
+  { label: "Grep glob *.Development.json", hook: READS_GUARD, input: { tool_name: "Grep", tool_input: { pattern: "K", path: "/r", glob: "*.Development.json" } }, expect: "block" },
+  { label: "Grep glob * is a broad search", hook: READS_GUARD, input: { tool_name: "Grep", tool_input: { pattern: "K", path: "/r", glob: "*" } }, expect: "allow" },
+  { label: "Grep glob negating env files", hook: READS_GUARD, input: { tool_name: "Grep", tool_input: { pattern: "K", path: "/r", glob: `!${DOTENV}*` } }, expect: "allow" },
+  // A filter built to expand past any budget is refused at once, not expanded until the hook times out.
+  { label: "Grep glob brace bomb", hook: READS_GUARD, input: { tool_name: "Grep", tool_input: { pattern: "K", path: "/r", glob: Array.from({ length: 5 }, () => `{${Array.from({ length: 64 }, (_, i) => `a${i}`).join(",")}}`).join("") + DOTENV } }, expect: "block", within: 5000 },
+  { label: "Grep glob over env templates", hook: READS_GUARD, input: { tool_name: "Grep", tool_input: { pattern: "K", path: "/r", glob: `${DOTENV}.example` } }, expect: "allow" },
+  // Every path a call names is checked, whatever the tool: an MCP filesystem read is still a read.
+  { label: "MCP tool naming the env file", hook: READS_GUARD, input: { tool_name: "mcp__x__y", tool_input: { path: `/r/${DOTENV}` } }, expect: "block" },
+  { label: "MCP tool naming source", hook: READS_GUARD, input: { tool_name: "mcp__x__y", tool_input: { path: "/r/src/a.ts" } }, expect: "allow" },
+  { label: "no tool name, a command and an env file", hook: READS_GUARD, input: { tool_input: { command: "x", file_path: `/r/${DOTENV}` } }, expect: "block" },
+  // Malformed input still lets the call through, as it always did.
+  { label: "malformed input: shell guard", hook: HOOK, raw: "{oops", expect: "allow" },
+  { label: "malformed input: path guard", hook: PATHS_GUARD, raw: "{oops", expect: "allow" },
+  { label: "malformed input: read guard", hook: READS_GUARD, raw: "{oops", expect: "allow" },
+  { label: "malformed input: conventions", hook: CONVENTIONS, raw: "{oops", expect: "allow" },
+];
+for (const c of harnessCases) {
+  const started = Date.now();
+  const res = spawnSync("node", [c.hook], { input: c.raw ?? JSON.stringify(c.input), encoding: "utf8", timeout: 30000 });
+  let actual = verdict(res);
+  if (actual === "block" && c.says && !res.stderr.includes(c.says)) actual = "block (wrong path named)";
+  if (c.within && Date.now() - started > c.within) actual = `${actual} (took ${Date.now() - started}ms)`;
+  report(actual === c.expect, c.label, c.expect, actual);
+}
+extraCases += harnessCases.length;
+
+// A `hooks.protectedPaths` rule is written against the full path, as Claude Code gives it. A
+// Codex patch names its files relative to `cwd`; the adapter resolves them so the rule still holds.
+{
+  const protectedConfig = join(mkdtempSync(join(tmpdir(), "hooktest-protected-")), "agentic.config.json");
+  writeFileSync(protectedConfig, JSON.stringify({ hooks: { protectedPaths: ["/\\.codex/"] } }));
+  for (const c of [
+    { label: "protectedPaths: Codex patch, relative path", file: ".codex/agents/x.toml", expect: "block" },
+    { label: "protectedPaths: Codex patch, neighbour", file: "codex-notes/x.toml", expect: "allow" },
+  ]) {
+    const res = spawnSync("node", [PATHS_GUARD], {
+      input: JSON.stringify({ turn_id: "t", cwd: "/r", tool_name: "apply_patch", tool_input: { command: `*** Begin Patch\n*** Add File: ${c.file}\n+x\n*** End Patch` } }),
+      encoding: "utf8",
+      env: { ...process.env, AGENTIC_CONFIG: protectedConfig },
+    });
+    report(verdict(res) === c.expect, c.label, c.expect, verdict(res));
+    extraCases += 1;
+  }
 }
 
 // --- a config that does not parse ----------------------------------------------
