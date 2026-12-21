@@ -151,10 +151,11 @@ refused with 401 exactly when an HTTP request with the same credential would be,
 `sessionStoreUnavailable` when the session store is down. A browser authenticates with the auth cookie; a
 bearer client passes its token as `?access_token=`, which is read on the hub's path alone
 (`NotificationHubRegistration.CarriesQueryAccessToken`) and kept out of the request log. An upgrade
-whose `Origin` is not one of the `Web` domains (`WebSetting.AllowedDomains()`, the list the CORS policy
-allows) is refused with 403 by the WebSocket middleware (`WebSocketOptions.AllowedOrigins`), so another
-host on the same site cannot open the hub with a visitor's cookie; one with no `Origin` - a non-browser
-client - is let through. It is **WebSockets only** (long polling and server-sent events are refused; clients skip negotiation),
+whose `Origin` is neither the request's own origin (scheme and host — a tenant's own host included) nor
+one of the `Web` domains (`WebSetting.AllowedDomains()`, the list the CORS policy allows) is refused
+with 403 by `NotificationHubOriginMiddleware` (not `WebSocketOptions.AllowedOrigins`, whose fixed list
+cannot admit each tenant's own host), so another host on the same site cannot open the hub with a
+visitor's cookie; one with no `Origin` - a non-browser client - is let through. It is **WebSockets only** (long polling and server-sent events are refused; clients skip negotiation),
 **server-to-client only** (no client-callable method), and closes when its credential expires.
 
 On connect the hub joins the connection to groups built from the projected session alone - the client
@@ -226,7 +227,8 @@ with the platform-wide broadcasts alone; that is harmless, and the web app sends
   per screen. It holds **one** SignalR connection (`@microsoft/signalr`) to the hub on the API host
   (`lib/notifications/hub-url.ts` drops the API route prefix), WebSockets only with negotiation skipped,
   authenticated by the auth cookie - no token in the URL, so the web origin must be one of the `Web`
-  domains and the cookie must reach the API host. It connects only while the caller has an active tenant
+  domains or the API's own origin (a tenant's host, reached same-origin) and the cookie must reach the
+  API host. It connects only while the caller has an active tenant
   or is a platform account acting in none (anyone else is on `/select-tenant`), and stops on sign-out,
   when that stops holding, and on unmount. Each host is one tenant with its own session, so a connection only ever serves one tenant; another tenant is another tab with its own connection.
 - Messages: `notificationReceived` dispatches `notificationsSlice.notificationReceived` (one more unread)
@@ -274,9 +276,9 @@ negotiation skipped, the token as `access_token`, returning only once a sentinel
 with `probe.DrainAsync(sender)` first: it sends a sentinel to the connection's own group, and messages to
 one connection arrive in order, so once the sentinel is in, an earlier push would be too - never sleep.
 Sentinels are kept out of `Notifications` and `WaitForNotificationAsync`. A connection expected to be
-refused is built with `HubProbe.Create` and started by the test, never through `ConnectAsync`. The
-test server's WebSocket client bypasses the middleware's origin check, so that is tested by driving
-`WebSocketMiddleware` directly. Always dispose probes (`await using`).
+refused is built with `HubProbe.Create` (which takes an `origin`) and started by the test, never through
+`ConnectAsync`; the origin check runs in the test server's pipeline like any other refusal, so it is
+tested through the hub, never by driving `WebSocketMiddleware`. Always dispose probes (`await using`).
 
 ## Checklist
 
