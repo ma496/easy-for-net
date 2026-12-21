@@ -18,6 +18,7 @@
  * a test is a rule that will be silently broken by the next edit.
  */
 import { execSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { BASE_BRANCH, config, PROTECTED_BRANCHES as SHARED_PROTECTED } from "../../scripts/lib/project-config.mjs";
 import { normalizeToolCall, readStdin } from "./lib/harness-input.mjs";
 
@@ -308,10 +309,15 @@ function stripGitGlobals(text) {
 }
 const gitScanned = stripGitGlobals(scanned);
 
-/** The branch checked out here — what a bare `git push` sends, under git's default push mode. */
+/**
+ * The branch checked out where the command runs — what a bare `git push` sends, under git's
+ * default push mode. Codex runs a hook in the session's folder but a command in its own
+ * `workdir`, which the payload's `cwd` names, so that is where to ask.
+ */
 function currentBranch() {
+  const cwd = call.cwd && existsSync(call.cwd) ? call.cwd : undefined;
   try {
-    return execSync("git rev-parse --abbrev-ref HEAD", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return execSync("git rev-parse --abbrev-ref HEAD", { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   } catch {
     return "";
   }
@@ -321,6 +327,150 @@ const block = (reason) => {
   console.error(`Blocked: ${reason}`);
   process.exit(2);
 };
+
+// --- a patch through the shell must be written out ------------------------------
+// Codex puts an `apply_patch` helper on its shell's PATH. The path guard reads the files a patch
+// names from the command itself, so a patch fed from elsewhere (`apply_patch "$(cat p.txt)"`,
+// `apply_patch < p.txt`, a pipe, a launcher) would edit files no guard has seen. The word in any
+// stage but a search's counts as running it; the one exception is a command that is nothing but
+// `apply_patch` given its patch inline, as a heredoc or a single-quoted argument.
+// The heredoc's delimiter is quoted, so the shell expands nothing in the body the path guard read,
+// and no body line ends it early: what follows the patch would run unseen.
+const INLINE_PATCH = [
+  /^\s*apply_patch\s+<<\s*(['"])(\w+)\1[ \t]*\r?\n\*\*\* Begin Patch\r?\n(?:(?!\2[ \t]*\r?(?:\n|$))[^\n]*\n)*\2[ \t]*$/,
+  /^\s*apply_patch\s+'\*\*\* Begin Patch\r?\n[^']*'\s*$/,
+];
+// Codex's helper answers to `apply_patch` and `applypatch`, and the binary itself to a flag.
+const APPLY_PATCH_WORD = /(?<![\w-])apply_?patch(?![\w.-])|--codex-run-as-apply-patch/;
+const runsApplyPatch = splitTopLevel(scanned, isBreak).some((piece) => {
+  const pieceText = scanned.slice(piece.start, piece.end);
+  return splitTopLevel(pieceText, isPipe).some((st) => {
+    const text = pieceText.slice(st.start, st.end);
+    return APPLY_PATCH_WORD.test(text) && !SEARCH_TOOLS.has(commandHead(tokenise(text, 0)));
+  });
+});
+if (runsApplyPatch && !INLINE_PATCH.some((re) => re.test(command.trim()))) {
+  block(
+    "this runs apply_patch with a patch that is not written in the command, so the guards " +
+      "cannot see which files it changes. Use the apply_patch tool, or give the whole command as " +
+      "apply_patch <<'EOF' … EOF with the patch inline.",
+  );
+}
+
+// --- no session the guards cannot see into -------------------------------------
+// Codex can start a command with a terminal and type into it later (`write_stdin`), and no hook
+// sees what it types: `bash`, then `cat .env` sent to it, would pass every rule here. So a shell,
+// an interpreter or a database client started with nothing to run (or told to read its input:
+// `-i`, `/dev/stdin`, `-`) is refused, wherever it starts a stage that reads no pipe or redirect,
+// also when `env`, `exec`, `sudo`, `nohup` or `docker (compose) exec` starts it. Given a script,
+// a `-c` or a file, it runs as before.
+const SHELLS_AND_REPLS = new Set([
+  "bash", "sh", "zsh", "dash", "ksh", "fish", "pwsh", "powershell", "cmd",
+  "python", "python3", "node", "deno", "bun", "irb", "ruby", "perl", "php", "lua", "ghci",
+]);
+const ONLY_ASKS = /^(-v|-V|--version|-h|--help|-\?|--test|--run)$/;
+const READS_INPUT = (a) => a === "-" || a === "/dev/stdin" || /^-[a-zA-Z]*i$/.test(a);
+/** Database clients: the flags that make one run something and leave, and the flags taking a value. */
+const DB_CLIENTS = {
+  psql: { runs: /^(-c|--command(=.*)?|-f|--file(=.*)?|-l|--list|-V|--version|--help|-\?)$/, takesValue: /^-[hpUdfcoLTvP]$/ },
+  mysql: { runs: /^(-e|--execute(=.*)?|-V|--version|--help|-\?)$/, takesValue: /^-[hPuDS]$/ },
+  mariadb: { runs: /^(-e|--execute(=.*)?|-V|--version|--help|-\?)$/, takesValue: /^-[hPuDS]$/ },
+  mongosh: { runs: /^(--eval(=.*)?|-f|--file(=.*)?|--version|--help)$/, takesValue: /^-[uph]$/ },
+  sqlcmd: { runs: /^(-Q|-q|-i|-\?)$/, takesValue: /^-[SUPd]$/ },
+  // A command after the options is what redis-cli runs; with none it waits for input.
+  "redis-cli": { runs: /^(-v|--version|--help)$/, takesValue: /^(-[hpanu]|--user|--pass)$/, needsPositional: 1 },
+  // `sqlite3 FILE SQL` runs the SQL; `sqlite3 FILE` waits for it.
+  sqlite3: { runs: /^(-version|-help|-cmd)$/, takesValue: /^-(separator|nullvalue|newline)$/, needsPositional: 2 },
+};
+/** The program a launcher starts, as its words, else the words themselves. */
+function launched(words) {
+  const head = (words[0] ?? "").replace(/^.*[\\/]/, "").toLowerCase();
+  // `timeout DURATION cmd`: the duration is no program.
+  if (head === "timeout") {
+    let k = 1;
+    while (k < words.length && words[k].startsWith("-")) k += /^(-s|-k|--signal|--kill-after)$/.test(words[k]) ? 2 : 1;
+    return launched(words.slice(k + 1));
+  }
+  // `command -v x` only asks where x is.
+  if (head === "command" && /^-[vV]$/.test(words[1] ?? "")) return ["command"];
+  if (/^(env|exec|sudo|nohup|command|time|nice|ionice|stdbuf|setsid|chrt|taskset)$/.test(head)) {
+    let k = 1;
+    // A flag that takes a value (`sudo -u x`, `env -C dir`) skips the value too; each launcher has its own.
+    const takesValue = {
+      sudo: /^(-u|-g|-C|-D|-h|-p|-r|-t|-U|--user|--group|--chdir|--host|--prompt|--role|--type|--other-user)$/,
+      env: /^(-u|-C|-S|--unset|--chdir|--split-string)$/,
+      nice: /^(-n|--adjustment)$/,
+      ionice: /^(-c|-n|-p|--class|--classdata)$/,
+      stdbuf: /^(-i|-o|-e|--input|--output|--error)$/,
+      chrt: /^(-p)$/,
+      taskset: /^(-p)$/,
+    }[head];
+    while (k < words.length && (words[k].startsWith("-") || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[k]))) {
+      k += takesValue?.test(words[k]) ? 2 : 1;
+    }
+    return launched(words.slice(k));
+  }
+  if (head === "docker") {
+    let k = 1;
+    const skipOptions = () => {
+      while (k < words.length && words[k].startsWith("-")) {
+        k += /^(-f|-p|-c|-H|--file|--project-name|--project-directory|--env-file|--profile|--context|--host|--config|--log-level|--ansi|--progress|--parallel)$/.test(words[k]) ? 2 : 1;
+      }
+    };
+    skipOptions();
+    if (words[k] === "compose") {
+      k++;
+      skipOptions();
+    }
+    if (words[k] !== "exec" && words[k] !== "run") return words;
+    k++;
+    while (k < words.length && words[k].startsWith("-")) {
+      k += /^(-u|-w|-e|-v|-p|-l|--user|--workdir|--env|--env-file|--index|--name|--network|--entrypoint|--volume|--publish|--label|--mount|--platform|--hostname)$/.test(words[k]) ? 2 : 1;
+    }
+    // `docker run -it image` runs the image's default command, often a shell: a session.
+    if (k + 1 >= words.length && words.slice(1, k).some((w) => /^-[a-zA-Z]*i[a-zA-Z]*$|^--interactive$/.test(w))) return ["bash"];
+    return launched(words.slice(k + 1));
+  }
+  return words;
+}
+function opensSessionWith(words) {
+  const [rawHead, ...args] = launched(words);
+  // `python3.12` is python3; `ipython` and `pgcli` are always a session.
+  const head = (rawHead ?? "").replace(/^.*[\\/]/, "").replace(/\.exe$/i, "").toLowerCase().replace(/^(python\d?)\.\d+$/, "$1");
+  if (/^(ipython|bpython|pgcli|mycli|litecli)$/.test(head)) return !args.some((a) => /^(-V|--version|--help)$/.test(a));
+  if (SHELLS_AND_REPLS.has(head)) {
+    if (args.some(READS_INPUT)) return true;
+    return args.every((a) => a.startsWith("-") && !ONLY_ASKS.test(a)) && !args.some((a) => /^-[a-zA-Z]*c$|^--?(command|eval|file)$/i.test(a));
+  }
+  // The F# REPL: `dotnet fsi` with no script.
+  if (head === "dotnet" && args[0] === "fsi") return args.slice(1).every((a) => a.startsWith("-"));
+  const db = DB_CLIENTS[head];
+  if (!db) return false;
+  if (args.some((a, k) => /^(-f|--file|-i)$/.test(a) && READS_INPUT(args[k + 1] ?? ""))) return true;
+  if (args.some((a) => db.runs.test(a))) return false;
+  let positional = 0;
+  for (let k = 0; k < args.length; k++) {
+    if (db.takesValue.test(args[k])) k++;
+    else if (!args[k].startsWith("-")) positional++;
+  }
+  return positional < (db.needsPositional ?? Infinity);
+}
+const opensSession = splitTopLevel(scanned, isBreak).some((piece) => {
+  const pieceText = scanned.slice(piece.start, piece.end);
+  const first = splitTopLevel(pieceText, isPipe)[0];
+  const text = first ? pieceText.slice(first.start, first.end) : "";
+  if (/</.test(text)) return false;
+  const tokens = tokenise(text, 0);
+  const at = tokens.findIndex((t) => t.quoted || !/^[A-Za-z_][A-Za-z0-9_]*=/.test(t.value));
+  return at >= 0 && opensSessionWith(tokens.slice(at).map((t) => t.value));
+});
+if (opensSession) {
+  block(
+    "this starts an interactive shell, interpreter or database client. What is typed into it " +
+      "later reaches no guard, so run the command itself, or give the program its script " +
+      "(`bash -c '…'`, `python3 script.py`, `psql -c '…'`).",
+  );
+}
 
 // --- secrets: .env is never read through the shell ---------------------------
 // settings.json denies the Read tool on .env, but the allow-list pre-approves

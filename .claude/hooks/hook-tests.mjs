@@ -50,6 +50,109 @@ const cases = [
   },
   { label: "quoted python heredoc with docs", command: `python3 - <<'PY'\n# ${DESTRUCTIVE}\nPY`, expect: "allow" },
 
+  // --- a patch through the shell: only an inline one, whose files the path guard reads ---
+  { label: "shell patch read from a file", command: 'apply_patch "$(cat p.txt)"', expect: "block" },
+  { label: "shell patch from stdin", command: "apply_patch < p.txt", expect: "block" },
+  { label: "shell patch through a pipe", command: "cat p.txt | apply_patch", expect: "block" },
+  {
+    label: "shell patch written inline",
+    command: "apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: notes/a.txt\n+x\n*** End Patch\nEOF",
+    expect: "allow",
+  },
+  { label: "searching for apply_patch", command: "grep -rn apply_patch scripts", expect: "allow" },
+  { label: "a file named like it", command: "cat docs/apply_patch.md", expect: "allow" },
+  { label: "shell patch through sh -c", command: "sh -c 'apply_patch \"$(cat p.txt)\"'", expect: "block" },
+  { label: "shell patch by its full path", command: "~/.codex/bin/apply_patch < p.txt", expect: "block" },
+  { label: "shell patch through xargs", command: "cat p.txt | xargs -0 apply_patch", expect: "block" },
+  { label: "shell patch, a marker echoed first", command: 'echo "*** Begin Patch"; apply_patch < p.txt', expect: "block" },
+  { label: "shell patch, a marker in a comment", command: "apply_patch < p.txt # *** Begin Patch", expect: "block" },
+  { label: "shell patch inside an if", command: "if true; then apply_patch < p.txt; fi", expect: "block" },
+  { label: "shell patch through bash -lc", command: 'bash -lc "apply_patch < p.txt"', expect: "block" },
+  { label: "shell patch through timeout", command: "cat p.txt | timeout 5 apply_patch", expect: "block" },
+  { label: "shell patch after an assignment", command: "FOO=1 apply_patch < p.txt", expect: "block" },
+  { label: "shell patch through xargs -a", command: "xargs -a p.txt -0 apply_patch", expect: "block" },
+  {
+    label: "inline patch, then something else",
+    command: "apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: a.txt\n+x\n*** End Patch\nEOF\napply_patch < p.txt",
+    expect: "block",
+  },
+  {
+    label: "inline patch hiding a second command",
+    command: "apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: notes/a\n+x\n*** End Patch\nEOF\napply_patch < p.txt\nEOF",
+    expect: "block",
+  },
+  {
+    label: "inline patch, delimiter unquoted",
+    command: "apply_patch <<EOF\n*** Begin Patch\n*** Add File: $(printf .en)v.local\n+x\n*** End Patch\nEOF",
+    expect: "block",
+  },
+  {
+    label: "inline patch, delimiter double-quoted",
+    command: 'apply_patch <<"EOF"\n*** Begin Patch\n*** Add File: notes/a\n+x\n*** End Patch\nEOF',
+    expect: "allow",
+  },
+  { label: "node running its tests", command: "node --test", expect: "allow" },
+  { label: "shell patch single-quoted inline", command: "apply_patch '*** Begin Patch\n*** Add File: a.txt\n+x\n*** End Patch'", expect: "allow" },
+  { label: "counting apply_patch with grep -c", command: "grep -c apply_patch notes.txt", expect: "allow" },
+  { label: "shell patch by its alias", command: "applypatch < p.txt", expect: "block" },
+  { label: "shell patch by codex's own flag", command: 'codex --codex-run-as-apply-patch "$(cat p.txt)"', expect: "block" },
+  { label: "shell patch, the name quoted", command: '"apply_patch" < p.txt', expect: "block" },
+  { label: "shell patch through eval", command: 'eval apply_patch "$(cat p)"', expect: "block" },
+  { label: "a codex command of another kind", command: "codex --version", expect: "allow" },
+
+  // --- a session no guard can see into: only one given something to run -----------
+  { label: "an interactive bash", command: "bash", expect: "block" },
+  { label: "an interactive login bash", command: "bash -il", expect: "block" },
+  { label: "bash given a command", command: "bash -lc 'ls'", expect: "allow" },
+  { label: "bash given a script", command: "bash scripts/x.sh", expect: "allow" },
+  { label: "an interactive python", command: "python3", expect: "block" },
+  { label: "python running a module", command: "python3 -m json.tool a.json", expect: "allow" },
+  { label: "node asked its version", command: "node --version", expect: "allow" },
+  { label: "a repl after a cd", command: "cd src && node", expect: "block" },
+  { label: "an interactive psql", command: "psql -h localhost -U postgres app", expect: "block" },
+  { label: "psql given a query", command: "psql -h localhost -U postgres app -c 'select 1'", expect: "allow" },
+  { label: "psql reading a file", command: "psql app < schema.sql", expect: "allow" },
+  { label: "a shell fed by a pipe", command: "cat x.sh | bash", expect: "allow" },
+  { label: "a shell through env", command: "env bash", expect: "block" },
+  { label: "a command through env", command: "env FOO=1 node scripts/x.mjs", expect: "allow" },
+  { label: "a shell through exec", command: "exec bash", expect: "block" },
+  { label: "a shell through sudo -u", command: "sudo -u postgres bash", expect: "block" },
+  { label: "a query through sudo -u", command: "sudo -u postgres psql -c 'select 1'", expect: "allow" },
+  { label: "psql via compose with a file", command: "docker compose -f docker-compose.yml exec postgres psql -U postgres", expect: "block" },
+  { label: "a query via compose with a file", command: "docker compose -f docker-compose.yml exec postgres psql -U postgres -c 'select 1'", expect: "allow" },
+  { label: "a shell under timeout", command: "timeout 600 bash", expect: "block" },
+  { label: "a script under timeout", command: "timeout 600 bash scripts/x.sh", expect: "allow" },
+  { label: "a shell under nice", command: "nice -n 5 bash", expect: "block" },
+  { label: "a shell under stdbuf", command: "stdbuf -o0 bash", expect: "block" },
+  { label: "a build under nice", command: "nice -n 5 dotnet build", expect: "allow" },
+  { label: "asking where node is", command: "command -v node", expect: "allow" },
+  { label: "node through command", command: "command node", expect: "block" },
+  { label: "a shell in a new container", command: "docker run -it --rm alpine sh", expect: "block" },
+  { label: "a command in a new container", command: "docker run --rm alpine ls /", expect: "allow" },
+  { label: "a versioned python", command: "python3.12", expect: "block" },
+  { label: "a versioned python running a script", command: "python3.12 scripts/x.py", expect: "allow" },
+  { label: "an ipython", command: "ipython", expect: "block" },
+  { label: "a shell in an empty environment", command: "env -i bash", expect: "block" },
+  { label: "a script in an empty environment", command: "env -i bash scripts/x.sh", expect: "allow" },
+  { label: "pgcli given a host", command: "pgcli -h localhost app", expect: "block" },
+  { label: "pgcli asked its version", command: "pgcli --version", expect: "allow" },
+  { label: "an image's own shell, interactive", command: "docker run -it -v x:/y alpine", expect: "block" },
+  { label: "an image's own command, detached", command: "docker run -d --name db postgres", expect: "allow" },
+  { label: "a shell reading /dev/stdin", command: "bash /dev/stdin", expect: "block" },
+  { label: "python left open after a script", command: "python3 -i /dev/null", expect: "block" },
+  { label: "psql reading a file from stdin", command: "psql -f - app", expect: "block" },
+  { label: "psql reading a file", command: "psql -f schema.sql app", expect: "allow" },
+  { label: "psql in a container", command: "docker compose exec postgres psql -U postgres", expect: "block" },
+  { label: "a query in a container", command: "docker compose exec postgres psql -U postgres -c 'select 1'", expect: "allow" },
+  { label: "a shell in a container", command: "docker exec -it pg bash", expect: "block" },
+  { label: "a command in a container", command: "docker exec pg ls /var/lib", expect: "allow" },
+  { label: "an interactive redis-cli", command: "redis-cli -p 6379", expect: "block" },
+  { label: "redis-cli given a command", command: "redis-cli -p 6379 dbsize", expect: "allow" },
+  { label: "an interactive sqlite3", command: "sqlite3 app.db", expect: "block" },
+  { label: "sqlite3 given its SQL", command: "sqlite3 app.db 'select 1'", expect: "allow" },
+  { label: "the F# REPL", command: "dotnet fsi", expect: "block" },
+  { label: "an F# script", command: "dotnet fsi build.fsx", expect: "allow" },
+
   // --- secrets -----------------------------------------------------------------
   { label: "cat the live env file", command: `cat ${DOTENV}`, expect: "block" },
   { label: "grep a key out of the env file", command: `grep OPENAI_API_KEY ${DOTENV}`, expect: "block" },
@@ -320,6 +423,21 @@ const report = (ok, label, expect, actual) => {
   console.log(`${ok ? "PASS" : "FAIL"}  ${label.padEnd(38)} expected=${expect} actual=${actual}`);
 };
 
+/**
+ * The same tool call as Codex sends it (.codex/hooks.json runs the same guards): its shell tool
+ * is `Bash` and a file edit is an `apply_patch` carrying the whole patch. Every shell and path
+ * case below runs in both shapes, so a new rule is tested in Codex by default. A case written
+ * for Claude Code's PowerShell tool has no Codex shape and runs once.
+ */
+const codexShell = (command, cwd = "/repo") => ({ turn_id: "t", hook_event_name: "PreToolUse", cwd, tool_name: "Bash", tool_input: { command } });
+const codexPatch = (file) => ({
+  turn_id: "t",
+  hook_event_name: "PreToolUse",
+  cwd: "/repo",
+  tool_name: "apply_patch",
+  tool_input: { command: `*** Begin Patch\n*** Add File: ${file}\n+x\n*** End Patch` },
+});
+
 for (const c of cases) {
   const res = spawnSync("node", [HOOK], {
     input: JSON.stringify({ ...(c.tool ? { tool_name: c.tool } : {}), tool_input: { command: c.command } }),
@@ -327,6 +445,10 @@ for (const c of cases) {
   });
   const actual = verdict(res);
   report(actual === c.expect, c.label, c.expect, actual);
+  if (c.tool) continue;
+  const codex = verdict(spawnSync("node", [HOOK], { input: JSON.stringify(codexShell(c.command)), encoding: "utf8" }));
+  report(codex === c.expect, `[codex] ${c.label}`, c.expect, codex);
+  extraCases += 1;
 }
 
 // --- the branch check needs a real repo to look at ---------------------------------
@@ -394,14 +516,27 @@ writeFileSync(teamConfig, JSON.stringify({ project: { workflow: "team", baseBran
 for (const c of branchCases) {
   // Every case checks out its own branch, so their order does not matter.
   git("checkout", "-q", "-B", c.branch);
-  const res = spawnSync("node", [HOOK], {
-    input: JSON.stringify({ tool_input: { command: c.command ?? 'git commit -m "x"' } }),
-    encoding: "utf8",
-    cwd: repo,
-    ...(c.team ? { env: { ...process.env, AGENTIC_CONFIG: teamConfig } } : {}),
-  });
-  const actual = verdict(res);
+  const options = { encoding: "utf8", cwd: repo, ...(c.team ? { env: { ...process.env, AGENTIC_CONFIG: teamConfig } } : {}) };
+  const command = c.command ?? 'git commit -m "x"';
+  const actual = verdict(spawnSync("node", [HOOK], { ...options, input: JSON.stringify({ tool_input: { command } }) }));
   report(actual === c.expect, c.label, c.expect, actual);
+  const codex = verdict(spawnSync("node", [HOOK], { ...options, input: JSON.stringify(codexShell(command, repo)) }));
+  report(codex === c.expect, `[codex] ${c.label}`, c.expect, codex);
+  extraCases += 1;
+}
+
+// Codex runs a hook in the session's folder and the command in its own `workdir`, which the
+// payload's `cwd` names: the branch is read there. The team rule refuses a commit on main.
+{
+  git("checkout", "-q", "-B", "main");
+  const elsewhere = mkdtempSync(join(tmpdir(), "hooktest-elsewhere-"));
+  const env = { ...process.env, AGENTIC_CONFIG: teamConfig };
+  const onMain = verdict(spawnSync("node", [HOOK], { encoding: "utf8", cwd: elsewhere, env, input: JSON.stringify(codexShell('git commit -m "x"', repo)) }));
+  report(onMain === "block", "[codex] commit in a workdir on main", "block", onMain);
+  git("checkout", "-q", "-B", "feat/x");
+  const onFeature = verdict(spawnSync("node", [HOOK], { encoding: "utf8", cwd: elsewhere, env, input: JSON.stringify(codexShell('git commit -m "x"', repo)) }));
+  report(onFeature === "allow", "[codex] commit in a workdir on a feature", "allow", onFeature);
+  extraCases += 2;
 }
 
 // A notebook edit names its target as notebook_path, and the path guard reads that too.
@@ -540,6 +675,9 @@ for (const c of pathCases) {
   });
   const actual = verdict(res);
   report(actual === c.expect, c.label, c.expect, actual);
+  const codex = verdict(spawnSync("node", [PATHS_GUARD], { input: JSON.stringify(codexPatch(c.file)), encoding: "utf8" }));
+  report(codex === c.expect, `[codex] ${c.label}`, c.expect, codex);
+  extraCases += 1;
 }
 
 // --- guard-secret-reads.mjs ----------------------------------------------------
@@ -754,6 +892,18 @@ const harnessCases = [
   { label: "OpenCode bash alias reading env", hook: HOOK, input: { harness: "opencode", tool: "bash", input: { command: `cat ${DOTENV}` } }, expect: "block" },
   { label: "OpenCode bash alias listing", hook: HOOK, input: { harness: "opencode", tool: "bash", input: { command: "ls" } }, expect: "allow" },
   // A patch header a trimming parser would apply is read too.
+  {
+    label: "Codex shell, inline patch adding the env file",
+    hook: PATHS_GUARD,
+    input: { turn_id: "t", cwd: "/r", tool_name: "Bash", tool_input: { command: `apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: ${DOTENV}.local\n+K=1\n*** End Patch\nEOF` } },
+    expect: "block",
+  },
+  {
+    label: "Codex shell, inline patch adding a note",
+    hook: PATHS_GUARD,
+    input: { turn_id: "t", cwd: "/r", tool_name: "Bash", tool_input: { command: "apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: notes/a.txt\n+x\n*** End Patch\nEOF" } },
+    expect: "allow",
+  },
   { label: "Codex patch, indented env header", hook: PATHS_GUARD, input: { turn_id: "t", tool_name: "apply_patch", tool_input: { command: `*** Begin Patch\n  *** Add File: ${DOTENV}\n+K=1\n*** End Patch` } }, expect: "block" },
   { label: "Codex patch, indented source header", hook: PATHS_GUARD, input: { turn_id: "t", tool_name: "apply_patch", tool_input: { command: "*** Begin Patch\n  *** Add File: src/a.ts\n+x\n*** End Patch" } }, expect: "allow" },
   // A patch handed to the shell: its body is a heredoc the shell guard drops, so the path guard reads it.
@@ -904,6 +1054,51 @@ for (const c of [
 // --- a config that does not parse ----------------------------------------------
 // Every guard but the secret-reads one imports the config. If parsing it failing ended the
 // hook with any status but 2, one stray comma in agentic.config.json would switch them off.
+// --- .codex/hooks.json, as Codex runs it -----------------------------------------
+// Every PreToolUse hook whose matcher takes the tool runs, through a shell, in the session's
+// folder; any exit 2 refuses the call. So the wiring is tested, not only each guard on its own.
+// Its commands are POSIX shell (`$(git rev-parse …)`), so this part runs where `sh` is the shell.
+if (process.platform !== "win32") {
+  const REPO_ROOT = join(HOOKS_DIR, "..", "..");
+  const codexHooks = JSON.parse(readFileSync(join(REPO_ROOT, ".codex", "hooks.json"), "utf8")).hooks;
+  const runCodexHooks = (payload, cwd = REPO_ROOT) => {
+    const hooks = codexHooks.PreToolUse.filter((h) => new RegExp(h.matcher).test(payload.tool_name)).flatMap((h) => h.hooks);
+    if (hooks.length === 0) return "allow (no hook)";
+    for (const h of hooks) {
+      const res = spawnSync("sh", ["-c", h.command], { cwd, input: JSON.stringify(payload), encoding: "utf8" });
+      if (res.status === 2) return "block";
+      if (res.status !== 0) return `crash (exit ${res.status})`;
+    }
+    return "allow";
+  };
+  const inlinePatch = (file) => `apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: ${file}\n+x\n*** End Patch\nEOF`;
+  const notARepo = mkdtempSync(join(tmpdir(), "hooktest-norepo-"));
+  for (const c of [
+    { label: "codex hooks: reading the env file", payload: codexShell(`cat ${DOTENV}`, REPO_ROOT), expect: "block" },
+    { label: "codex hooks: reading its template", payload: codexShell(`cat ${DOTENV}.example`, REPO_ROOT), expect: "allow" },
+    { label: "codex hooks: shell patch adding the env file", payload: codexShell(inlinePatch(`${DOTENV}.local`), REPO_ROOT), expect: "block" },
+    { label: "codex hooks: shell patch adding build output", payload: codexShell(inlinePatch("src/x/bin/a.txt"), REPO_ROOT), expect: "block" },
+    { label: "codex hooks: shell patch adding a note", payload: codexShell(inlinePatch("notes/a.txt"), REPO_ROOT), expect: "allow" },
+    { label: "codex hooks: patch tool adding the env file", payload: { ...codexPatch(`${DOTENV}.local`), cwd: REPO_ROOT }, expect: "block" },
+    { label: "codex hooks: patch tool adding a note", payload: { ...codexPatch("notes/a.txt"), cwd: REPO_ROOT }, expect: "allow" },
+    {
+      label: "codex hooks: a patch hidden after the heredoc",
+      payload: codexShell(`${inlinePatch("notes/a.txt")}\ncat p.txt | apply_patch\nEOF`, REPO_ROOT),
+      expect: "block",
+    },
+    {
+      label: "codex hooks: an unquoted heredoc patch",
+      payload: codexShell("apply_patch <<EOF\n*** Begin Patch\n*** Add File: $(printf .en)v.local\n+X\n*** End Patch\nEOF", REPO_ROOT),
+      expect: "block",
+    },
+    { label: "codex hooks: started outside any repo", payload: codexShell("ls", notARepo), cwd: notARepo, expect: "block" },
+  ]) {
+    const actual = runCodexHooks(c.payload, c.cwd);
+    report(actual === c.expect, c.label, c.expect, actual);
+    extraCases += 1;
+  }
+}
+
 const brokenConfig = join(mkdtempSync(join(tmpdir(), "hook-broken-config-")), "agentic.config.json");
 writeFileSync(brokenConfig, '{ "project": { "name": "x", }');
 const brokenCases = [

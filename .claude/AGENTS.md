@@ -28,7 +28,7 @@ makes a session in any permission mode safe.
 |------|--------|
 | `guard-protected-paths.mjs` | Writes to any `.env*` but a template, to the per-environment `appsettings.*.json`, to build output (`bin/`, `obj/`, `.next/`, `node_modules/`, …), and to anything in `hooks.protectedPaths` — the Codex and OpenCode copies `pnpm agents:sync` writes among them, refused with a pointer to their source. Also what a subagent may not do, for harnesses that cannot narrow one themselves: an edit by a read-only subagent, and a browser tool a subagent's agent file does not list (from `.agents/agents-sync.json`) |
 | `guard-secret-reads.mjs` | The Read and Grep tools opening those same secret files, and a search whose file filter aims at them (`.env*`, `appsettings.*.json`) — `secret-paths.mjs` is the one list both guards read |
-| `guard-bash.mjs` | For **both** the Bash and PowerShell tools: reading `.env` or the per-environment appsettings through the shell, `dotnet ef database drop`, dropping a Docker volume, `DROP`/`TRUNCATE`/`DELETE`, `git reset --hard`, `git clean -f`, `git checkout -- .` / `git restore .`, `git stash clear`, `git branch -D`, `dotnet ef database update 0`, `find` that deletes or runs a non-read command, `sed -n -i`, force-push (`-f` bundled or a `+` refspec included), blind `git add -A`, **pushing to the protected branch by any refspec — quoted, wrapped in `sh -c`, or by none, from a checkout of it**, **merging any pull request** (`git merge`, `gh pr merge`, the hosting APIs, `gh api`), in `team` a commit on the base branch, plus every pattern in `hooks.deniedCommands`. git's global options (`-C`, `-c`, `--no-pager`, …) are stripped before the git rules look, and an existence check (`ls`, `test`) excuses only its own segment of a compound command |
+| `guard-bash.mjs` | For **both** the Bash and PowerShell tools: reading `.env` or the per-environment appsettings through the shell, `dotnet ef database drop`, dropping a Docker volume, `DROP`/`TRUNCATE`/`DELETE`, `git reset --hard`, `git clean -f`, `git checkout -- .` / `git restore .`, `git stash clear`, `git branch -D`, `dotnet ef database update 0`, `find` that deletes or runs a non-read command, `sed -n -i`, an `apply_patch` run through the shell other than with its patch inline, a shell, interpreter or database client started with nothing to run (Codex can type into it unseen), force-push (`-f` bundled or a `+` refspec included), blind `git add -A`, **pushing to the protected branch by any refspec — quoted, wrapped in `sh -c`, or by none, from a checkout of it**, **merging any pull request** (`git merge`, `gh pr merge`, the hosting APIs, `gh api`), in `team` a commit on the base branch, plus every pattern in `hooks.deniedCommands`. git's global options (`-C`, `-c`, `--no-pager`, …) are stripped before the git rules look, and an existence check (`ls`, `test`) excuses only its own segment of a compound command |
 | `project-conventions.mjs` | Nothing — reports the conventions in `hooks.conventions` back to the model after every edit |
 | `session-start.mjs` | Nothing — orients a fresh session |
 | `gh-account.mjs` | Nothing — exports the token of the developer's chosen account (`git config agentic.githubAccount`, else `project.githubAccount`) as `GH_TOKEN` through `$CLAUDE_ENV_FILE`, so `gh` acts as that account for the session |
@@ -36,6 +36,24 @@ makes a session in any permission mode safe.
 Each guard reads its tool call through `hooks/lib/harness-input.mjs`, which turns Claude Code's,
 Codex's and OpenCode's payloads into one record (a patch naming several files is refused if any
 one is), so a rule is written once whichever harness made the call.
+
+**Codex runs the same guards** through the hand-written `.codex/hooks.json`, once the project is
+trusted and the hooks are reviewed in `/hooks`: the shell guard and the path guard for its `Bash`
+tool (a patch run through the shell names its files there), the path guard for `apply_patch` and MCP
+calls, the conventions after a patch, and the session start. A hook runs in the session's folder and
+Codex names no project directory, so each command finds the guards through
+`git rev-parse --show-toplevel`, and ends `|| exit 2`: a guard that cannot be found or crashes
+refuses the call rather than letting it through. A command runs in its own `workdir`, the payload's
+`cwd`, which is where the shell guard reads the branch. Codex reads files with the shell, so the
+shell guard is what keeps it from the secret files. It also refuses a shell `apply_patch` whose patch
+is not inline, and a shell or interpreter started with nothing to run, since what Codex types into
+it later (`write_stdin`) reaches no hook. Limits: a read-only subagent runs in the parent's sandbox,
+so a write it makes with a plain shell command (`sed -i`, `>`) is not refused; a command reached
+through a variable (`A=apply_patch; $A`) is not seen, and the session rule knows the common shells,
+interpreters and database clients, started directly or through `env`, `exec`, `sudo`, `nohup`,
+`timeout`, `nice`, `stdbuf`, `setsid`, `docker run` and `docker (compose) exec`, but not every program
+that reads its input (`script`, `tmux`, an editor, …). `hook-tests.mjs` sends every shell and path case through a Codex-shaped payload too, and
+runs `.codex/hooks.json` itself.
 
 Every hook is a Node script, so it behaves the same under Git Bash, PowerShell and a POSIX
 shell, and paths are normalised to forward slashes before a rule sees them — a Windows path

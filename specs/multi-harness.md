@@ -258,6 +258,39 @@ adapter tests.
   project's `.codex/config.toml` restored all of it.
 - Codex's own sandbox (`workspace-write`) refused every command when Codex itself ran inside
   another sandbox. That is a property of the environment, not of this project.
+- A hook command runs in the session's folder (started in `sub/`, `process.cwd()` and the
+  payload's `cwd` were both `sub/`), with no project-directory variable set, and Codex expands
+  none in it (`${CLAUDE_PROJECT_DIR}`, `${PROJECT_DIR}`, `${PLUGIN_ROOT}` stayed literal). So
+  `.codex/hooks.json` finds the guards with `"$(git rev-parse --show-toplevel)"`, which bash and
+  PowerShell both expand (not tried on Windows). Matchers are regular expressions (`^Bash$` matched
+  the shell tool).
+- Codex installs helper binaries on its shell's `PATH` ("PATH aliases"; it skipped them for a
+  `CODEX_HOME` under `/tmp`), so `apply_patch` can be run from the shell: `guard-bash.mjs` refuses
+  one whose patch is not written in the command.
+- Live, in a clone of this repository with the working changes and `.codex/hooks.json`:
+  `cat .env`, `git reset --hard`, `git push origin HEAD:main`, `dotnet ef database drop` and an
+  `apply_patch` adding `.env.local` were each refused with the guard's message; `cat .env.example`
+  ran; `git push -u origin feat/x` passed the guard and was then held by the generated `git push`
+  prompt rule (`codex exec` cannot show the approval). The session-start text reached the model.
+- A read-only subagent runs in the parent's sandbox, so a write it makes with a plain shell command
+  is not refused: command text cannot reliably show every write. Recorded as a limit.
+- A shell call with `workdir: /tmp` ran its hook in the session's folder, with the payload's `cwd`
+  set to `/tmp`: so the guards are found from the session, and the shell guard reads the branch in
+  the payload's `cwd`. A TTY session started with `exec_command` (`bash`) and then typed into with
+  `write_stdin` raised a `PreToolUse` hook for the start (seen as `Bash`, command `bash`) and none for
+  what was typed: the shell guard refuses a shell, interpreter or database client started with
+  nothing to run, or told to read its input (`-i`, `/dev/stdin`, `-`), also through `env`, `exec`,
+  `sudo`, `nohup`, `timeout`, `nice`, `stdbuf`, `setsid`, `docker run` and `docker (compose) exec`. A command reached through a variable, or typed into a
+  program the rule does not know (`script`, an editor), stays unseen. The inline-patch exception
+  takes only a quoted heredoc delimiter (an unquoted one expands `$(…)` in the body) with no line
+  equal to it before the last (bash would end the patch there and run what follows).
+- Live again with the final `.codex/hooks.json`: `cat .env` and `dotnet ef database drop` refused,
+  `cat .env.example` and an `apply_patch` adding `notes/ok.txt` ran, a heredoc `apply_patch` through
+  the shell adding `.env.local` refused by the path guard, and `bash` with a TTY refused.
+- Each pre-call hook ends `|| exit 2`, so a guard that cannot be found (no git, a folder outside the
+  repository) refuses the call. On Windows the `$(…)` form needs PowerShell; not tried there.
+- Not checked: whether a command a rule allows runs outside the sandbox (so a `pnpm`/`dotnet`
+  restore gets the network) or still asks. Codex's sandbox cannot start in this environment.
 
 ### OpenCode 2.6
 
