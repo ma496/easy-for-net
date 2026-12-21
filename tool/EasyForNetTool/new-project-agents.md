@@ -1,7 +1,10 @@
 # AGENTS.md
 
-This file guides a coding agent working in this repository: Claude Code (whose `CLAUDE.md` imports
-this file and adds what only Claude Code has), Codex and OpenCode alike.
+This file guides every coding agent working in this repository. Claude Code reads it through
+`CLAUDE.md`, which imports this file and adds what only Claude Code has.
+<!-- efn:harness:any:start -->
+Every other harness this project enables reads it as it is.
+<!-- efn:harness:any:end -->
 
 **Nested guides.** A directory below may carry its own `AGENTS.md` with rules for the files in it.
 Not every agent loads those by itself, so read the one that applies before changing files there:
@@ -10,12 +13,30 @@ Not every agent loads those by itself, so read the one that applies before chang
 - `scripts/AGENTS.md`: the tooling scripts and their rules.
 - `src/frontend/web/AGENTS.md`: the Next.js version notice for the web app.
 
-**One source, three harnesses.** `.claude/` (skills, agents, commands) is the one place they are
-edited. `pnpm agents:sync` writes the Codex and OpenCode copies from it — `.agents/skills/`
-(every skill, and each command as a skill Codex runs as `$<command>`), `.codex/agents/`,
-`.opencode/agents/` and `.opencode/commands/` — and `pnpm agents:sync --check`, a gate step, fails
-when a copy no longer matches. Never edit a copy: change the source under `.claude/`, run
-`pnpm agents:sync` and commit both.
+**One source.** `.claude/` (skills, agents, commands) is the one place the agentic layer is edited,
+and Claude Code reads it as it is. `pnpm agents:sync` writes what is derived from it: the manifest
+`.agents-sync.json` (the files the sync owns), the MCP deny rules in `.claude/settings.json`, and a
+copy for each other harness that `harnesses.enabled` in `agentic.config.json` turns on.
+<!-- efn:harness:none:start -->
+While that list is empty it writes no copy; `pnpm agents:enable <name>` turns one on (see
+`README.md`).
+<!-- efn:harness:none:end -->
+<!-- efn:harness:any:start -->
+Never edit a copy: change the source under `.claude/`, run `pnpm agents:sync` and commit both.
+<!-- efn:harness:any:end -->
+`pnpm agents:sync --check`, a gate step, fails when anything it writes no longer matches.
+<!-- efn:harness:any:start -->
+The copies:
+
+<!-- efn:harness:any:end -->
+<!-- efn:harness:codex:start -->
+- Codex: `.agents/skills/` (every skill, and each command as a skill Codex runs as `$<command>`;
+  commands become skills for Codex alone) and `.codex/` (agents, `config.toml`, rules, `hooks.json`).
+<!-- efn:harness:codex:end -->
+<!-- efn:harness:opencode:start -->
+- OpenCode: `.opencode/` (agents, commands, the guard plugin) and `opencode.json`; it reads the
+  skills from `.claude/skills/` itself.
+<!-- efn:harness:opencode:end -->
 
 ## Project layout
 
@@ -75,14 +96,35 @@ The API that `verify` starts for the live check waits on `scripts/pg-ready.mjs` 
 
 ## GitHub account
 
-Each developer chooses the account `gh` acts as in their clone with `git config agentic.githubAccount <login>` (never committed; `--global` or an `includeIf` block works too), falling back to the shared `project.githubAccount` in `agentic.config.json` (`null` here) and, with neither, to whatever account `gh auth switch` made active globally. The chosen account's token, read from the OS keyring by `gh auth token --user` (`scripts/gh-token.mjs`, `scripts/lib/gh-account.mjs`), is exported as `GH_TOKEN`. Each agent harness has its own way of putting it in the session's environment, so every shell command of the session uses it (`pnpm pr` included): Claude Code's SessionStart hook (see `CLAUDE.md`), OpenCode's project plugin for each shell it starts, and for Codex the launcher `pnpm agent codex [its arguments]` (`pnpm agent opencode` works too), which starts the harness with `GH_TOKEN` in its environment, as direnv's `.envrc` does for a terminal; when that account is not signed in to `gh` on the machine, `gh` stays on the global account. Terminal setup (direnv's `.envrc`, the PowerShell profile hook) is in `README.md` under "GitHub account" — never switch the global account with `gh auth switch`.
+Each developer chooses the account `gh` acts as in their clone with `git config agentic.githubAccount <login>` (never committed; `--global` or an `includeIf` block works too), falling back to the shared `project.githubAccount` in `agentic.config.json` (`null` here) and, with neither, to whatever account `gh auth switch` made active globally. The chosen account's token, read from the OS keyring by `gh auth token --user` (`scripts/gh-token.mjs`, `scripts/lib/gh-account.mjs`), is exported as `GH_TOKEN`. Each agent harness puts it in the session's environment, so every shell command of the session uses it (`pnpm pr` included): Claude Code through its SessionStart hook (see `CLAUDE.md`), as direnv's `.envrc` does for a terminal.
+<!-- efn:harness:codex:start -->
+Codex gets it from the launcher `pnpm agent codex [its arguments]`, which starts Codex with `GH_TOKEN` in its environment.
+<!-- efn:harness:codex:end -->
+<!-- efn:harness:opencode:start -->
+OpenCode's project plugin sets it for each shell OpenCode starts, and `pnpm agent opencode` starts OpenCode with it as well.
+<!-- efn:harness:opencode:end -->
+When that account is not signed in to `gh` on the machine, `gh` stays on the global account. Terminal setup (direnv's `.envrc`, the PowerShell profile hook) is in `README.md` under "GitHub account" — never switch the global account with `gh auth switch`.
 
 ## MCP servers
 
-`.mcp.json` gives every session three MCP servers (in Claude Code, enabled for the project by `enabledMcpjsonServers` in `.claude/settings.json`; Codex and OpenCode get the same servers from `.codex/config.toml` and `opencode.json`, which `pnpm agents:sync` writes from it). Each one starts through a wrapper in `scripts/mcp/`. `.mcp.json` itself names no credential: at start-up, the PostgreSQL and Redis wrappers read the connection strings from `src/backend/Source/appsettings.Development.json` and pass them in the server's environment, never in argv.
+`.mcp.json` gives every session three MCP servers, which `enabledMcpjsonServers` in `.claude/settings.json` turns on for Claude Code.
+<!-- efn:harness:codex:start -->
+Codex gets the same servers from `.codex/config.toml`, which `pnpm agents:sync` writes from it.
+<!-- efn:harness:codex:end -->
+<!-- efn:harness:opencode:start -->
+OpenCode gets the same servers from `opencode.json`, which `pnpm agents:sync` writes from it.
+<!-- efn:harness:opencode:end -->
+Each one starts through a wrapper in `scripts/mcp/`. `.mcp.json` itself names no credential: at start-up, the PostgreSQL and Redis wrappers read the connection strings from `src/backend/Source/appsettings.Development.json` and pass them in the server's environment, never in argv.
 
 - **`postgres`**: Postgres MCP Pro in `restricted` mode, which means read-only transactions with a time limit. SQL sent through MCP is not seen by the shell guards, so this mode is the only thing refusing a write. Schema changes still go through EF migrations.
-- **`redis`**: the official Redis MCP server. It has no read-only mode, so every tool that writes (`set`, `delete`, `expire`, …) must never be called. They are listed once, in `hooks.deniedMcpTools` in `agentic.config.json`, and `pnpm agents:sync` writes that list into each harness: Claude Code's `permissions.deny`, Codex's `disabled_tools` in `.codex/config.toml` and OpenCode's rules in `opencode.json`, so none of them offers the tool. This matters since this Redis holds the API's sessions.
+- **`redis`**: the official Redis MCP server. It has no read-only mode, so every tool that writes (`set`, `delete`, `expire`, …) must never be called. They are listed once, in `hooks.deniedMcpTools` in `agentic.config.json`, and `pnpm agents:sync` writes that list into Claude Code's `permissions.deny` in `.claude/settings.json`, so Claude Code does not offer the tool.
+  <!-- efn:harness:codex:start -->
+  Codex gets the list as `disabled_tools` in `.codex/config.toml`, and does not offer the tool either.
+  <!-- efn:harness:codex:end -->
+  <!-- efn:harness:opencode:start -->
+  OpenCode gets the list as rules in `opencode.json`, and does not offer the tool either.
+  <!-- efn:harness:opencode:end -->
+  This matters since this Redis holds the API's sessions.
 - **`playwright`**: Microsoft's Playwright MCP, headless (`--headless`), with a fresh profile each session (`--isolated`) and its output in the git-ignored `.playwright-mcp/`. It reaches the app on the hosts below once `pnpm dev` runs. A browser check ends with `browser_close`, so the browser does not hold memory for the rest of the session; the next browser call starts a fresh one.
 
 The PostgreSQL and Redis servers need `uv` (`uvx`) on the PATH, and a wrapper that cannot start says why on stderr.
@@ -325,10 +367,19 @@ pnpm pr                             # the pull-request URL for the current branc
   commit on the base branch. Pull requests go to `project.baseBranch` (else `origin/HEAD`). Nothing
   here pushes to a protected branch or merges.
 - **In Claude Code every agent runs on `opus`**, the alias for the newest Opus, through its `model:`
-  line in `.claude/agents/`. Codex and OpenCode subagents run on the harness's own default model.
-- **Guards run in every permission mode, in Claude Code, Codex and OpenCode.** Codex runs them through `.codex/hooks.json` once the project is
-  trusted and its hooks are reviewed in `/hooks`; it reads files through the shell, which the shell
-  guard covers. OpenCode runs them through the project plugin `.opencode/plugins/efn-guards.js`.
+  line in `.claude/agents/`.
+  <!-- efn:harness:any:start -->
+  A subagent in another harness runs on that harness's own default model.
+  <!-- efn:harness:any:end -->
+- **Guards run in every permission mode, in every harness.** Claude Code runs them through the hooks
+  in `.claude/settings.json`.
+  <!-- efn:harness:codex:start -->
+  Codex runs them through `.codex/hooks.json` once the project is trusted and its hooks are reviewed
+  in `/hooks`; it reads files through the shell, which the shell guard covers.
+  <!-- efn:harness:codex:end -->
+  <!-- efn:harness:opencode:start -->
+  OpenCode runs them through the project plugin `.opencode/plugins/efn-guards.js`.
+  <!-- efn:harness:opencode:end -->
   They refuse the following, and you never attempt any of it; a neighbouring command they
   allow (`cat .env.example`, `git push -u origin feat/x`) is fine to run, so do not refuse it on a guess:
   - reading or writing `.env*` and the per-environment `appsettings.*.json`

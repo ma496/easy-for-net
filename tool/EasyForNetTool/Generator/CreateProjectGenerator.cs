@@ -194,6 +194,101 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
         @"^[ \t]*(?://[ \t]*efn:examples:(?<kind>start|end)|/\*[ \t]*efn:examples:(?<kind>start|end)[ \t]*\*/)[ \t]*$");
 
     /// <summary>
+    /// Matches a line that opens or closes a harness region in an embedded document: an HTML comment
+    /// <c>&lt;!-- efn:harness:&lt;name&gt;:start --&gt;</c> or <c>...:end --&gt;</c>, alone on its line.
+    /// </summary>
+    private static readonly Regex _harnessMarkerLine = new(
+        @"^[ \t]*<!--[ \t]*efn:harness:(?<name>[a-z]+):(?<kind>start|end)[ \t]*-->[ \t]*$");
+
+    /// <summary>
+    /// The harness region names and whether a selection keeps each: <c>codex</c> and <c>opencode</c>
+    /// with that harness, <c>any</c> with either, <c>none</c> (a Claude-only alternative) with neither.
+    /// </summary>
+    private static readonly Dictionary<string, Func<HarnessSelection, bool>> _harnessRegions = new()
+    {
+        [HarnessSelection.CodexName] = h => h.Codex,
+        [HarnessSelection.OpenCodeName] = h => h.OpenCode,
+        ["any"] = h => h.Codex || h.OpenCode,
+        ["none"] = h => !h.Codex && !h.OpenCode,
+    };
+
+    /// <summary>
+    /// Removes the harness regions <paramref name="harnesses"/> does not keep from a document - the
+    /// lines between an <c>efn:harness:&lt;name&gt;:start</c> and its <c>:end</c> marker, markers
+    /// included - and only the marker lines of the regions it keeps, so no marker reaches a generated
+    /// project. Regions do not nest.
+    /// </summary>
+    /// <param name="text">The document.</param>
+    /// <param name="harnesses">The harnesses the project is generated for.</param>
+    /// <param name="source">The document's name, for the error message.</param>
+    /// <returns>The document for that selection.</returns>
+    /// <exception cref="InvalidOperationException">A marker is malformed, names an unknown region, is unbalanced or nested.</exception>
+    internal static string ApplyHarnessRegions(string text, HarnessSelection harnesses, string source)
+    {
+        if (!text.Contains("efn:harness"))
+            return text;
+
+        // keep the document's own line endings: split on \n and leave any \r on its line
+        var lines = text.Split('\n');
+        var kept = new List<string>(lines.Length);
+        string? open = null;
+        var keep = true;
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i];
+            var marker = _harnessMarkerLine.Match(line.TrimEnd('\r'));
+            if (!marker.Success)
+            {
+                if (line.Contains("efn:harness"))
+                    throw new InvalidOperationException($"Malformed efn:harness marker in '{source}' at line {i + 1}: it must be '<!-- efn:harness:<name>:start -->' or ':end -->' alone on its line.");
+                if (keep)
+                    kept.Add(line);
+                continue;
+            }
+
+            var name = marker.Groups["name"].Value;
+            if (!_harnessRegions.TryGetValue(name, out var isKept))
+                throw new InvalidOperationException($"Unknown efn:harness region '{name}' in '{source}' at line {i + 1}; known: {string.Join(", ", _harnessRegions.Keys)}.");
+            if (marker.Groups["kind"].Value == "start")
+            {
+                if (open is not null)
+                    throw new InvalidOperationException($"efn:harness:{name}:start in '{source}' at line {i + 1} opens inside the {open} region; regions do not nest.");
+                open = name;
+                keep = isKept(harnesses);
+            }
+            else
+            {
+                if (open != name)
+                    throw new InvalidOperationException($"Unbalanced efn:harness:{name}:end in '{source}' at line {i + 1}: {(open is null ? "no region is open" : $"the open region is {open}")}.");
+                open = null;
+                keep = true;
+            }
+        }
+        if (open is not null)
+            throw new InvalidOperationException($"Unclosed efn:harness:{open} region in '{source}'.");
+
+        return string.Join('\n', kept);
+    }
+
+    /// <summary>
+    /// Reads an embedded document and keeps the harness regions <paramref name="harnesses"/> asks for
+    /// (see <see cref="ApplyHarnessRegions"/>).
+    /// </summary>
+    /// <param name="resourceFileName">The name of the embedded file, as declared by its logical name.</param>
+    /// <param name="harnesses">The harnesses the project is generated for.</param>
+    /// <returns>The document as the generated project gets it.</returns>
+    internal static string RenderEmbeddedDocument(string resourceFileName, HarnessSelection harnesses)
+    {
+        var assembly = typeof(CreateProjectGenerator).Assembly;
+        var resourceName = $"{assembly.GetName().Name}.{resourceFileName}";
+
+        using var stream = assembly.GetManifestResourceStream(resourceName)
+            ?? throw new Exception($"Embedded file '{resourceName}' was not found in the tool package.");
+        using var reader = new StreamReader(stream);
+        return ApplyHarnessRegions(reader.ReadToEnd(), harnesses, resourceFileName);
+    }
+
+    /// <summary>
     /// Matches a <c>navigation</c> or <c>search</c> key that belongs to a component example page
     /// (<c>uiButtons</c>, <c>uiDatePicker</c>, ...).
     /// </summary>
@@ -377,9 +472,10 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
             var harnesses = argument.SelectedHarnesses;
             Console.WriteLine($"Agent harnesses: {harnesses}");
             CopyAgentLayer(versionedTemplateDir, targetPath, template, harnesses);
-            WriteEmbeddedFile(template.AgentsResource, Path.Combine(targetPath, "AGENTS.md"));
+            // AGENTS.md and README.md keep the Codex and OpenCode passages of the harnesses asked for only
+            await File.WriteAllTextAsync(Path.Combine(targetPath, "AGENTS.md"), RenderEmbeddedDocument(template.AgentsResource, harnesses));
             WriteEmbeddedFile(ProjectTemplate.ClaudeResource, Path.Combine(targetPath, "CLAUDE.md"));
-            WriteEmbeddedFile(template.ReadmeResource, Path.Combine(targetPath, "README.md"));
+            await File.WriteAllTextAsync(Path.Combine(targetPath, "README.md"), RenderEmbeddedDocument(template.ReadmeResource, harnesses));
             // the documents, the web app's server-side API address and the launch profile name the ports this project runs on
             foreach (var file in new[]
                      {
