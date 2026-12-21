@@ -10,6 +10,13 @@ Not every agent loads those by itself, so read the one that applies before chang
 - `scripts/AGENTS.md`: the tooling scripts and their rules.
 - `src/<template>/frontend/web/AGENTS.md`: the Next.js version notice for the web app.
 
+**One source, three harnesses.** `.claude/` (skills, agents, commands) is the one place they are
+edited. `pnpm agents:sync` writes the Codex and OpenCode copies from it — `.agents/skills/`
+(every skill, and each command as a skill Codex runs as `$<command>`), `.codex/agents/`,
+`.opencode/agents/` and `.opencode/commands/` — and `pnpm agents:sync --check`, a gate step, fails
+when a copy no longer matches. Never edit a copy: change the source under `.claude/`, run
+`pnpm agents:sync` and commit both.
+
 ## What this repository is
 
 Two coupled deliverables live here:

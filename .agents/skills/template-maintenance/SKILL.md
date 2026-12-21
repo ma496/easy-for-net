@@ -1,0 +1,283 @@
+---
+name: template-maintenance
+description: Work on the EasyForNet template repository itself — how src/ and the agentic layer ship to generated projects, the dotnet efn CLI in tool/, the copy and rewrite rules, locale filtering, the version/tag coupling, testing the generator locally, and the publish flow. Use when changing the generator, adding root-level files or anything under .claude, or releasing a new version.
+---
+
+# Maintaining the template and the CLI
+
+This repository holds two coupled deliverables:
+
+- `src/<template>/` — the templates, each an API (`backend/{Source,Tests}`) and a web app
+  (`frontend/web`), listed in `Generator/ProjectTemplate.cs`: `src/multi-tenant` (the default — the
+  SaaS with tenants, editions and feature management) and `src/user-facing` (a single-tenant site:
+  public SEO pages at `/`, administration at `/admin`, visitor accounts). Each is a working application, but its primary job is to be copied
+  into new projects, together with the agentic layer at the root (`.claude`, `scripts/`,
+  `agentic.config.json`, the `specs/` skeleton). The templates share no code — each stands alone
+  when generated.
+- `tool/EasyForNetTool` — the `dotnet efn` CLI, packaged as `EasyForNetTool` with command
+  `dotnet-efn`. One command: `createproject` / `cp` with `-n/--name`, `-o/--output`,
+  `-m/--multilanguage`, `-e/--examples`, `-t/--template` (options are defined in `ArgumentInfo.cs`,
+  parsed in `Parsing/`).
+
+## One layout in every generated project
+
+A generated project is `src/backend/{Source,Tests}` + `src/frontend/web` whichever template it came
+from, so everything shared at the root works unchanged in all of them. In this repository the stack
+scripts find each template through `apps` in `agentic.config.json` (`selectApp`/`APPS` in
+`scripts/lib/project-config.mjs`; `--app <name>` or `EFN_APP` picks one, the first is the default), and
+the generator rewrites that list to the single generated entry (`WriteAppsAsync`). Path patterns in
+`agentic.config.json` are written `^src/(?:[^/]+/)?backend/…` so they match both layouts.
+
+What a template does differently from the shared root lives in `ProjectTemplate` (the skills it
+leaves out, its embedded `CLAUDE.md`/`README.md`, its development hosts, the seeded accounts printed
+after generation, its example pages' path) and in
+`src/<template>/overlay/`, whose files replace the shared root files at the same relative path
+(`ApplyOverlay`, run before the `.claude` markdown rewrite). A new template is a directory under
+`src/`, an entry in `ProjectTemplate.All` and in `apps`, its two embedded files in the tool's csproj,
+and its projects in `EasyForNet.slnx`.
+
+| | `multi-tenant` | `user-facing` |
+| --- | --- | --- |
+| Embedded files | `new-project-claude.md`, `new-project-readme.md` | `user-facing-claude.md`, `user-facing-readme.md` |
+| Skills left out | `seo` | `multi-tenancy`, `feature-management` |
+| Dev hosts | `app.localhost`, `default.localhost` | `localhost` |
+| Example pages | `app/[lang]/(app)/ui` | `app/[lang]/admin/ui` |
+| Overlay | none | `.claude` agents, commands and skills describing the single-tenant app; single-domain `.env.docker.example`, `docker-compose.prod.yml`, `docker-compose.coolify.yml`, `docker/Caddyfile{,.coolify}` |
+
+## The version ↔ tag contract
+
+`efn cp` clones the template repo into `%LOCALAPPDATA%/EasyForNet/Templates/<tool version>` and
+checks out the tag **`v{tool version}`** (the version is the `major.minor.patch` of the assembly's
+informational version). A published tool version only works if a matching tag exists on GitHub, and
+an existing cache directory is reused without fetching.
+
+Practical consequence: **anything you change under `src/`, `.claude`, `scripts/` or the root files
+only reaches users after the next tagged release** — and the tool never reads this working tree.
+
+## Keep the template generic
+
+Everything copied lands in every scaffolded project. No project-specific names, no hardcoded
+domains, no sample business entities. `Identity`, `Settings`, `Localization`, `FileManagement` and
+`Notifications` are the baseline of both templates, plus `Tenancy` (with feature management) in
+`multi-tenant` and `Seo` in `user-facing`; add to them only what every new project of that template
+would want. The templates share no code, so a fix that applies to both is made in both.
+
+## What gets copied — and what does not
+
+`tool/EasyForNetTool/Generator/CreateProjectGenerator.cs` copies an **explicit** list:
+
+- `src/<template>/backend` recursively to `src/backend`, excluding every directory named
+  `Migrations`, and `src/<template>/frontend/web` recursively to `src/frontend/web` (whatever is on
+  disk in the tagged clone — only tracked files, since it is a fresh clone)
+- `appsettings.json` duplicated into `appsettings.Development.json` / `appsettings.Testing.json`
+- the web app's `.env.example` copied to `src/frontend/web/.env.development`
+- the root `.env` written from `.env.docker.example` (the overlay's when the template has one) by
+  `WriteDockerEnvAsync`: the project's Compose project, database and Redis key prefix,
+  `DOMAIN=localhost` / `PUBLIC_URL=https://app.localhost` /
+  `TENANT_URL_TEMPLATE=https://{tenant}.localhost` — or, for a single-domain example (one with no
+  `TENANT_URL_TEMPLATE=` line, the user-facing overlay's), `PUBLIC_URL=https://localhost` — and
+  fresh random database, Redis and administrator passwords and JWT key, and `DEV_POSTGRES_PORT` /
+  `DEV_REDIS_PORT` / `DEV_PROXY_PORT` / `DEV_WEB_PORT` / `DEV_API_PORT` (a key added to the example ships as it is unless it is named there)
+- the development ports: `DevPorts.Find(DevPorts.IsFree)` keeps 5432, 6379, 3000, 3001 and 5000 when
+  nothing on the machine holds them and otherwise takes the next free port above each, never one the
+  project already took; the same set goes to `WriteDockerEnvAsync` and `CustomizeAppSettingsAsync`, so
+  `.env`, every connection string (PostgreSQL, Hangfire, Redis) and the `Web` origins of
+  `appsettings.json` / `appsettings.Development.json` agree, and `WriteDevPortsAsync` rewrites the
+  default ports in the generated `CLAUDE.md`, `README.md`, web `.env.development` and
+  `launchSettings.json`
+- root files `.editorconfig`, `.gitignore`, `.gitattributes`, `global.json`, `package.json`,
+  `agentic.config.json`, `docker-compose.yml`, `docker-compose.prod.yml`, `docker-compose.coolify.yml`
+  (what `pnpm deploy:vps` points Coolify at), `.env.docker.example`, `.mcp.json`,
+  `.envrc` (direnv: exports the chosen GitHub account's token as `GH_TOKEN`) (`CopyFiles` throws if one is missing)
+- directories `.config`, `.vscode`, `docker`, `scripts` (whole), and `.claude` minus any directory named
+  `new-project`, `template-maintenance` or `lessons`, and the template's `ExcludedSkills`
+- `CLAUDE.md` and `README.md`, written from the template's embedded resources
+  (`ProjectTemplate.ClaudeResource` / `ReadmeResource`: `new-project-claude.md` and
+  `new-project-readme.md` for multi-tenant, `user-facing-claude.md` and `user-facing-readme.md` for
+  user-facing, all in `tool/EasyForNetTool/`; `{{Name}}` / `{{name}}` replaced with the project name)
+- the template's `overlay/`, applied over the copied root files, and `apps` in `agentic.config.json`
+  rewritten to the single generated entry (`WriteAppsAsync`); the template's `ExcludedSkills` are also
+  dropped from `agentic.config.json`
+- **`specs/` as an empty skeleton** (`CopySpecsSkeleton`): `specs/README.md` and `specs/TEMPLATE.md`,
+  with no `.gitkeep` anywhere. `/spec-plan` creates the git-ignored `.tasks/` (`doing/`, `done/`,
+  `failed/`) when it first writes a task, and the first lesson creates `.claude/memory/lessons/`;
+  `CopySpecsSkeletonTests` pins the exact file list.
+
+Not copied: this repository's `README.md`, `LICENSE`, `EasyForNet.slnx` (a new `<Name>.slnx` is created with
+`dotnet new sln -f slnx` and both `.csproj` files added), `publish-package.sh`, `tool/`, and this
+repository's own specs, build records and lessons.
+
+Last, the generator runs `git init`, `git add .` and `git commit -m "Initial project"` in the new
+project, since `/spec-build` needs a repository and a clean tree; no git, or a refused commit (no
+`user.name`), is reported and generation still succeeds.
+
+**A new root-level file or directory reaches generated projects only if it is added to that list.**
+A new file under `scripts/` ships automatically; one under `specs/` or `docs/` does not unless
+`CopySpecsSkeleton` names it.
+
+**Inside `.claude` the rule inverts.** `CopyDirectory` excludes by directory *name* at any depth, so
+anything added under `.claude` — a new skill, agent, command or hook — ships with no generator
+change. To keep something template-only, add its directory name to that exclusion array (and pick a
+name no shipped directory uses) or put it outside `.claude`.
+
+## What gets rewritten
+
+- `.cs` files in `Source` and `Tests`: `NamespaceRewriter` (Roslyn) replaces the root namespace
+  (`<RootNamespace>` from the `.csproj`, else the project file name) in qualified and identifier
+  names, then the file is reformatted. Names are compared by prefix.
+- `Backend.csproj` → `<Name>.csproj`, `Backend.Tests.csproj` → `<Name>.Tests.csproj` and the test
+  project's reference to it; `Meta.cs`'s `InternalsVisibleTo`; `Program.cs`'s
+  `c.Binding.ReflectionCache.AddFrom<ProjectName>` call; the namespace strings in
+  `Tests/Architect/FeatureDependencyTests.cs`.
+- `CustomizeAppSettingsAsync` rewrites the connection strings (`ConnectionStrings.DefaultConnection`,
+  `Hangfire.Storage.ConnectionString`) to `Database=<name>` (`<name>_test` for Testing, `<name>` being the snake_case project name) — with a
+  literal `{password}` in `appsettings.json` and `postgres` (the `docker-compose.yml` default) in
+  Development/Testing — sets `Redis.InstanceName` to `<name>:` (`<name>_test:` for Testing), gives
+  Development/Testing a GUID `Auth.Jwt.Key`, and writes the fixed local password `Admin#123`
+  (`CreateProjectGenerator.LocalAdminPassword`) into `Seed.PlatformAdminPassword` /
+  `Seed.TenantAdminPassword` of all three files. Only the root `.env`'s `SEED_ADMIN_PASSWORD`, which the
+  production stacks seed with, is random. These are JSON-path
+  updates, so renaming or moving those keys in `appsettings.json` must be mirrored in the generator.
+- `name` in the web `package.json` (`pnpm-lock.yaml` names no package), the root `package.json`, and
+  `project.name` in `agentic.config.json` become the kebab-case name.
+- The display name: `Easy\s+For\s+Net` in every `.json` under the web app and in the API's shipped
+  translation resources (`Features/Localization/Core/Resources/*.json`) becomes the name in title
+  case.
+- Markdown under `.claude`: `Backend.` → `<Name>.` and `EasyForNet.slnx` → `<Name>.slnx`. Keep
+  namespace references there `Backend.`-qualified so the rewrite catches them (a sentence ending in
+  the bare word "Backend" also matches).
+- The generated `CLAUDE.md` gets **only** the `EasyForNet.slnx` rewrite, so
+  `new-project-claude.md` must not name `Backend.` namespaces or `Backend.csproj`; it uses
+  generic forms (`<RootNamespace>.Features.X`, `--project src/backend/Source`).
+
+Everything else is byte-for-byte: non-markdown files under `.claude`, `scripts/`,
+`agentic.config.json`, `specs/`, `docs/`. Keep namespaces, the solution file name and project file
+names out of them — they address the solution by globbing the root `*.slnx` and the API by directory
+(`src/backend/Source`, `src/backend/Tests`).
+
+## Locale filtering
+
+Translations ship as the API's resource files, so without multi-language the generator deletes
+`{ur,zh,ar,hi,es,fr,ru}.json` from the generated `src/backend/Source/Features/Localization/Core/Resources` and
+regex-rewrites one literal to English only: `locales: [...]` in `i18n/config.ts`. Changing the shape
+of that literal makes the regex miss silently (and `i18n/locales.test.ts` then fails in the generated
+project); adding or removing a shipped language means updating the generator's list too.
+`LanguageCatalog` is left whole — an entry with no resource file is harmless.
+
+`-m`/`--multilanguage` takes a value: `-m true` keeps every language, `-m false` (the default) is
+English-only, and anything else is refused. The option names `CreateProjectArgument.MultiLanguage`
+through its `PropertyName`, since the PascalCase of the option name would not match.
+
+## Component examples
+
+The pages under the template's `ProjectTemplate.ExamplePagesPath` — `app/[lang]/(app)/ui/` in the
+multi-tenant web app, `app/[lang]/admin/ui/` in the user-facing one — demonstrate the component kit
+and ship only with `-e true`. `-e false`, the default, deletes that directory. Everything else that
+exists only for those pages is found in two ways:
+
+- **Code** sits between marker lines: `// efn:examples:start` / `// efn:examples:end` in `.ts`/`.tsx`,
+  and `/* efn:examples:start */` / `/* efn:examples:end */` in `.css`. Each marker sits alone on its
+  line. Today they mark, in both templates, the nav group and its icon import (`nav-items.ts`) and the
+  search entries (`searchable-items.ts`), and in the multi-tenant template also the `/ui` platform
+  prefix and its test case (`lib/utils/tenant-routing{,.test}.ts`).
+- **Translation keys** follow a naming rule: `page.ui.*`, `navigation.components`, and every
+  `navigation.ui<Name>` and `search.ui<Name>` key. `RemoveExampleResourceKeysAsync` removes them from
+  every resource file, so the cultures keep one key set.
+
+`StripExampleRegionsAsync` removes the marked regions, or with `-e true` only the marker lines, so
+no marker reaches a generated project either way. An unbalanced or nested marker fails generation.
+
+A new example page goes under that directory, names its keys by that rule, and marks anything it needs
+outside the directory. A component the examples merely use (`CodeShowcase`, `DatePicker`, `TreeView`,
+…) is part of the kit and is never marked.
+
+## Migrations
+
+`CopyDirectory(..., ["Migrations"])` skips the template's migrations on purpose — generated
+projects run `dotnet ef migrations add Initial` themselves. When you change an entity here, add a
+migration to this repo (so the template app still runs); new projects fold the change into their
+own `Initial`. Data a migration inserts (rather than the seeder) never reaches a generated project.
+
+## Seeded first run
+
+`ShareData/DataSeeder` runs on every start in every environment and seeds, when absent:
+
+- **multi-tenant:** the **Default** tenant (identifier `default`), the platform account `admin` (no
+  membership) and the Default tenant's administrator `tenantadmin`, with `Seed:PlatformAdminPassword`
+  and `Seed:TenantAdminPassword`;
+- **user-facing:** the administrator `admin` in the `Admin` role, the `User` role sign-up assigns, and
+  SEO rows for `/`, `/about` and `/contact`, with `Seed:AdminPassword`.
+
+The password is `Admin#123` here and in every generated project: `CustomizeAppSettingsAsync` writes
+`CreateProjectGenerator.LocalAdminPassword` into the `Seed.PlatformAdminPassword` /
+`Seed.TenantAdminPassword` keys of all three appsettings files, and `JsonPropertyUpdater` skips a key
+the file does not have — so the user-facing `Seed:AdminPassword` keeps the `Admin#123` its
+`appsettings.json` ships with, and renaming a `Seed` key in either template must be mirrored in the
+generator. `SeedSetting.LocalPassword` is the value startup refuses outside Development/Testing. Tests
+sign in with these through `TestUsers.AdminPassword` (and `PlatformAdminPassword` in multi-tenant),
+and `new-project`, `CLAUDE.md`, both templates' embedded `CLAUDE.md`/`README.md` and the root READMEs
+document them, with the sign-in hosts, for browser testing. Change them in all places together.
+
+## Documentation that ships
+
+The architecture is described in this repo's `CLAUDE.md` (the multi-tenant template) and in each
+template's embedded `CLAUDE.md` — `tool/EasyForNetTool/new-project-claude.md` (multi-tenant) and
+`user-facing-claude.md` (user-facing) — plus the skills under `.claude/skills` and the user-facing
+overlay's `.claude` files. **Any architecture change written into `CLAUDE.md` must also be written
+into `new-project-claude.md`, and into `user-facing-claude.md` when the user-facing template has the
+same code** — they are separate files, and nothing copies one into another. The same holds for a
+shared skill or agent that the user-facing overlay replaces: change both copies. The embedded files
+differ from `CLAUDE.md` on purpose in: their opening (project layout rather than this repository),
+generic namespace forms, no tool commands, the git-init note for the spec commands, and no
+`new-project` / `template-maintenance` entries in their skill lists. Keep all of them purely
+operational: no provenance or origin statements. The embedded files are compiled into the tool, so a
+change to one ships with the next package, not the next tag alone.
+
+## Commands
+
+```sh
+dotnet test --project tool/EasyForNetTool.Tests/EasyForNetTool.Tests.csproj
+dotnet build EasyForNet.slnx
+pnpm gate                            # also runs every tool/*.Tests project it finds
+./publish-package.sh                 # interactive: version prompt + NuGet publish confirmation
+```
+
+The tool tests cover argument parsing, string helpers, `Helpers`, `NamespaceRewriter`, and the
+generator's file rewrites (`CustomizeAppSettingsAsync`, `WriteDockerEnvAsync`,
+`StripExampleRegionsAsync`, `RemoveExampleResourceKeysAsync`); `Generate` itself has no automated test (it shells out to `git`
+and `dotnet`).
+
+### Testing the generator locally
+
+The tool always copies from the cache for its version, never from this working tree. To run a
+change end to end, commit it on a branch, then seed a cache for a version that has no tag:
+
+```sh
+rm -rf "$LOCALAPPDATA/EasyForNet/Templates/0.0.0"
+git clone . "$LOCALAPPDATA/EasyForNet/Templates/0.0.0"
+git -C "$LOCALAPPDATA/EasyForNet/Templates/0.0.0" checkout <your-branch>
+dotnet run --project tool/EasyForNetTool --property:Version=0.0.0 -- cp -n scratch-app -o <scratch dir>
+dotnet run --project tool/EasyForNetTool --property:Version=0.0.0 -- cp -n scratch-site -t user-facing -o <scratch dir>
+```
+
+Then, for each template the change reaches, build the generated solution, add the `Initial`
+migration, and start both apps before publishing.
+
+## Publishing
+
+`publish-package.sh`, from the repository root:
+
+1. Refuses a dirty working tree or a detached `HEAD`.
+2. Proposes the latest tag's patch + 1 as the version (override at the prompt). A tag that already
+   exists must point at `HEAD` with that version already in the project file (a re-run after a
+   failed push); anywhere else it fails before anything runs.
+3. Runs the tool tests (Release), writes the version into `<Version>` in `EasyForNetTool.csproj` —
+   the version's one source, so local builds report the release they were built from — and runs
+   `dotnet pack`.
+4. Asks for confirmation; declining restores the project file and stops before anything is
+   committed or tagged.
+5. Commits the project file as `Bump version to $VERSION`, tags that commit `v$VERSION`, and pushes
+   the branch and the tag to `origin` together (`git push --atomic`).
+6. `dotnet nuget push` to nuget.org, with `--api-key "$NUGET_API_KEY"` when that variable is set.
+
+The commit and tag are pushed before the package so that no published version lacks its template.

@@ -172,6 +172,15 @@ const steps = [
   ...apps.flatMap(webSteps),
   { area: "engine", name: "engine tests", cmd: "node", args: ["scripts/test.mjs"], watches: ENGINE },
   { area: "engine", name: "hook tests", cmd: "node", args: [".claude/hooks/hook-tests.mjs"], watches: HOOKS },
+  // The Codex and OpenCode copies must match .claude/: a source edited without a sync, or a copy
+  // edited by hand, fails here (scripts/agents-sync.mjs).
+  {
+    area: "engine",
+    name: "agents sync",
+    cmd: "node",
+    args: ["scripts/agents-sync.mjs", "--check"],
+    watches: [/^\.claude\//, /^\.agents\//, /^\.codex\//, /^\.opencode\//, /^opencode\.json$/, /^\.mcp\.json$/, /(^|\/)AGENTS\.md$/, /^agentic\.config\.json$/, /^scripts\/(agents-sync\.mjs|lib\/agents-sync\.mjs)$/],
+  },
   ...apps.map((app) => ({
     area: "web",
     name: app.label("next build"),

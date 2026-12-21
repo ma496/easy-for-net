@@ -5,6 +5,10 @@
 specs/** text eol=lf
 docs/** text eol=lf
 .claude/** text eol=lf
+# Generated from .claude/ by pnpm agents:sync and compared byte for byte by its --check.
+.agents/** text eol=lf
+.codex/** text eol=lf
+.opencode/** text eol=lf
 agentic.config.json text eol=lf
 package.json text eol=lf
 *.jsonl text eol=lf

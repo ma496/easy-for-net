@@ -293,7 +293,14 @@ export function validateConfig(cfg) {
   for (const [i, c] of (cfg.verify?.checks ?? []).entries()) {
     problems.push(...regexProblems(c?.when, `verify.checks[${i}]${c?.name ? ` (${c.name})` : ""}.when`));
   }
-  problems.push(...regexProblems(cfg.hooks?.protectedPaths, "hooks.protectedPaths"));
+  if (cfg.hooks?.protectedPaths !== undefined && cfg.hooks?.protectedPaths !== null && !Array.isArray(cfg.hooks.protectedPaths)) {
+    problems.push("hooks.protectedPaths must be an array of regular expressions or { pattern, message }");
+  }
+  for (const [i, entry] of (Array.isArray(cfg.hooks?.protectedPaths) ? cfg.hooks.protectedPaths : []).entries()) {
+    const pattern = typeof entry === "string" ? entry : entry?.pattern;
+    if (typeof pattern !== "string") problems.push(`hooks.protectedPaths[${i}] must be a regular expression or { pattern, message }`);
+    else problems.push(...regexProblems([pattern], `hooks.protectedPaths[${i}]`));
+  }
   for (const [i, rule] of (cfg.hooks?.deniedCommands ?? []).entries()) {
     const pattern = typeof rule === "string" ? rule : rule?.pattern;
     const flags = typeof rule === "object" ? (rule?.flags ?? "") : "";

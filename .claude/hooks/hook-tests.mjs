@@ -12,7 +12,7 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 /**
@@ -814,6 +814,87 @@ extraCases += harnessCases.length;
     report(verdict(res) === c.expect, c.label, c.expect, verdict(res));
     extraCases += 1;
   }
+}
+
+// --- what a subagent may not do (lib/agent-access.mjs) ----------------------------------
+// Codex cannot narrow a subagent from its agent file, so the path guard refuses a read-only
+// subagent's edits (not a shell write, which command text cannot show), and holds each subagent to
+// the browser tools its agent file lists. The lists come from
+// .agents/agents-sync.json, written by pnpm agents:sync from .claude/agents.
+const { agentRefusal } = await import("./lib/agent-access.mjs");
+const ACCESS = { subagents: ["reviewer", "engineer", "qa"], readOnly: ["reviewer", "qa"], playwright: { qa: ["browser_navigate", "browser_click"] } };
+const CODEX_EDIT = (agent) => ({ harness: "codex", kind: "edit", tool: "apply_patch", command: "", paths: ["/r/src/a.ts"], agent });
+const agentCases = [
+  { label: "agent: read-only subagent patching", call: CODEX_EDIT("reviewer"), expect: "block" },
+  { label: "agent: engineer subagent patching", call: CODEX_EDIT("engineer"), expect: "allow" },
+  { label: "agent: main session patching", call: CODEX_EDIT(""), expect: "allow" },
+  { label: "agent: read-only, a patch via the shell", call: { kind: "shell", tool: "Bash", command: "apply_patch", paths: ["/r/a.ts"], agent: "reviewer" }, expect: "block" },
+  { label: "agent: read-only, a plain shell command", call: { kind: "shell", tool: "Bash", command: "git diff", paths: [], agent: "reviewer" }, expect: "allow" },
+  { label: "agent: browser from a non-browser agent", call: { kind: "mcp", tool: "mcp__playwright__browser_navigate", paths: [], agent: "engineer" }, expect: "block" },
+  { label: "agent: browser from OpenCode, no-browser", call: { kind: "mcp", tool: "playwright_browser_click", paths: [], agent: "reviewer" }, expect: "block" },
+  { label: "agent: browser from the QA agent", call: { kind: "mcp", tool: "mcp__playwright__browser_navigate", paths: [], agent: "qa" }, expect: "allow" },
+  { label: "agent: QA, a browser tool it lacks", call: { kind: "mcp", tool: "mcp__playwright__browser_evaluate", paths: [], agent: "qa" }, expect: "block" },
+  { label: "agent: QA in OpenCode, a tool it lists", call: { kind: "mcp", tool: "playwright_browser_click", paths: [], agent: "qa" }, expect: "allow" },
+  { label: "agent: QA in OpenCode, a tool it lacks", call: { kind: "mcp", tool: "playwright_browser_file_upload", paths: [], agent: "qa" }, expect: "block" },
+  { label: "agent: read-only, a file-naming MCP tool", call: { kind: "mcp", tool: "mcp__fs__write_file", paths: ["/r/a.ts"], agent: "reviewer" }, expect: "block" },
+  { label: "agent: read-only, an unknown file tool", call: { kind: "other", tool: "NewWriter", paths: ["/r/a.ts"], agent: "reviewer" }, expect: "block" },
+  { label: "agent: read-only, a read of a file", call: { kind: "read", tool: "Read", paths: ["/r/a.ts"], agent: "reviewer" }, expect: "allow" },
+  { label: "agent: browser from the main session", call: { kind: "mcp", tool: "mcp__playwright__browser_navigate", paths: [], agent: "" }, expect: "allow" },
+  { label: "agent: browser from OpenCode's build", call: { kind: "mcp", tool: "playwright_browser_click", paths: [], agent: "build" }, expect: "allow" },
+  { label: "agent: another MCP tool, no-browser agent", call: { kind: "mcp", tool: "mcp__redis__get", paths: [], agent: "engineer" }, expect: "allow" },
+];
+for (const c of agentCases) {
+  const actual = agentRefusal(c.call, ACCESS) ? "block" : "allow";
+  report(actual === c.expect, c.label, c.expect, actual);
+}
+extraCases += agentCases.length;
+
+// The same through the guard, against the lists `pnpm agents:sync` wrote for this repository.
+const syncedAgents = (() => {
+  try {
+    return JSON.parse(readFileSync(join(HOOKS_DIR, "..", "..", ".agents", "agents-sync.json"), "utf8")).agents;
+  } catch {
+    return null;
+  }
+})();
+if (syncedAgents?.readOnly?.length && syncedAgents.subagents.some((a) => !syncedAgents.readOnly.includes(a))) {
+  const reader = syncedAgents.readOnly[0];
+  const writer = syncedAgents.subagents.find((a) => !syncedAgents.readOnly.includes(a));
+  for (const c of [
+    { label: `guard: ${reader} may not patch`, agent: reader, expect: "block" },
+    { label: `guard: ${writer} may patch`, agent: writer, expect: "allow" },
+  ]) {
+    const res = spawnSync("node", [PATHS_GUARD], {
+      input: JSON.stringify({ turn_id: "t", cwd: "/r", agent_type: c.agent, tool_name: "apply_patch", tool_input: { command: "*** Begin Patch\n*** Update File: src/a.ts\n*** End Patch" } }),
+      encoding: "utf8",
+    });
+    report(verdict(res) === c.expect, c.label, c.expect, verdict(res));
+    extraCases += 1;
+  }
+}
+
+// A generated copy names its source when a hand edit is refused; the source itself is editable.
+for (const c of [
+  { label: "generated copy: Codex agent", file: "/r/.codex/agents/code-reviewer.toml", expect: "block", says: "pnpm agents:sync" },
+  { label: "generated copy: a mirrored skill", file: "/r/.agents/skills/commit/SKILL.md", expect: "block", says: "pnpm agents:sync" },
+  { label: "generated copy: its source", file: "/r/.claude/agents/code-reviewer.md", expect: "allow" },
+  { label: "generated copy: a neighbouring folder", file: "/r/.codex/config.toml", expect: "allow" },
+]) {
+  const res = spawnSync("node", [PATHS_GUARD], { input: JSON.stringify({ tool_input: { file_path: c.file } }), encoding: "utf8" });
+  let actual = verdict(res);
+  if (actual === "block" && c.says && !res.stderr.includes(c.says)) actual = "block (no pointer to the source)";
+  report(actual === c.expect, c.label, c.expect, actual);
+  extraCases += 1;
+}
+
+// Reading changes nothing: the path guard holds only a call that may write to its rules.
+for (const c of [
+  { label: "path guard: OpenCode read under bin/", input: { harness: "opencode", tool: "read", input: { path: "/r/src/bin/x.dll" } }, expect: "allow" },
+  { label: "path guard: OpenCode edit under bin/", input: { harness: "opencode", tool: "edit", input: { path: "/r/src/bin/x.dll" } }, expect: "block" },
+]) {
+  const res = spawnSync("node", [PATHS_GUARD], { input: JSON.stringify(c.input), encoding: "utf8" });
+  report(verdict(res) === c.expect, c.label, c.expect, verdict(res));
+  extraCases += 1;
 }
 
 // --- a config that does not parse ----------------------------------------------

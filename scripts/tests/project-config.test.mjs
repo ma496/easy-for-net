@@ -98,3 +98,11 @@ test("validateConfig refuses empty, incomplete and duplicate apps", () => {
   assert.equal(problems([TWO_APPS[0], { ...TWO_APPS[1], name: "multi-tenant" }]).length, 1);
   assert.deepEqual(problems(TWO_APPS), []);
 });
+
+test("a protected path is a regular expression or { pattern, message }", () => {
+  const withPaths = (protectedPaths) => ({ ...structuredClone(config), hooks: { ...config.hooks, protectedPaths } });
+  assert.deepEqual(validateConfig(withPaths(["/generated/", { pattern: "/\\.codex/", message: "is generated." }])), []);
+  for (const bad of [["("], [{ message: "no pattern" }], [{ pattern: "(" }], [42], "/generated/"]) {
+    assert.match(validateConfig(withPaths(bad)).join("\n"), /hooks\.protectedPaths/, JSON.stringify(bad));
+  }
+});
