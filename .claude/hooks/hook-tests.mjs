@@ -10,7 +10,7 @@
  * nothing, and over-broad regexes are how these rules actually rot.
  */
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -438,6 +438,47 @@ const codexPatch = (file) => ({
   tool_input: { command: `*** Begin Patch\n*** Add File: ${file}\n+x\n*** End Patch` },
 });
 
+/**
+ * The same call through OpenCode's plugin itself (.opencode/plugins/efn-guards.js): it is set up
+ * with a stub `ctx` that records its hooks, as OpenCode would, and its `execute.before` decides. A
+ * throw is a refusal; one saying a guard could not run is a crash. So a plugin that no longer
+ * loads, routes or reads its config fails here, not silently in OpenCode.
+ */
+const { afterEditHooks } = await import("./lib/opencode-route.mjs");
+const { default: efnGuards } = await import(pathToFileURL(join(HOOKS_DIR, "..", "..", ".opencode", "plugins", "efn-guards.js")).href);
+const pluginHooks = new Map();
+async function openCodePlugin(directory) {
+  if (!pluginHooks.has(directory)) {
+    const hooks = {};
+    const record = (scope) => async (name, fn) => {
+      hooks[`${scope}.${name}`] = fn;
+    };
+    await efnGuards.setup({ location: { directory }, tool: { hook: record("tool") }, session: { hook: record("session") } });
+    pluginHooks.set(directory, hooks);
+  }
+  return pluginHooks.get(directory);
+}
+/** Runs `fn` with the environment the plugin's guards inherit set to `env` (a config fixture). */
+function withEnv(env, fn) {
+  const saved = { ...process.env };
+  Object.assign(process.env, env ?? {});
+  try {
+    return fn();
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  }
+}
+async function viaOpenCode(event, { cwd = "/repo", env } = {}) {
+  const hooks = await openCodePlugin(cwd);
+  try {
+    await withEnv(env, () => hooks["tool.execute.before"](event));
+    return "allow";
+  } catch (err) {
+    return /could not run/.test(err.message) ? `crash (${err.message})` : "block";
+  }
+}
+
 for (const c of cases) {
   const res = spawnSync("node", [HOOK], {
     input: JSON.stringify({ ...(c.tool ? { tool_name: c.tool } : {}), tool_input: { command: c.command } }),
@@ -448,7 +489,9 @@ for (const c of cases) {
   if (c.tool) continue;
   const codex = verdict(spawnSync("node", [HOOK], { input: JSON.stringify(codexShell(c.command)), encoding: "utf8" }));
   report(codex === c.expect, `[codex] ${c.label}`, c.expect, codex);
-  extraCases += 1;
+  const opencode = await viaOpenCode({ tool: "shell", agent: "build", input: { command: c.command } });
+  report(opencode === c.expect, `[opencode] ${c.label}`, c.expect, opencode);
+  extraCases += 2;
 }
 
 // --- the branch check needs a real repo to look at ---------------------------------
@@ -522,7 +565,9 @@ for (const c of branchCases) {
   report(actual === c.expect, c.label, c.expect, actual);
   const codex = verdict(spawnSync("node", [HOOK], { ...options, input: JSON.stringify(codexShell(command, repo)) }));
   report(codex === c.expect, `[codex] ${c.label}`, c.expect, codex);
-  extraCases += 1;
+  const opencode = await viaOpenCode({ tool: "shell", input: { command } }, { cwd: repo, env: options.env?.AGENTIC_CONFIG ? { AGENTIC_CONFIG: options.env.AGENTIC_CONFIG } : undefined });
+  report(opencode === c.expect, `[opencode] ${c.label}`, c.expect, opencode);
+  extraCases += 2;
 }
 
 // Codex runs a hook in the session's folder and the command in its own `workdir`, which the
@@ -536,7 +581,14 @@ for (const c of branchCases) {
   git("checkout", "-q", "-B", "feat/x");
   const onFeature = verdict(spawnSync("node", [HOOK], { encoding: "utf8", cwd: elsewhere, env, input: JSON.stringify(codexShell('git commit -m "x"', repo)) }));
   report(onFeature === "allow", "[codex] commit in a workdir on a feature", "allow", onFeature);
-  extraCases += 2;
+  // OpenCode names it in the shell call's `workdir`; the plugin's session folder is elsewhere.
+  git("checkout", "-q", "-B", "main");
+  const ocMain = await viaOpenCode({ tool: "shell", input: { command: 'git commit -m "x"', workdir: repo } }, { cwd: elsewhere, env: { AGENTIC_CONFIG: teamConfig } });
+  report(ocMain === "block", "[opencode] commit in a workdir on main", "block", ocMain);
+  git("checkout", "-q", "-B", "feat/x");
+  const ocFeature = await viaOpenCode({ tool: "shell", input: { command: 'git commit -m "x"', workdir: repo } }, { cwd: elsewhere, env: { AGENTIC_CONFIG: teamConfig } });
+  report(ocFeature === "allow", "[opencode] commit in a workdir on a feature", "allow", ocFeature);
+  extraCases += 4;
 }
 
 // A notebook edit names its target as notebook_path, and the path guard reads that too.
@@ -677,7 +729,15 @@ for (const c of pathCases) {
   report(actual === c.expect, c.label, c.expect, actual);
   const codex = verdict(spawnSync("node", [PATHS_GUARD], { input: JSON.stringify(codexPatch(c.file)), encoding: "utf8" }));
   report(codex === c.expect, `[codex] ${c.label}`, c.expect, codex);
-  extraCases += 1;
+  for (const [tool, input] of [
+    ["write", { path: c.file, content: "x" }],
+    ["edit", { path: c.file, oldString: "a", newString: "b" }],
+    ["patch", { patchText: `*** Begin Patch\n*** Add File: ${c.file}\n+x\n*** End Patch` }],
+  ]) {
+    const opencode = await viaOpenCode({ tool, input });
+    report(opencode === c.expect, `[opencode ${tool}] ${c.label}`, c.expect, opencode);
+  }
+  extraCases += 4;
 }
 
 // --- guard-secret-reads.mjs ----------------------------------------------------
@@ -700,8 +760,97 @@ for (const c of readCases) {
   });
   const actual = verdict(res);
   report(actual === c.expect, c.label, c.expect, actual);
+  const event =
+    c.tool === "Read"
+      ? { tool: "read", input: { path: c.input.file_path } }
+      : { tool: "grep", input: { pattern: c.input.pattern, path: c.input.path, ...(c.input.glob ? { include: c.input.glob } : {}) } };
+  const opencode = await viaOpenCode(event);
+  report(opencode === c.expect, `[opencode] ${c.label}`, c.expect, opencode);
+  extraCases += 1;
 }
 extraCases += readCases.length;
+
+// OpenCode routing beyond the guards' own rules: a denied MCP tool is refused before any guard,
+// any other MCP tool and the tools that touch no file pass; a glob aimed at the secrets is refused;
+// the conventions hook follows an edit only.
+for (const c of [
+  { label: "opencode: a denied redis tool", event: { tool: "redis_set", input: { key: "k", value: "v" } }, expect: "block" },
+  { label: "opencode: a redis read tool", event: { tool: "redis_get", input: { key: "k" } }, expect: "allow" },
+  { label: "opencode: a denied redis tool carrying a path", event: { tool: "redis_json_set", input: { name: "a", path: "$", value: 1 } }, expect: "block" },
+  { label: "opencode: a redis read tool carrying a path", event: { tool: "redis_json_get", input: { name: "a", path: "$" } }, expect: "allow" },
+  // Listing names shows no contents; Claude Code's Glob is not refused either.
+  { label: "opencode: glob listing env file names", event: { tool: "glob", input: { pattern: "**/.env*" } }, expect: "allow" },
+  { label: "opencode: glob over source", event: { tool: "glob", input: { pattern: "src/**/*.ts" } }, expect: "allow" },
+  { label: "opencode: grep filtered to appsettings", event: { tool: "grep", input: { pattern: "Key", include: "appsettings.Development.json" } }, expect: "block" },
+  { label: "opencode: read of lower-case appsettings", event: { tool: "read", input: { path: "src/appsettings.development.json" } }, expect: "block" },
+  { label: "opencode: a skill", event: { tool: "skill", input: { id: "commit" } }, expect: "allow" },
+  { label: "opencode: an image written over a generated copy", event: { tool: "generate_image", input: { prompt: "x", path: ".codex/agents/x.toml" } }, expect: "block" },
+  { label: "opencode: an image written to the assets", event: { tool: "generate_image", input: { prompt: "x", path: "public/a.png" } }, expect: "allow" },
+  { label: "opencode: listing build output", event: { tool: "list", input: { path: "src/bin" } }, expect: "allow" },
+]) {
+  const actual = await viaOpenCode(c.event);
+  report(actual === c.expect, c.label, c.expect, actual);
+  extraCases += 1;
+}
+// With the config unread, every MCP tool is refused, whatever it carries; OpenCode's own are not.
+{
+  const { routeToolCall } = await import("./lib/opencode-route.mjs");
+  const refused = (event) => (routeToolCall(event, { cwd: "/repo", deniedMcpTools: null }).refusal ? "block" : "allow");
+  for (const [label, event, expect] of [
+    ["opencode, config unread: an MCP tool carrying a path", { tool: "redis_json_set", input: { path: "$" } }, "block"],
+    ["opencode, config unread: a plain MCP tool", { tool: "redis_get", input: { key: "k" } }, "block"],
+    ["opencode, config unread: its own read tool", { tool: "read", input: { path: "a.ts" } }, "allow"],
+  ]) {
+    const actual = refused(event);
+    report(actual === expect, label, expect, actual);
+    extraCases += 1;
+  }
+}
+{
+  const afterEdit = afterEditHooks({ tool: "edit", input: { path: "a.ts" } }, { cwd: "/repo" }).hooks.join();
+  const afterShell = afterEditHooks({ tool: "shell", input: { command: "ls" } }, { cwd: "/repo" }).hooks.join();
+  report(afterEdit === "project-conventions.mjs" && afterShell === "", "opencode: conventions after an edit only", "edit only", `${afterEdit}|${afterShell}`);
+  extraCases += 1;
+}
+
+// The plugin's other two hooks: the conventions after an edit (a break is thrown back, the edit
+// stands), and the session-start text, added once per session.
+{
+  const hooks = await openCodePlugin(scratch);
+  const broken = join(scratch, "src", "plugin-after.ts");
+  mkdirSync(dirname(broken), { recursive: true });
+  writeFileSync(broken, 'import { config } from "./config";\n');
+  const clean = join(scratch, "src", "plugin-after-ok.ts");
+  writeFileSync(clean, 'import { config } from "./config.js";\n');
+  const after = async (event) => {
+    try {
+      await withEnv({ AGENTIC_CONFIG: fixtureConfig }, () => hooks["tool.execute.after"](event));
+      return "allow";
+    } catch (err) {
+      return /^The edit was made, but:/.test(err.message) ? "block" : `other (${err.message})`;
+    }
+  };
+  for (const [label, event, expect] of [
+    ["opencode: an edit breaking a convention", { tool: "edit", input: { path: broken } }, "block"],
+    ["opencode: an edit keeping the conventions", { tool: "edit", input: { path: clean } }, "allow"],
+    ["opencode: no conventions after a shell call", { tool: "shell", input: { command: "ls" } }, "allow"],
+  ]) {
+    const actual = await after(event);
+    report(actual === expect, label, expect, actual);
+    extraCases += 1;
+  }
+  const session = (id) => {
+    const event = { sessionID: id, system: [] };
+    hooks["session.context"](event);
+    return event.system;
+  };
+  const first = session("s1");
+  const again = session("s1");
+  const text = first[0]?.text ?? "";
+  const ok = first.length === 1 && first[0].type === "text" && /^## /.test(text) && again.length === 1 && again[0].text === text;
+  report(ok, "opencode: session-start text in each session's context", "one text block", ok ? "one text block" : JSON.stringify(first).slice(0, 80));
+  extraCases += 1;
+}
 
 // --- the status line ---------------------------------------------------------------
 // It runs on every prompt and imports the engine's config, so a break in either shows as a

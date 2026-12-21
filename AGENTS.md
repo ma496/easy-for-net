@@ -174,10 +174,11 @@ pnpm pr                             # the pull-request URL for the current branc
   here pushes to a protected branch or merges.
 - **In Claude Code every agent runs on `opus`**, the alias for the newest Opus, through its `model:`
   line in `.claude/agents/`.
-- **Guards run in every permission mode, in Claude Code and Codex.** `.claude/hooks/` refuses the
-  following there. Codex runs them through `.codex/hooks.json` once the project is trusted and its
-  hooks are reviewed in `/hooks`; it reads files through the shell, which the shell guard covers. In
-  OpenCode these hooks do not run yet, so treat each as a rule you keep yourself:
+- **Guards run in every permission mode, in Claude Code, Codex and OpenCode.** Codex runs them through `.codex/hooks.json` once the project is
+  trusted and its hooks are reviewed in `/hooks`; it reads files through the shell, which the shell
+  guard covers. OpenCode runs them through the project plugin `.opencode/plugins/efn-guards.js`.
+  They refuse the following, and you never attempt any of it; a neighbouring command they
+  allow (`cat .env.example`, `git push -u origin feat/x`) is fine to run, so do not refuse it on a guess:
   - reading or writing `.env*` and the per-environment `appsettings.*.json`
   - edits to build output
   - `dotnet ef database drop` and destructive SQL

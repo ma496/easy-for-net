@@ -342,6 +342,22 @@ adapter tests.
 - Rule order: `allow` then `deny` for the same `echo order*` denied it; `deny` then `allow` for
   `echo second*` allowed it, so the last match wins. `{ action: "skill", resource: "only-agents",
   effect: "deny" }` removed that skill from the model's list and refused loading it.
+- Plugin context: `ctx.location.directory` is the project's directory, and `import.meta.url` is the
+  plugin file's. `execute.after` gets `{ tool, input, status, result: { output, content }, … }`;
+  throwing there reached the model as the tool's error (the write had already happened).
+- The `shell` tool takes a `workdir` (the folder the command runs in); the plugin's adapter reads
+  the branch there. The plugin's session folder is read once, at setup.
+- `shell` rules are matched per command: `echo FIRST; git push -u origin feat/y` was asked as
+  "echo FIRST, git push -u origin feat/y" and hit the `git push*` ask rule.
+- Live, in a clone of this repository with `.opencode/plugins/efn-guards.js`: `cat .env`,
+  `git reset --hard`, `git push origin HEAD:main`, `dotnet ef database drop`, a `write` of
+  `.env.local`, a `read` of `.env` and a `write` of
+  `src/multi-tenant/backend/Source/appsettings.Development.json` were each refused with the guard's
+  message; `cat .env.example` and a `write` of `notes/ok.txt` ran; `git push -u origin feat/x` passed
+  the plugin and was held by the `git push*` ask rule. The session-start text reached the model.
+  With the plugin removed, the `read` of `.env` was still refused ("Permission denied: read").
+  A first run with `AGENTS.md` still saying the hooks did not run in OpenCode had the model refuse
+  every step itself, without calling a tool.
 - A subagent's own `permissions` are appended after `opencode.json`'s: `opencode debug agents` in
   this repository listed `code-reviewer`'s 165 rules with its `edit`/`write`/`patch` `*` denies and
   `playwright_*` deny last, after the project's 16 `playwright_browser_*` allows and its

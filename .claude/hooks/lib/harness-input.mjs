@@ -77,15 +77,19 @@ const OPENCODE_KIND = {
   write: "edit",
   patch: "edit",
   read: "read",
+  list: "read",
   grep: "search",
   glob: "search",
 };
-const OPENCODE_OTHER = new Set(["webfetch", "websearch", "question", "skill", "subagent", "execute", "generate_image"]);
+// `generate_image` writes the file its `path` names, so it is left to be judged by what it carries.
+const OPENCODE_OTHER = new Set(["webfetch", "websearch", "question", "skill", "subagent", "execute"]);
 
 function fromOpenCode(event) {
   const tool = String(event.tool ?? "");
   const input = event.input && typeof event.input === "object" ? event.input : {};
-  const cwd = String(event.cwd ?? "");
+  const sessionDir = String(event.cwd ?? "");
+  // A shell command runs in its `workdir` when it names one, which is where its branch is.
+  const cwd = typeof input.workdir === "string" && input.workdir && typeof input.command === "string" ? resolved(sessionDir)(input.workdir) : sessionDir;
   const command = typeof input.command === "string" ? input.command : "";
   const named = [...patchPaths(input.patchText), ...strings(input.path, input.filePath, input.file_path)];
   // A name this table does not know (a renamed tool, an alias, an MCP tool) is judged by what it

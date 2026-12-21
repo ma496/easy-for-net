@@ -27,7 +27,7 @@ makes a session in any permission mode safe.
 | Hook | Blocks |
 |------|--------|
 | `guard-protected-paths.mjs` | Writes to any `.env*` but a template, to the per-environment `appsettings.*.json`, to build output (`bin/`, `obj/`, `.next/`, `node_modules/`, …), and to anything in `hooks.protectedPaths` — the Codex and OpenCode copies `pnpm agents:sync` writes among them, refused with a pointer to their source. Also what a subagent may not do, for harnesses that cannot narrow one themselves: an edit by a read-only subagent, and a browser tool a subagent's agent file does not list (from `.agents/agents-sync.json`) |
-| `guard-secret-reads.mjs` | The Read and Grep tools opening those same secret files, and a search whose file filter aims at them (`.env*`, `appsettings.*.json`) — `secret-paths.mjs` is the one list both guards read |
+| `guard-secret-reads.mjs` | The Read and Grep tools (and OpenCode's `read`, `grep` and `glob`) opening those same secret files, and a search whose file filter aims at them (`.env*`, `appsettings.*.json`) — `secret-paths.mjs` is the one list both guards read |
 | `guard-bash.mjs` | For **both** the Bash and PowerShell tools: reading `.env` or the per-environment appsettings through the shell, `dotnet ef database drop`, dropping a Docker volume, `DROP`/`TRUNCATE`/`DELETE`, `git reset --hard`, `git clean -f`, `git checkout -- .` / `git restore .`, `git stash clear`, `git branch -D`, `dotnet ef database update 0`, `find` that deletes or runs a non-read command, `sed -n -i`, an `apply_patch` run through the shell other than with its patch inline, a shell, interpreter or database client started with nothing to run (Codex can type into it unseen), force-push (`-f` bundled or a `+` refspec included), blind `git add -A`, **pushing to the protected branch by any refspec — quoted, wrapped in `sh -c`, or by none, from a checkout of it**, **merging any pull request** (`git merge`, `gh pr merge`, the hosting APIs, `gh api`), in `team` a commit on the base branch, plus every pattern in `hooks.deniedCommands`. git's global options (`-C`, `-c`, `--no-pager`, …) are stripped before the git rules look, and an existence check (`ls`, `test`) excuses only its own segment of a compound command |
 | `project-conventions.mjs` | Nothing — reports the conventions in `hooks.conventions` back to the model after every edit |
 | `session-start.mjs` | Nothing — orients a fresh session |
@@ -54,6 +54,18 @@ interpreters and database clients, started directly or through `env`, `exec`, `s
 `timeout`, `nice`, `stdbuf`, `setsid`, `docker run` and `docker (compose) exec`, but not every program
 that reads its input (`script`, `tmux`, an editor, …). `hook-tests.mjs` sends every shell and path case through a Codex-shaped payload too, and
 runs `.codex/hooks.json` itself.
+
+**OpenCode runs the same guards** through the hand-written plugin `.opencode/plugins/efn-guards.js`,
+which OpenCode loads with no config entry. Before each tool call it asks `hooks/lib/opencode-route.mjs`
+which guards judge it (the shell guard and the path guard for `shell`, the path guard for
+`edit`/`write`/`patch`, the secret-read guard for `read`/`grep`/`glob`, an MCP tool in
+`hooks.deniedMcpTools` refused outright), runs each with the call on stdin and refuses the call on
+exit 2 or when a guard cannot run (or hangs past 30 s). A shell call's `workdir` is the folder the
+shell guard reads the branch in, as Codex's `cwd` is. After an edit it runs the conventions hook, and
+it adds the session-start text to each session's context. `hook-tests.mjs` sets the plugin itself
+up with a stub `ctx`, so a plugin that stops loading fails the gate. The static `permissions` in `opencode.json` deny the
+secret files and build output as a second layer. `hook-tests.mjs` runs every case through that
+routing too.
 
 Every hook is a Node script, so it behaves the same under Git Bash, PowerShell and a POSIX
 shell, and paths are normalised to forward slashes before a rule sees them — a Windows path

@@ -93,7 +93,7 @@ const TOOL_PATHS = [/^tool\//, /^global\.json$/, /^[^/]+\.slnx?$/, ...apps.map((
 // The engine tests also read the agentic layer's instruction files (harness-neutral wording) and
 // every AGENTS.md (whether Codex can read them whole).
 const ENGINE = [/^scripts\//, /^agentic\.config\.json$/, /^package(-lock)?\.json$/, /^\.mcp\.json$/, /^\.claude\/(commands|agents|skills)\//, /(^|\/)AGENTS\.md$/];
-const HOOKS = [/^\.claude\/hooks\//, /^\.claude\/settings\.json$/, /^\.claude\/statusline\.mjs$/, /^scripts\/lib\//, /^agentic\.config\.json$/];
+const HOOKS = [/^\.claude\/hooks\//, /^\.codex\/hooks\.json$/, /^\.opencode\/plugins\//, /^\.claude\/settings\.json$/, /^\.claude\/statusline\.mjs$/, /^scripts\/lib\//, /^agentic\.config\.json$/];
 
 /** Paths no step needs to see: prose, run records, editor settings. */
 const INERT = [
