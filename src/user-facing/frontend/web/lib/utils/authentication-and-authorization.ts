@@ -1,3 +1,4 @@
+import { Allow } from '@/allow'
 import { GetUserInfoResponse } from '@/store/api/identity'
 
 /** Authentication slice shape: the current user (with their roles and permissions) and an isAuthenticated flag. */
@@ -20,6 +21,17 @@ export const isAllowed = (state: AuthState, permissions: string[]): boolean => {
 
   const grantedPermissions = new Set(state.user.roles.flatMap((role) => role.permissions?.map((permission) => permission.name) ?? []))
   return permissions.every((permission) => grantedPermissions.has(permission))
+}
+
+/**
+ * Whether the caller may upload a file of the given kind, mirroring `FileUploadEndpoint`: an
+ * account-owned file (a profile image and the like) needs only a signed-in caller, and any other file
+ * needs `File.Upload` as well. The upload controls use it to switch themselves off, so a member who
+ * lacks the permission is never offered an upload the API would refuse with 403.
+ */
+export const canUploadFile = (state: AuthState, accountOwned: boolean): boolean => {
+  if (!state.user) return false
+  return accountOwned || isAllowed(state, [Allow.File_Upload])
 }
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports

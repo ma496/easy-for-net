@@ -65,6 +65,12 @@ it does not also require `Admin.Access`, which is the web app's gate on the admi
 endpoint the public site calls without a session is `AllowAnonymous()` and returns only what any
 visitor may see.
 
+When one endpoint serves two kinds of request and only one needs the permission (`FileUploadEndpoint`:
+an application file needs `File.Upload`, an account-owned one only sign-in), check it in the handler
+with `ICurrentUserService.HasPermission(Allow.X)` and refuse with
+`this.ThrowError(ErrorCodes.PermissionDenied, StatusCodes.Status403Forbidden)` — the same 403 a declared
+permission answers with.
+
 ## 4. Mirror the constant in the web app
 
 `src/frontend/web/allow.ts` — the map must stay identical to `Allow.cs`:

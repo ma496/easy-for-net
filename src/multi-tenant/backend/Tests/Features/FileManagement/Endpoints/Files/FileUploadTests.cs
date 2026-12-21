@@ -1,3 +1,4 @@
+using System.Text;
 using Backend.Features.FileManagement.Endpoints.Files;
 
 namespace Backend.Tests.Features.FileManagement.Endpoints.Files;
@@ -5,7 +6,8 @@ namespace Backend.Tests.Features.FileManagement.Endpoints.Files;
 /// <summary>
 /// Tests for <see cref="FileUploadEndpoint"/>: that a tenant-scoped upload is attributed to the tenant
 /// the caller is acting in, that one reached with no tenant active is refused and stores
-/// nothing, and that an unauthenticated caller is refused before any of that.
+/// nothing, that it takes <see cref="Allow.File_Upload"/> while an account-owned one takes no permission,
+/// and that an unauthenticated caller is refused before any of that.
 /// </summary>
 /// <remarks>
 /// Attribution is read off the record and off the file's reach rather than off the response, because the
@@ -28,7 +30,7 @@ public class FileUploadTests(App app) : FileTestsBase(app)
     public async Task Upload_Is_Attributed_To_The_Active_Tenant()
     {
         var tenant = await CreateTenantAsync();
-        var member = await CreateTenantUserAsync(tenant.Id);
+        var member = await CreateUploaderAsync(tenant.Id);
         var client = await ClientForAsync(member.Username, tenant.Id);
 
         const string content = "the notes this tenant uploaded";
@@ -78,11 +80,12 @@ public class FileUploadTests(App app) : FileTestsBase(app)
         // rather than about whether anything else happened to be called this.
         var submittedName = $"{Guid.NewGuid():N}.txt";
 
+        var content = Encoding.UTF8.GetBytes($"a file with no tenant to belong to {Guid.NewGuid():N}");
         var contentBefore = StoredContentNames();
 
         var (response, refusal) = await client
             .POSTAsync<FileUploadEndpoint, FileUploadRequest, ProblemDetails>(
-                UploadRequest("a file with no tenant to belong to", submittedName),
+                UploadRequest(content, submittedName, NotesContentType),
                 sendAsFormData: true);
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest, "the request is refused rather than answered with a stored name");
@@ -93,8 +96,75 @@ public class FileUploadTests(App app) : FileTestsBase(app)
         (await AnyStoredFileNamedAsync(submittedName)).Should().BeFalse(
             "a refused upload records nothing, since a record naming no tenant would attribute the file to nobody");
 
-        StoredContentNames().Should().BeEquivalentTo(contentBefore,
-            "and the refusal is settled before the content is read, so storage holds exactly what it held before it");
+        // The refusal is settled before the content is read, so no new file in storage holds its bytes.
+        await AssertNoStoredContentHoldsAsync(contentBefore, content);
+    }
+
+    /// <summary>
+    /// Verifies that a tenant-scoped upload by a member who does not hold <see cref="Allow.File_Upload"/>
+    /// is refused with 403 <c>permissionDenied</c> and stores neither a record nor any bytes.
+    /// </summary>
+    /// <remarks>
+    /// The member holds another file permission, so the refusal is the missing upload permission rather
+    /// than the absence of any grant at all.
+    /// </remarks>
+    [Fact]
+    public async Task Tenant_Upload_Without_File_Upload_Is_Refused()
+    {
+        var tenant = await CreateTenantAsync();
+        var member = await CreateTenantUserAsync(tenant.Id, await CreateTenantRoleAsync(tenant.Id, Allow.File_Delete));
+        var client = await ClientForAsync(member.Username, tenant.Id);
+
+        var submittedName = $"{Guid.NewGuid():N}.txt";
+        var content = Encoding.UTF8.GetBytes($"tenant data this member may not store {Guid.NewGuid():N}");
+        var contentBefore = StoredContentNames();
+
+        var (response, refusal) = await client
+            .POSTAsync<FileUploadEndpoint, FileUploadRequest, ProblemDetails>(
+                UploadRequest(content, submittedName, NotesContentType),
+                sendAsFormData: true);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden, "storing a file as the tenant's data takes File.Upload");
+        refusal.Errors.Should().ContainSingle()
+               .Which.Code.Should().Be(ErrorCodes.PermissionDenied.Value);
+
+        (await AnyStoredFileNamedAsync(submittedName)).Should().BeFalse("a refused upload records nothing");
+        await AssertNoStoredContentHoldsAsync(contentBefore, content);
+    }
+
+    /// <summary>
+    /// Verifies that the Default tenant's seeded administrator holds <see cref="Allow.File_Upload"/> and
+    /// may store a tenant-scoped file.
+    /// </summary>
+    [Fact]
+    public async Task Seeded_Tenant_Administrator_May_Upload_Tenant_Files()
+    {
+        await SetAuthTokenAsync();
+
+        var (response, uploaded) = await Client
+            .POSTAsync<FileUploadEndpoint, FileUploadRequest, FileUploadResponse>(UploadRequest("the administrator's notes"), sendAsFormData: true);
+        DeleteAfterTest(uploaded);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, "the seeded administrator role holds every tenant-scoped permission, File.Upload among them");
+        (await StoredFileAsync(uploaded.FileName)).TenantId.Should().Be(TestTenants.BootstrapTenantId);
+    }
+
+    /// <summary>
+    /// Verifies that an account-owned upload - a profile image - by a member holding no permission at
+    /// all is stored, attributed to that account.
+    /// </summary>
+    [Fact]
+    public async Task Account_Owned_Upload_Needs_No_Permission()
+    {
+        var tenant = await CreateTenantAsync();
+        var member = await CreateTenantUserAsync(tenant.Id);
+        var client = await ClientForAsync(member.Username, tenant.Id);
+
+        var storedName = await UploadAsync(client, SignedContent(PngSignature, "my avatar"), "avatar.png", "image/png", accountOwned: true);
+
+        var stored = await StoredFileAsync(storedName);
+        stored.OwnerUserId.Should().Be(member.Id, "every account may set its own picture, whatever it may do in the tenant");
+        stored.TenantId.Should().BeNull();
     }
 
     /// <summary>

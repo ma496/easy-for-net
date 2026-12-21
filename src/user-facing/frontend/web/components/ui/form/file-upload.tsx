@@ -2,10 +2,11 @@
 
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Upload, Trash2 } from 'lucide-react'
-import { apiErrorAlert, cn, confirmDeleteAlert, errorAlert, formatMegabytes } from '@/lib/utils'
+import { apiErrorAlert, canUploadFile, cn, confirmDeleteAlert, errorAlert, formatMegabytes } from '@/lib/utils'
 import { Button, type ButtonProps, IconButton } from '..'
 import { useFileUploadMutation, useFileDeleteMutation, useLazyFileGetQuery, FileUploadResponse } from '@/store/api/file-management'
 import { useTranslation } from '@/i18n'
+import { useAppSelector } from '@/store/hooks'
 
 /** Props for the FileUpload component, which wraps a hidden file input, calls the file-management API to upload/delete files, and optionally renders a custom UI via a render-prop child. */
 export interface FileUploadProps {
@@ -45,6 +46,8 @@ export interface FileUploadProps {
     getFileUrl: () => Promise<string | undefined>
     inputId: string
     accept?: string
+    /** False when the caller may not upload this kind of file (see `canUploadFile`); `open` then does nothing, so a custom UI should disable its upload control and say why. */
+    canUpload: boolean
   }) => React.ReactNode
 }
 
@@ -79,6 +82,10 @@ export const FileUpload = ({
   const inputId = id ?? defaultId
   const { t } = useTranslation()
   const inputRef = useRef<HTMLInputElement>(null)
+  // A file that is not account-owned needs File.Upload, exactly as the API decides; without it the control is switched off.
+  const authState = useAppSelector((state) => state.auth)
+  const canUpload = canUploadFile(authState, accountOwned)
+  const uploadDeniedId = `${inputId}-upload-denied`
   const [selectedFileName, setSelectedFileName] = useState<string>('')
   const [selectedFileUrl, setSelectedFileUrl] = useState<string | undefined>(undefined)
   const [response, setResponse] = useState<FileUploadResponse | undefined>(undefined)
@@ -91,13 +98,14 @@ export const FileUpload = ({
   const hasCurrent = useMemo(() => !!selectedFileName || (forceDelete && !!(fileName ?? response?.fileName)), [selectedFileName, forceDelete, fileName, response])
 
   const handleClick = useCallback(() => {
+    if (!canUpload) return
     inputRef.current?.click()
-  }, [])
+  }, [canUpload])
 
   const handleChange = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0]
-      if (!file) return
+      if (!file || !canUpload) return
 
       if (maxBytes && file.size > maxBytes) {
         const err = new Error('File exceeds size limit')
@@ -144,7 +152,7 @@ export const FileUpload = ({
         inputRef.current.value = ''
       }
     },
-    [uploadFile, onUploaded, onError, selectedFileUrl, maxBytes, validateFile, forceDelete, accountOwned, fileName, response, deleteFileTrigger, t, showError],
+    [uploadFile, onUploaded, onError, selectedFileUrl, maxBytes, validateFile, forceDelete, accountOwned, canUpload, fileName, response, deleteFileTrigger, t, showError],
   )
 
   const deleteFile = useCallback(async () => {
@@ -274,6 +282,7 @@ export const FileUpload = ({
       getFileUrl,
       inputId,
       accept,
+      canUpload,
     })
   ) : (
     <div className={cn(className)}>
@@ -284,7 +293,17 @@ export const FileUpload = ({
       )}
 
       <div className="flex items-center gap-3">
-        <Button type="button" onClick={handleClick} variant={variant} size={size} rounded={rounded} isLoading={isUploading} disabled={disabled || isDeleting} icon={resolvedIcon}>
+        <Button
+          type="button"
+          onClick={handleClick}
+          variant={variant}
+          size={size}
+          rounded={rounded}
+          isLoading={isUploading}
+          disabled={disabled || isDeleting || !canUpload}
+          aria-describedby={canUpload ? undefined : uploadDeniedId}
+          icon={resolvedIcon}
+        >
           {buttonText}
         </Button>
 
@@ -308,12 +327,18 @@ export const FileUpload = ({
           </span>
         )}
       </div>
+
+      {!canUpload && (
+        <p id={uploadDeniedId} className="mt-1.5 text-xs text-muted-foreground">
+          {t('file.uploadNotPermitted') || "You don't have permission to upload files."}
+        </p>
+      )}
     </div>
   )
 
   return (
     <>
-      <input id={inputId} ref={inputRef} type="file" name={name} accept={accept} className="hidden" onChange={handleChange} />
+      <input id={inputId} ref={inputRef} type="file" name={name} accept={accept} className="hidden" onChange={handleChange} disabled={!canUpload} />
       {content}
     </>
   )

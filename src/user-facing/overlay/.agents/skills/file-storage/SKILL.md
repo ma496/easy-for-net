@@ -49,7 +49,8 @@ file). Always branch on `Status`; the file endpoints map `NotFound` → 404 and 
 
 Because every signed-in visitor can read an application file by name, a file that belongs to one
 visitor — anything a visitor uploads about themselves — must be `accountOwned`. Signed-in visitors are
-not only administrators here: sign-up is open by default.
+not only administrators here: sign-up is open by default. Storing an application file takes
+`Allow.File_Upload`, which the seeded `Admin` role holds and the sign-up `User` role does not.
 
 ### Endpoints
 
@@ -57,7 +58,7 @@ Under the `file-management` prefix (`FileGroup`):
 
 | Route | Notes |
 | --- | --- |
-| `POST /file-management/upload` | `AllowFileUploads()`; form fields `file` (`IFormFile`) and optional `accountOwned`; returns `{ id, fileName }`; authenticated, no permission |
+| `POST /file-management/upload` | `AllowFileUploads()`; form fields `file` (`IFormFile`) and optional `accountOwned`; returns `{ id, fileName }`; authenticated; an application file also needs `Allow.File_Upload` (checked in the handler, 403 `permissionDenied`), an account-owned one needs no permission |
 | `GET /file-management/{fileName}` | streams via `Send.StreamAsync`; authenticated, no permission — ownership is the check |
 | `DELETE /file-management/{fileName}` | `Permissions(Allow.File_Delete)`, returns `Send.NoContentAsync` |
 
@@ -146,6 +147,10 @@ Components:
   image served publicly (the SEO screen's sharing image, the SEO settings' default image). It uploads
   with `forceDelete={false}`, previews a fresh upload through the file-get endpoint and a saved one
   through `seoImageUrl(fileId)` (the public SEO image route).
+- Both gate themselves with `canUploadFile(authState, accountOwned)` (`@/lib/utils`), the API's
+  rule: an account-owned upload needs only sign-in, any other also `Allow.File_Upload`. Without it
+  the control renders disabled with the `file.uploadNotPermitted` message, and `FileUpload` passes
+  `canUpload` to a render-prop layout so a custom control can do the same.
 - `ImagePreview` (`@/components/custom`) — `imageName`, `alt`, `fallback`, `objectFit`; fetches the
   blob through `useFileGetQuery` and renders an object URL.
 

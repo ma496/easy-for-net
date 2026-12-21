@@ -100,7 +100,7 @@ public class FileTenancyTests(App app) : FileTestsBase(app)
     {
         var ownerTenant = await CreateTenantAsync();
         var otherTenant = await CreateTenantAsync();
-        var ownerMember = await CreateTenantUserAsync(ownerTenant.Id);
+        var ownerMember = await CreateUploaderAsync(ownerTenant.Id);
         var otherRoleId = await CreateTenantRoleAsync(otherTenant.Id, Allow.File_Delete);
         var stranger = await CreateTenantUserAsync(otherTenant.Id, otherRoleId);
 

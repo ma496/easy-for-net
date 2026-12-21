@@ -2,6 +2,7 @@ using System.Text;
 using Backend.Features.FileManagement.Core;
 using Backend.Features.FileManagement.Core.Entities;
 using Backend.Features.FileManagement.Endpoints.Files;
+using Backend.Features.Identity.Core.Entities;
 using Backend.Tests.Features.Tenancy;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -69,6 +70,20 @@ public abstract class FileTestsBase(App app) : TenancyTestsBase(app)
     /// <param name="text">The text that follows them.</param>
     /// <returns>The file's bytes.</returns>
     protected static byte[] SignedContent(byte[] signature, string text) => [.. signature, .. Encoding.UTF8.GetBytes(text)];
+
+    /// <summary>
+    /// Creates a member of <paramref name="tenantId"/> holding <see cref="Allow.File_Upload"/> - the
+    /// permission a tenant-scoped upload needs - and any further permissions named, through a role made
+    /// for the call.
+    /// </summary>
+    /// <param name="tenantId">The tenant the member belongs to.</param>
+    /// <param name="permissions">Permissions the member holds besides <see cref="Allow.File_Upload"/>.</param>
+    /// <returns>The created account.</returns>
+    protected async Task<User> CreateUploaderAsync(Guid tenantId, params string[] permissions)
+    {
+        var roleId = await CreateTenantRoleAsync(tenantId, [Allow.File_Upload, .. permissions]);
+        return await CreateTenantUserAsync(tenantId, roleId);
+    }
 
     /// <summary>
     /// The storage provider the running host writes through, for asking whether a file's content is
@@ -256,6 +271,33 @@ public abstract class FileTestsBase(App app) : TenancyTestsBase(app)
         }
 
         return [.. Directory.EnumerateFiles(storageDirectory).Select(Path.GetFileName).OfType<string>()];
+    }
+
+    /// <summary>
+    /// Asserts that a refused upload left no content behind: none of the files that appeared in storage
+    /// since <paramref name="contentBefore"/> holds <paramref name="bytes"/>.
+    /// </summary>
+    /// <param name="contentBefore">What <see cref="StoredContentNames"/> answered before the upload.</param>
+    /// <param name="bytes">The refused upload's content, unique to the test that sent it.</param>
+    /// <remarks>
+    /// Classes outside the file suite's collection may upload meanwhile, so what is weighed is whether
+    /// any file that appeared holds these bytes, rather than whether any file appeared at all.
+    /// </remarks>
+    protected async Task AssertNoStoredContentHoldsAsync(IReadOnlyCollection<string> contentBefore, byte[] bytes)
+    {
+        var appeared = StoredContentNames().Except(contentBefore).ToList();
+        foreach (var name in appeared)
+        {
+            await using var stored = await StorageProvider.GetAsync(name);
+            if (stored is null)
+            {
+                continue;
+            }
+
+            using var held = new MemoryStream();
+            await stored.CopyToAsync(held, TestContext.Current.CancellationToken);
+            held.ToArray().Should().NotEqual(bytes, "a refused upload stores no bytes");
+        }
     }
 
     /// <summary>

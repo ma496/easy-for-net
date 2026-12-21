@@ -14,7 +14,7 @@ public class PermissionFeatureFilterTests(App app) : FeatureTestsBase(app)
 
         var permitted = await PermittedAsync(tenant.Id);
 
-        permitted.Should().Contain(Allow.File_Delete).And.Contain(Allow.User_Create);
+        permitted.Should().Contain(Allow.File_Delete).And.Contain(Allow.File_Upload).And.Contain(Allow.User_Create);
     }
 
     [Fact]
@@ -41,7 +41,9 @@ public class PermissionFeatureFilterTests(App app) : FeatureTestsBase(app)
         var permitted = await PermittedAsync(tenant.Id);
 
         permitted.Should().NotContain(Allow.File_Delete,
-            "the Files group declares the requirement once and every permission under it inherits it");
+            "the Files group declares the requirement once and every permission under it inherits it")
+            .And.NotContain(Allow.File_Upload,
+            "a leaf that states a scope of its own still inherits the group's requirement");
     }
 
     [Fact]

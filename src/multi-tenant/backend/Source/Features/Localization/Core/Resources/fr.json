@@ -350,7 +350,8 @@
     "upload": "Téléchargement de fichier",
     "deleteTitle": "Supprimer le fichier",
     "deleteConfirm": "Êtes-vous sûr de vouloir supprimer ce fichier ?",
-    "tooLarge": "Fichier trop volumineux. Vous ne pouvez téléverser que des fichiers jusqu’à ${max} Mo."
+    "tooLarge": "Fichier trop volumineux. Vous ne pouvez téléverser que des fichiers jusqu’à ${max} Mo.",
+    "uploadNotPermitted": "Vous n’avez pas l’autorisation de téléverser des fichiers."
   },
   "page": {
     "home": {

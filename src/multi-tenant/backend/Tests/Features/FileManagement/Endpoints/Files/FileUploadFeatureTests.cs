@@ -97,7 +97,7 @@ public class FileUploadFeatureTests(App app) : FileTestsBase(app)
                                  tenant.Id.ToString(), TestContext.Current.CancellationToken);
         }
 
-        var member = await CreateTenantUserAsync(tenant.Id);
+        var member = await CreateUploaderAsync(tenant.Id);
         return await ClientForAsync(member.Username, tenant.Id);
     }
 }

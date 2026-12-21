@@ -14,6 +14,7 @@ export const Allow = {
   Role_Delete: 'Role.Delete',
   Role_ChangePermissions: 'Role.ChangePermissions',
 
+  File_Upload: 'File.Upload',
   File_Delete: 'File.Delete',
 
   Tenant_View: 'Tenant.View',

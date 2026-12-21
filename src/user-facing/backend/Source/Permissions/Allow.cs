@@ -21,6 +21,7 @@ public partial class Allow
     public const string Role_Delete = "Role.Delete";
     public const string Role_ChangePermissions = "Role.ChangePermissions";
 
+    public const string File_Upload = "File.Upload";
     public const string File_Delete = "File.Delete";
 
     public const string Localization_View = "Localization.View";

@@ -300,7 +300,8 @@
     "upload": "File Upload",
     "deleteTitle": "Delete File",
     "deleteConfirm": "Are you sure you want to delete this file?",
-    "tooLarge": "File is too large. You can only upload files up to ${max} MB."
+    "tooLarge": "File is too large. You can only upload files up to ${max} MB.",
+    "uploadNotPermitted": "You don't have permission to upload files."
   },
   "page": {
     "dashboard": {

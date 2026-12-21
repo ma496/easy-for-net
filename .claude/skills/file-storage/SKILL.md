@@ -52,7 +52,7 @@ Under the `file-management` prefix (`FileGroup`):
 
 | Route | Notes |
 | --- | --- |
-| `POST /file-management/upload` | `AllowFileUploads()`; form fields `file` (`IFormFile`) and optional `accountOwned`; returns `{ fileName }`; authenticated, no permission |
+| `POST /file-management/upload` | `AllowFileUploads()`; form fields `file` (`IFormFile`) and optional `accountOwned`; returns `{ fileName }`; authenticated; a tenant-scoped upload also needs `Allow.File_Upload` (checked in the handler, 403 `permissionDenied`), an account-owned one needs no permission |
 | `GET /file-management/{fileName}` | streams via `Send.StreamAsync`; authenticated, no permission — attribution is the check |
 | `DELETE /file-management/{fileName}` | `Permissions(Allow.File_Delete)`, returns `Send.NoContentAsync` |
 
@@ -103,7 +103,7 @@ Two layers, both enforced:
   `IFeatureChecker.CheckEnabledAsync` (403 `featureDisabled`) and `FileManagement.MaxFileSizeMb`
   (403 `featureLimitExceeded`, thrown as `FeatureLimitExceededException`). This applies to
   account-owned uploads made inside a tenant too; an upload in platform scope answers to
-  `Payload:MaximumSize` alone. The `Files` permission group (incl. `File_Delete`) requires
+  `Payload:MaximumSize` alone. The `Files` permission group (`File_Upload`, which is `Tenant`-scoped, and `File_Delete`) requires
   `FileManagement.Enabled`. See the `feature-management` skill.
 
 ## Web
@@ -128,6 +128,10 @@ Components:
 - `MultiFileUpload` (`@/components/ui/form`) — `fileNames`, `onFilesChanged(names)`, `maxSizeBytes`
   (default 10 MB), `accept` (default `image/*`), `forceDelete`. It has no `accountOwned`, so its uploads
   are always tenant-scoped.
+- Both gate themselves with `canUploadFile(authState, accountOwned)` (`@/lib/utils`), the API's
+  rule: an account-owned upload needs only sign-in, any other also `Allow.File_Upload`. Without it
+  the control renders disabled with the `file.uploadNotPermitted` message, and `FileUpload` passes
+  `canUpload` to a render-prop layout so a custom control can do the same.
 - `ImagePreview` (`@/components/custom`) — `imageName`, `alt`, `fallback`, `objectFit`; fetches the
   blob through `useFileGetQuery` and renders an object URL.
 

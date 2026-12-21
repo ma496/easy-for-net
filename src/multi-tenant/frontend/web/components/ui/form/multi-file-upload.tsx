@@ -1,9 +1,10 @@
 'use client'
 import React, { useId, useState, useEffect } from 'react'
-import { Plus, Trash2, Loader2, Pencil } from 'lucide-react'
-import { apiErrorAlert, cn, confirmDeleteAlert, effectiveMaxUploadBytes, errorAlert, formatMegabytes } from '@/lib/utils'
+import { Plus, Trash2, Loader2, Pencil, Lock } from 'lucide-react'
+import { apiErrorAlert, canUploadFile, cn, confirmDeleteAlert, effectiveMaxUploadBytes, errorAlert, formatMegabytes } from '@/lib/utils'
 import { usePlanMaxUploadBytes } from '@/hooks'
 import { useTranslation } from '@/i18n'
+import { useAppSelector } from '@/store/hooks'
 import { IconButton } from '..'
 import { useFileUploadMutation, useLazyFileGetQuery, useFileDeleteMutation } from '@/store/api/file-management'
 import { ReactSortable } from 'react-sortablejs'
@@ -36,6 +37,10 @@ export const MultiFileUpload = ({
   // The stricter of the prop and the caller's plan, so a file the API would refuse is refused here first.
   const maxBytes = effectiveMaxUploadBytes(maxSizeBytes, usePlanMaxUploadBytes()) ?? maxSizeBytes
   const inputId = useId()
+  // Every file uploaded here belongs to the active tenant (or the site), so adding or replacing one needs File.Upload, as the API decides.
+  const authState = useAppSelector((state) => state.auth)
+  const canUpload = canUploadFile(authState, false)
+  const uploadNotPermitted = t('file.uploadNotPermitted') || "You don't have permission to upload files."
   const [uploadFile, { isLoading: isUploading }] = useFileUploadMutation()
   const [deleteFile] = useFileDeleteMutation()
   const [lazyFileGet] = useLazyFileGetQuery()
@@ -87,7 +92,7 @@ export const MultiFileUpload = ({
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || [])
-    if (files.length === 0) return
+    if (files.length === 0 || !canUpload) return
 
     const newFileNames = [...fileNames]
     for (const file of files) {
@@ -112,6 +117,7 @@ export const MultiFileUpload = ({
   }
 
   const handleReplaceClick = (index: number) => {
+    if (!canUpload) return
     setReplacingIndex(index)
     setTimeout(() => {
       replaceInputRef.current?.click()
@@ -120,7 +126,7 @@ export const MultiFileUpload = ({
 
   const handleReplaceChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
-    if (!file || replacingIndex === null) return
+    if (!file || replacingIndex === null || !canUpload) return
 
     if (file.size > maxBytes) {
       errorAlert({ text: t('file.tooLarge', { max: formatMegabytes(maxBytes) }) || `File is too large. You can only upload files up to ${formatMegabytes(maxBytes)} MB.` })
@@ -202,17 +208,19 @@ export const MultiFileUpload = ({
                 </div>
               )}
               <div className="absolute inset-0 flex items-center justify-center gap-2 bg-black/40 opacity-0 transition-opacity group-hover:opacity-100">
-                <IconButton
-                  variant="info"
-                  size="sm"
-                  rounded="full"
-                  icon={<Pencil className="h-4 w-4" />}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    handleReplaceClick(index)
-                  }}
-                  title={t('common.edit') || 'Edit'}
-                />
+                {canUpload && (
+                  <IconButton
+                    variant="info"
+                    size="sm"
+                    rounded="full"
+                    icon={<Pencil className="h-4 w-4" />}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      handleReplaceClick(index)
+                    }}
+                    title={t('common.edit') || 'Edit'}
+                  />
+                )}
                 <IconButton
                   variant="danger"
                   size="sm"
@@ -229,24 +237,31 @@ export const MultiFileUpload = ({
           ))}
         </ReactSortable>
 
-        <label
-          htmlFor={inputId}
-          className={cn(
-            'flex aspect-square cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-border transition-colors hover:border-primary hover:bg-primary/5',
-            isUploading && 'pointer-events-none opacity-50',
-          )}
-        >
-          {isUploading ? (
-            <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          ) : (
-            <>
-              <Plus className="mb-2 h-8 w-8 text-subtle-foreground" />
-              <span className="text-xs text-subtle-foreground">{t('file.upload') || 'File Upload'}</span>
-            </>
-          )}
-          <input id={inputId} type="file" multiple accept={accept} className="hidden" onChange={handleFileChange} disabled={isUploading} />
-          <input id={replaceInputId} ref={replaceInputRef} type="file" accept={accept} className="hidden" onChange={handleReplaceChange} disabled={isUploading} />
-        </label>
+        {canUpload ? (
+          <label
+            htmlFor={inputId}
+            className={cn(
+              'flex aspect-square cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-border transition-colors hover:border-primary hover:bg-primary/5',
+              isUploading && 'pointer-events-none opacity-50',
+            )}
+          >
+            {isUploading ? (
+              <Loader2 className="h-8 w-8 animate-spin text-primary" />
+            ) : (
+              <>
+                <Plus className="mb-2 h-8 w-8 text-subtle-foreground" />
+                <span className="text-xs text-subtle-foreground">{t('file.upload') || 'File Upload'}</span>
+              </>
+            )}
+            <input id={inputId} type="file" multiple accept={accept} className="hidden" onChange={handleFileChange} disabled={isUploading} />
+            <input id={replaceInputId} ref={replaceInputRef} type="file" accept={accept} className="hidden" onChange={handleReplaceChange} disabled={isUploading} />
+          </label>
+        ) : (
+          <div className="flex aspect-square flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-border bg-surface-2 p-3 text-center">
+            <Lock className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
+            <span className="text-xs break-words text-muted-foreground">{uploadNotPermitted}</span>
+          </div>
+        )}
       </div>
     </div>
   )

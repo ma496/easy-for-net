@@ -31,7 +31,7 @@ public class FileGetTests(App app) : FileTestsBase(app)
     {
         var owner = await CreateTenantAsync();
         var other = await CreateTenantAsync();
-        var ownerMember = await CreateTenantUserAsync(owner.Id);
+        var ownerMember = await CreateUploaderAsync(owner.Id);
         var stranger = await CreateTenantUserAsync(other.Id);
 
         const string content = "notes belonging to the first tenant";
@@ -78,7 +78,7 @@ public class FileGetTests(App app) : FileTestsBase(app)
     {
         var owner = await CreateTenantAsync();
         var other = await CreateTenantAsync();
-        var ownerMember = await CreateTenantUserAsync(owner.Id);
+        var ownerMember = await CreateUploaderAsync(owner.Id);
         var stranger = await CreateTenantUserAsync(other.Id);
 
         const string content = "notes a guessed name must not yield";
@@ -122,7 +122,7 @@ public class FileGetTests(App app) : FileTestsBase(app)
     public async Task Deleted_Tenant_Files_Are_Not_Served_But_Are_Retained()
     {
         var tenant = await CreateTenantAsync();
-        var member = await CreateTenantUserAsync(tenant.Id);
+        var member = await CreateUploaderAsync(tenant.Id);
         var memberClient = await ClientForAsync(member.Username, tenant.Id);
 
         const string content = "the deleted tenant's own file";

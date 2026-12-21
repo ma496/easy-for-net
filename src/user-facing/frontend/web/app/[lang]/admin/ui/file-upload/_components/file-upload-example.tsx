@@ -45,7 +45,7 @@ export const FileUploadExample = () => {
     console.log(res)
   }}
 >
-  {({ open, isUploading, isDeleting, deleteFile, selectedFileUrl }) => (
+  {({ open, isUploading, isDeleting, deleteFile, selectedFileUrl, canUpload, inputId }) => (
     <div className="space-y-3">
       <div className="flex items-center justify-center">
         {selectedFileUrl ? (
@@ -63,7 +63,8 @@ export const FileUploadExample = () => {
           title="Edit"
           icon={<Pencil className="h-4 w-4" />}
           isLoading={isUploading}
-          disabled={isUploading || isDeleting}
+          disabled={isUploading || isDeleting || !canUpload}
+          aria-describedby={canUpload ? undefined : \`\${inputId}-upload-denied\`}
         />
         <IconButton
           variant="outline-danger"
@@ -84,6 +85,7 @@ export const FileUploadExample = () => {
           disabled={isUploading || isDeleting}
         />
       </div>
+      {!canUpload && <p id={\`\${inputId}-upload-denied\`} className="text-center text-xs text-muted-foreground">You don't have permission to upload files.</p>}
     </div>
   )}
 </FileUpload>`}
@@ -103,7 +105,7 @@ export const FileUploadExample = () => {
                     console.log(res)
                   }}
                 >
-                  {({ open, isUploading, isDeleting, deleteFile, response, selectedFileUrl }) => (
+                  {({ open, isUploading, isDeleting, deleteFile, response, selectedFileUrl, canUpload, inputId }) => (
                     <div className="space-y-3">
                       <div className="flex items-center justify-center">
                         {selectedFileUrl ? (
@@ -121,7 +123,8 @@ export const FileUploadExample = () => {
                           title="Edit"
                           icon={<Pencil className="h-4 w-4" />}
                           isLoading={isUploading}
-                          disabled={isUploading || isDeleting}
+                          disabled={isUploading || isDeleting || !canUpload}
+                          aria-describedby={canUpload ? undefined : `${inputId}-upload-denied`}
                         />
                         <IconButton
                           variant="outline-danger"
@@ -142,6 +145,11 @@ export const FileUploadExample = () => {
                           disabled={isUploading || isDeleting || !response?.fileName}
                         />
                       </div>
+                      {!canUpload && (
+                        <p id={`${inputId}-upload-denied`} className="text-center text-xs text-muted-foreground">
+                          {t('file.uploadNotPermitted') || "You don't have permission to upload files."}
+                        </p>
+                      )}
                     </div>
                   )}
                 </FileUpload>

@@ -350,7 +350,8 @@
     "upload": "Subir Archivo",
     "deleteTitle": "Eliminar Archivo",
     "deleteConfirm": "¿Está seguro de que desea eliminar este archivo?",
-    "tooLarge": "El archivo es demasiado grande. Solo puede subir archivos de hasta ${max} MB."
+    "tooLarge": "El archivo es demasiado grande. Solo puede subir archivos de hasta ${max} MB.",
+    "uploadNotPermitted": "No tiene permiso para subir archivos."
   },
   "page": {
     "home": {

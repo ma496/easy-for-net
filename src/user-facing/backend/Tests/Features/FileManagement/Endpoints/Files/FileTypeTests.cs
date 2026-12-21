@@ -185,11 +185,11 @@ public class FileTypeTests(App app) : FileTestsBase(app)
 
     #region Helpers
 
-    /// <summary>A client for a fresh signed-in account with no role.</summary>
+    /// <summary>A client for a fresh signed-in account holding only <see cref="Allow.File_Upload"/>.</summary>
     /// <returns>The account's client.</returns>
     private async Task<HttpClient> MemberClientAsync()
     {
-        var member = await CreateUserAsync();
+        var member = await CreateUploaderAsync();
         return await ClientForAsync(member.Username);
     }
 
@@ -217,22 +217,7 @@ public class FileTypeTests(App app) : FileTestsBase(app)
         refusal.Errors.First().Code.Should().Be(ErrorCodes.FileTypeNotAllowed.Value);
         refusal.Errors.First().Name.Should().Be("file");
         (await AnyStoredFileNamedAsync(fileName)).Should().BeFalse("a refused upload records nothing");
-
-        // Classes outside the file suite's collection may upload meanwhile, so what is weighed is whether
-        // any file that appeared holds these bytes, rather than whether any file appeared at all.
-        var appeared = StoredContentNames().Except(contentBefore).ToList();
-        foreach (var name in appeared)
-        {
-            await using var stored = await StorageProvider.GetAsync(name);
-            if (stored is null)
-            {
-                continue;
-            }
-
-            using var held = new MemoryStream();
-            await stored.CopyToAsync(held, TestContext.Current.CancellationToken);
-            held.ToArray().Should().NotEqual(bytes, "a refused upload stores no bytes");
-        }
+        await AssertNoStoredContentHoldsAsync(contentBefore, bytes);
     }
 
     #endregion

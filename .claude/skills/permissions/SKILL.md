@@ -75,6 +75,12 @@ public override void Configure()
 Always the constant, never a string literal. Permissions are the only authorization input: there is
 no "tenant only" or "platform only" endpoint attribute — the permission's scope does that job.
 
+When one endpoint serves two kinds of request and only one needs the permission (`FileUploadEndpoint`:
+a tenant-owned upload needs `File.Upload`, an account-owned one only sign-in), check it in the handler
+with `ICurrentUserService.HasPermission(Allow.X)` and refuse with
+`this.ThrowError(ErrorCodes.PermissionDenied, StatusCodes.Status403Forbidden)` — the same 403 a declared
+permission answers with.
+
 ## 4. Mirror the constant in the web app
 
 `src/frontend/web/allow.ts` — the map must stay identical to `Allow.cs`:

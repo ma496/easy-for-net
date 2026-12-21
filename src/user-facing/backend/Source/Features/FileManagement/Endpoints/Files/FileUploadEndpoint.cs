@@ -1,4 +1,5 @@
 using Backend.Features.FileManagement.Core;
+using Backend.Features.Identity.Core;
 
 namespace Backend.Features.FileManagement.Endpoints.Files;
 
@@ -13,8 +14,17 @@ namespace Backend.Features.FileManagement.Endpoints.Files;
 /// extension, or content whose leading bytes do not match its extension is refused with
 /// <see cref="ErrorCodes.FileTypeNotAllowed"/>, named <c>file</c>, and nothing is stored. The content
 /// type recorded is the server's for the extension; the one the client sent is ignored.
+/// <para>
+/// An application file - one that is not account-owned, and that any signed-in caller may read - also
+/// needs <see cref="Allow.File_Upload"/>: a caller without it is refused with the same 403
+/// <see cref="ErrorCodes.PermissionDenied"/> a declared permission answers with, before the content is
+/// read. The check is made here rather than in <see cref="Configure"/> because the endpoint serves
+/// account-owned uploads too, and those need nothing beyond sign-in - every account may set its own
+/// profile image.
+/// </para>
 /// </remarks>
-sealed class FileUploadEndpoint(IFileService fileService) : Endpoint<FileUploadRequest, FileUploadResponse>
+sealed class FileUploadEndpoint(IFileService fileService,
+                                ICurrentUserService currentUserService) : Endpoint<FileUploadRequest, FileUploadResponse>
 {
     public override void Configure()
     {
@@ -25,6 +35,11 @@ sealed class FileUploadEndpoint(IFileService fileService) : Endpoint<FileUploadR
 
     public override async Task<FileUploadResponse> ExecuteAsync(FileUploadRequest req, CancellationToken ct)
     {
+        if (!req.AccountOwned && !currentUserService.HasPermission(Allow.File_Upload))
+        {
+            this.ThrowError(ErrorCodes.PermissionDenied, StatusCodes.Status403Forbidden);
+        }
+
         await using var stream = req.File!.OpenReadStream();
         UploadedFile uploaded;
         try

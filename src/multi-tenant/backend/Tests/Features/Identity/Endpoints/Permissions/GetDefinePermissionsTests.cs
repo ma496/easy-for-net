@@ -80,6 +80,9 @@ public class GetDefinePermissionsTests(App app) : TenancyTestsBase(app)
         names.Should().BeEquivalentTo(
             [.. Flatten(DefinitionService.GetPermissionGroups(PermissionScope.Tenant)).Select(permission => permission.Name)],
             "the caller is offered what a tenant role can exercise - the tenant scope and the permissions declared for both - whole");
+
+        names.Should().Contain(Allow.File_Upload,
+            "storing a file as the tenant's data is a tenant-scoped permission, granted through a tenant role");
     }
 
     /// <summary>
@@ -114,6 +117,9 @@ public class GetDefinePermissionsTests(App app) : TenancyTestsBase(app)
 
         leaves.Select(permission => permission.Name).Should().Contain(platformNames,
             "including every permission only a platform role can hold, which is the half a tenant caller never sees");
+
+        leaves.Select(permission => permission.Name).Should().NotContain(Allow.File_Upload,
+            "a tenant-owned upload cannot be made outside a tenant, so its permission is not offered there");
 
         leaves.Where(permission => platformNames.Contains(permission.Name))
             .Should().OnlyContain(permission => permission.Scope == PermissionScope.Platform,

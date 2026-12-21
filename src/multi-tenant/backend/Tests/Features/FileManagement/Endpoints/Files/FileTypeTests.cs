@@ -218,7 +218,7 @@ public class FileTypeTests(App app) : FileTestsBase(app)
     private async Task<HttpClient> MemberClientAsync(Guid? tenantId = null)
     {
         var id = tenantId ?? (await CreateTenantAsync()).Id;
-        var member = await CreateTenantUserAsync(id);
+        var member = await CreateUploaderAsync(id);
         return await ClientForAsync(member.Username, id);
     }
 
@@ -258,22 +258,7 @@ public class FileTypeTests(App app) : FileTestsBase(app)
         refusal.Errors.First().Code.Should().Be(ErrorCodes.FileTypeNotAllowed.Value);
         refusal.Errors.First().Name.Should().Be("file");
         (await AnyStoredFileNamedAsync(fileName)).Should().BeFalse("a refused upload records nothing");
-
-        // Classes outside the file suite's collection may upload meanwhile, so what is weighed is whether
-        // any file that appeared holds these bytes, rather than whether any file appeared at all.
-        var appeared = StoredContentNames().Except(contentBefore).ToList();
-        foreach (var name in appeared)
-        {
-            await using var stored = await StorageProvider.GetAsync(name);
-            if (stored is null)
-            {
-                continue;
-            }
-
-            using var held = new MemoryStream();
-            await stored.CopyToAsync(held, TestContext.Current.CancellationToken);
-            held.ToArray().Should().NotEqual(bytes, "a refused upload stores no bytes");
-        }
+        await AssertNoStoredContentHoldsAsync(contentBefore, bytes);
     }
 
     #endregion

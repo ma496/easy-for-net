@@ -350,7 +350,8 @@
     "upload": "文件上传",
     "deleteTitle": "删除文件",
     "deleteConfirm": "您确定要删除此文件吗？",
-    "tooLarge": "文件过大。您只能上传不超过 ${max} MB 的文件。"
+    "tooLarge": "文件过大。您只能上传不超过 ${max} MB 的文件。",
+    "uploadNotPermitted": "您没有上传文件的权限。"
   },
   "page": {
     "home": {

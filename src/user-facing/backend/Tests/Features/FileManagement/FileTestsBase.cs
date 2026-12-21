@@ -2,6 +2,7 @@ using System.Text;
 using Backend.Features.FileManagement.Core;
 using Backend.Features.FileManagement.Core.Entities;
 using Backend.Features.FileManagement.Endpoints.Files;
+using Backend.Features.Identity.Core.Entities;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 
@@ -67,6 +68,15 @@ public abstract class FileTestsBase(App app) : UsersTestsBase(app)
     /// <param name="text">The text that follows them.</param>
     /// <returns>The file's bytes.</returns>
     protected static byte[] SignedContent(byte[] signature, string text) => [.. signature, .. Encoding.UTF8.GetBytes(text)];
+
+    /// <summary>
+    /// Creates an account holding <see cref="Allow.File_Upload"/> - the permission an application-file
+    /// upload needs - and any further permissions named, through a role made for the call.
+    /// </summary>
+    /// <param name="permissions">Permissions the account holds besides <see cref="Allow.File_Upload"/>.</param>
+    /// <returns>The created account.</returns>
+    protected async Task<User> CreateUploaderAsync(params string[] permissions)
+        => await CreateUserAsync(await CreateRoleAsync([Allow.File_Upload, .. permissions]));
 
     /// <summary>
     /// The storage provider the running host writes through, for asking whether a file's content is
@@ -150,13 +160,14 @@ public abstract class FileTestsBase(App app) : UsersTestsBase(app)
     /// <param name="bytes">The bytes the file is to hold.</param>
     /// <param name="fileName">The original filename to submit.</param>
     /// <param name="contentType">The content type the client claims.</param>
+    /// <param name="accountOwned">Whether the upload is to belong to the calling account rather than being an application file.</param>
     /// <returns>The stored name of the uploaded file.</returns>
     /// <remarks>The file is removed from storage when the test tears down (<see cref="AppTestsBase.DeleteAfterTest"/>).</remarks>
-    protected async Task<string> UploadAsync(HttpClient client, byte[] bytes, string fileName, string contentType)
+    protected async Task<string> UploadAsync(HttpClient client, byte[] bytes, string fileName, string contentType, bool accountOwned = false)
     {
         var (response, uploaded) = await client
             .POSTAsync<FileUploadEndpoint, FileUploadRequest, FileUploadResponse>(
-                UploadRequest(bytes, fileName, contentType),
+                UploadRequest(bytes, fileName, contentType, accountOwned),
                 sendAsFormData: true);
         DeleteAfterTest(uploaded);
 
@@ -248,6 +259,33 @@ public abstract class FileTestsBase(App app) : UsersTestsBase(app)
         }
 
         return [.. Directory.EnumerateFiles(storageDirectory).Select(Path.GetFileName).OfType<string>()];
+    }
+
+    /// <summary>
+    /// Asserts that a refused upload left no content behind: none of the files that appeared in storage
+    /// since <paramref name="contentBefore"/> holds <paramref name="bytes"/>.
+    /// </summary>
+    /// <param name="contentBefore">What <see cref="StoredContentNames"/> answered before the upload.</param>
+    /// <param name="bytes">The refused upload's content, unique to the test that sent it.</param>
+    /// <remarks>
+    /// Classes outside the file suite's collection may upload meanwhile, so what is weighed is whether
+    /// any file that appeared holds these bytes, rather than whether any file appeared at all.
+    /// </remarks>
+    protected async Task AssertNoStoredContentHoldsAsync(IReadOnlyCollection<string> contentBefore, byte[] bytes)
+    {
+        var appeared = StoredContentNames().Except(contentBefore).ToList();
+        foreach (var name in appeared)
+        {
+            await using var stored = await StorageProvider.GetAsync(name);
+            if (stored is null)
+            {
+                continue;
+            }
+
+            using var held = new MemoryStream();
+            await stored.CopyToAsync(held, TestContext.Current.CancellationToken);
+            held.ToArray().Should().NotEqual(bytes, "a refused upload stores no bytes");
+        }
     }
 
     /// <summary>

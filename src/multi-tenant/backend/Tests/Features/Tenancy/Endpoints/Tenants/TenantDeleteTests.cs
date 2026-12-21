@@ -102,7 +102,7 @@ public class TenantDeleteTests(App app) : TenancyTestsBase(app)
     public async Task Deleted_Tenant_Keeps_Its_Files()
     {
         var tenant = await CreateTenantAsync();
-        var member = await CreateTenantUserAsync(tenant.Id);
+        var member = await CreateTenantUserAsync(tenant.Id, await CreateTenantRoleAsync(tenant.Id, Allow.File_Upload));
         var memberClient = await ClientForAsync(member.Username, tenant.Id);
 
         var content = "the tenant's own file";

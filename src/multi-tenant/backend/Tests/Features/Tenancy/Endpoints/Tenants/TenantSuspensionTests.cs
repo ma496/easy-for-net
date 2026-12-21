@@ -147,7 +147,7 @@ public class TenantSuspensionTests(App app) : SessionRevocationTestsBase(app)
     public async Task Suspended_Tenant_Files_Are_Not_Served_But_Are_Retained()
     {
         var tenant = await CreateTenantAsync();
-        var roleId = await CreateTenantRoleAsync(tenant.Id, Allow.User_View);
+        var roleId = await CreateTenantRoleAsync(tenant.Id, Allow.User_View, Allow.File_Upload);
         var member = await CreateTenantUserAsync(tenant.Id, roleId);
         var memberClient = await ClientForAsync(member.Username, tenant.Id);
 

@@ -1,4 +1,5 @@
 using Backend.Features.FileManagement.Core;
+using Backend.Features.Identity.Core;
 using Backend.Features.Tenancy.Core;
 using Backend.Features.Tenancy.Core.FeatureManagement;
 
@@ -21,6 +22,15 @@ namespace Backend.Features.FileManagement.Endpoints.Files;
 /// active, before the content is read, so a refused upload stores nothing.
 /// </para>
 /// <para>
+/// A tenant-scoped upload stores the tenant's data, so it also needs <see cref="Allow.File_Upload"/>:
+/// a caller without it is refused with the same 403 <see cref="ErrorCodes.PermissionDenied"/> a
+/// declared permission answers with. The check is made here rather than in <see cref="Configure"/>
+/// because the endpoint serves account-owned uploads too, and those need nothing beyond sign-in - every
+/// account may set its own profile image. It follows the plan's <c>FileManagement.Enabled</c> check,
+/// because a plan without file storage also takes the permission out of the session, and the plan is
+/// the reason the caller should be told.
+/// </para>
+/// <para>
 /// Every upload made while acting in a tenant - account-owned ones included - is held to that
 /// tenant's plan: refused with <see cref="ErrorCodes.FeatureDisabled"/> when the plan does not include
 /// file storage, and with <see cref="ErrorCodes.FeatureLimitExceeded"/> when the file is larger than
@@ -37,7 +47,8 @@ namespace Backend.Features.FileManagement.Endpoints.Files;
 /// </remarks>
 sealed class FileUploadEndpoint(IFileService fileService,
                                 ITenantContext tenantContext,
-                                IFeatureChecker featureChecker) : Endpoint<FileUploadRequest, FileUploadResponse>
+                                IFeatureChecker featureChecker,
+                                ICurrentUserService currentUserService) : Endpoint<FileUploadRequest, FileUploadResponse>
 {
     /// <summary>
     /// The unit <c>FileManagement.MaxFileSizeMb</c> is stated in.
@@ -63,6 +74,11 @@ sealed class FileUploadEndpoint(IFileService fileService,
         if (HasActiveTenant())
         {
             await featureChecker.CheckEnabledAsync(FeatureNames.FileManagement_Enabled, ct);
+
+            if (!req.AccountOwned && !currentUserService.HasPermission(Allow.File_Upload))
+            {
+                this.ThrowError(ErrorCodes.PermissionDenied, StatusCodes.Status403Forbidden);
+            }
 
             var maxFileSizeMb = await featureChecker.GetAsync(FeatureNames.FileManagement_MaxFileSizeMb, long.MaxValue / BytesPerMegabyte, ct);
             if (req.File!.Length > maxFileSizeMb * BytesPerMegabyte)

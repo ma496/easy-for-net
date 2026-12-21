@@ -17,6 +17,7 @@ const apiPermissions = {
   Role_Update: 'Role.Update',
   Role_Delete: 'Role.Delete',
   Role_ChangePermissions: 'Role.ChangePermissions',
+  File_Upload: 'File.Upload',
   File_Delete: 'File.Delete',
   Localization_View: 'Localization.View',
   Localization_Update: 'Localization.Update',

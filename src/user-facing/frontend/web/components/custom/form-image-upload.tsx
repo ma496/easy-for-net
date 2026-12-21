@@ -68,7 +68,7 @@ export const FormImageUpload = ({ name, label, hint, disabled = false, maxSizeBy
         }}
         onClear={() => helpers.setValue('')}
       >
-        {({ open, isUploading, selectedFileUrl }) => (
+        {({ open, isUploading, selectedFileUrl, canUpload, inputId }) => (
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <div className="flex aspect-[1.91/1] w-full shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-surface-2 sm:w-56">
               {selectedFileUrl ? (
@@ -87,7 +87,16 @@ export const FormImageUpload = ({ name, label, hint, disabled = false, maxSizeBy
               )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" variant="outline" size="sm" icon={<Upload className="size-4" />} onClick={open} isLoading={isUploading} disabled={disabled}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                icon={<Upload className="size-4" />}
+                onClick={open}
+                isLoading={isUploading}
+                disabled={disabled || !canUpload}
+                aria-describedby={canUpload ? undefined : `${inputId}-upload-denied`}
+              >
                 {fileId ? t('page.seo.form.replaceImage') || 'Replace image' : t('page.seo.form.uploadImage') || 'Upload image'}
               </Button>
               {fileId && !disabled && (
@@ -99,6 +108,11 @@ export const FormImageUpload = ({ name, label, hint, disabled = false, maxSizeBy
                   title={t('page.seo.form.removeImage') || 'Remove image'}
                   onClick={() => helpers.setValue('')}
                 />
+              )}
+              {!canUpload && (
+                <p id={`${inputId}-upload-denied`} className="basis-full text-xs text-muted-foreground">
+                  {t('file.uploadNotPermitted') || "You don't have permission to upload files."}
+                </p>
               )}
             </div>
           </div>

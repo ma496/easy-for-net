@@ -29,8 +29,7 @@ public class FileDeleteTests(App app) : FileTestsBase(app)
     public async Task Delete_Removes_The_Record_And_The_Content()
     {
         var tenant = await CreateTenantAsync();
-        var roleId = await CreateTenantRoleAsync(tenant.Id, Allow.File_Delete);
-        var member = await CreateTenantUserAsync(tenant.Id, roleId);
+        var member = await CreateUploaderAsync(tenant.Id, Allow.File_Delete);
         var client = await ClientForAsync(member.Username, tenant.Id);
 
         var storedName = await UploadAsync(client, "notes the tenant is about to remove");
@@ -59,7 +58,7 @@ public class FileDeleteTests(App app) : FileTestsBase(app)
     {
         var owner = await CreateTenantAsync();
         var other = await CreateTenantAsync();
-        var ownerMember = await CreateTenantUserAsync(owner.Id);
+        var ownerMember = await CreateUploaderAsync(owner.Id);
         var otherRoleId = await CreateTenantRoleAsync(other.Id, Allow.File_Delete);
         var stranger = await CreateTenantUserAsync(other.Id, otherRoleId);
 

@@ -23,8 +23,7 @@ public class FileDeleteTests(App app) : FileTestsBase(app)
     [Fact]
     public async Task Delete_Removes_The_Record_And_The_Content()
     {
-        var roleId = await CreateRoleAsync(Allow.File_Delete);
-        var member = await CreateUserAsync(roleId);
+        var member = await CreateUploaderAsync(Allow.File_Delete);
         var client = await ClientForAsync(member.Username);
 
         var storedName = await UploadAsync(client, "notes about to be removed");

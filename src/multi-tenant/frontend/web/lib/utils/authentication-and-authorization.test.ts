@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { TenantStatus } from '@/store/api/tenancy/enums'
 import type { GetUserInfoTenant } from '@/store/api/identity'
-import { isAllowed, type AuthState } from './authentication-and-authorization'
+import { Allow } from '@/allow'
+import { canUploadFile, isAllowed, type AuthState } from './authentication-and-authorization'
 
 const stateWithPermissions = (...permissions: string[]): AuthState => ({
   isAuthenticated: true,
@@ -92,5 +93,24 @@ describe('isAllowed', () => {
 
   it('still grants a permission the caller holds while acting in no tenant', () => {
     expect(isAllowed(stateActingIn(undefined, 'Tenant.View'), ['Tenant.View'])).toBe(true)
+  })
+})
+
+describe('canUploadFile', () => {
+  it('needs File.Upload for a file that belongs to the tenant', () => {
+    expect(canUploadFile(stateActingIn(firstTenant), false)).toBe(false)
+    expect(canUploadFile(stateActingIn(firstTenant, Allow.File_Delete), false)).toBe(false)
+    expect(canUploadFile(stateActingIn(firstTenant, Allow.File_Upload), false)).toBe(true)
+  })
+
+  it('needs only a signed-in caller for an account-owned file', () => {
+    expect(canUploadFile(stateActingIn(firstTenant), true)).toBe(true)
+    expect(canUploadFile(stateActingIn(undefined), true)).toBe(true)
+  })
+
+  it('refuses every upload when nobody is signed in', () => {
+    const signedOut: AuthState = { isAuthenticated: false, user: undefined, activeTenant: undefined, tenants: [] }
+    expect(canUploadFile(signedOut, true)).toBe(false)
+    expect(canUploadFile(signedOut, false)).toBe(false)
   })
 })
