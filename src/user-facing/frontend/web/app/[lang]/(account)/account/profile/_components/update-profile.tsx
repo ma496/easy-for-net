@@ -128,7 +128,7 @@ export const UpdateProfile = () => {
                       variant="outline-danger"
                       onClick={async () => {
                         const result = await confirmDeleteAlert({
-                          title: t('page.profile.deleteAvatarTitle') || 'Delete Profile Picture',
+                          titleText: t('page.profile.deleteAvatarTitle') || 'Delete Profile Picture',
                           text: t('page.profile.deleteAvatarConfirm') || 'Are you sure you want to delete your profile picture?',
                         })
                         if (result.isConfirmed) {

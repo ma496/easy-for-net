@@ -41,7 +41,7 @@ export const ForgetPasswordForm = () => {
       return
     }
     successAlert({
-      title: t('page.auth.forgotPassword.success') || 'Password Reset Link Sent',
+      titleText: t('page.auth.forgotPassword.success') || 'Password Reset Link Sent',
       text: t('page.auth.forgotPassword.checkEmail') || 'Please check your email for password reset instructions',
     })
     router.push('/signin')

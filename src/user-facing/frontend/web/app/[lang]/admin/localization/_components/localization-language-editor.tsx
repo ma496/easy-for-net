@@ -122,7 +122,7 @@ export const LocalizationLanguageEditor = ({ canUpdate }: LocalizationLanguageEd
 
   const handleReset = async () => {
     const confirmed = await confirmDeleteAlert({
-      title: t('page.localization.languages.resetTitle') || 'Reset languages?',
+      titleText: t('page.localization.languages.resetTitle') || 'Reset languages?',
       text: t('page.localization.languages.resetConfirm') || 'This removes your customization and falls back to what is inherited.',
     })
     if (!confirmed.isConfirmed) return

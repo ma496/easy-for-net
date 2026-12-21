@@ -152,7 +152,7 @@ export const UserTable = () => {
 
   const handleDelete = async (userId: string) => {
     const result = await confirmDeleteAlert({
-      title: t('page.users.deleteTitle') || 'Delete User',
+      titleText: t('page.users.deleteTitle') || 'Delete User',
       text: t('page.users.deleteConfirm') || 'Are you sure you want to delete this user?',
     })
 

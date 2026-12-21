@@ -128,7 +128,7 @@ export const NotificationTable = () => {
 
   const handleMarkAllAsRead = async () => {
     const result = await confirmAlert({
-      title: t('notifications.markAllReadConfirmTitle') || 'Mark All as Read',
+      titleText: t('notifications.markAllReadConfirmTitle') || 'Mark All as Read',
       text: t('notifications.markAllReadConfirmText') || 'Are you sure you want to mark all notifications as read?',
     })
     if (result.isConfirmed) {
@@ -146,7 +146,7 @@ export const NotificationTable = () => {
 
   const handleDelete = async (id: string) => {
     const result = await confirmDeleteAlert({
-      title: t('notifications.deleteTitle') || 'Delete Notification',
+      titleText: t('notifications.deleteTitle') || 'Delete Notification',
       text: t('notifications.deleteConfirm') || 'Are you sure you want to delete this notification?',
     })
     if (result.isConfirmed) {

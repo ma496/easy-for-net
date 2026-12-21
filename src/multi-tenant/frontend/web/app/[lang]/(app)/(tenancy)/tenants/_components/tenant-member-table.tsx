@@ -66,7 +66,7 @@ export const TenantMemberTable = ({ tenantId }: TenantMemberTableProps) => {
 
   const handleRemove = async (member: TenantMemberListDto) => {
     const result = await confirmDeleteAlert({
-      title: t('page.tenants.members.removeTitle') || 'Remove Member',
+      titleText: t('page.tenants.members.removeTitle') || 'Remove Member',
       text: t('page.tenants.members.removeConfirm') || 'Are you sure you want to remove this member from the tenant?',
     })
 

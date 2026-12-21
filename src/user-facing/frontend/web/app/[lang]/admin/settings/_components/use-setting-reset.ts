@@ -14,7 +14,7 @@ export const useSettingReset = (name: SettingName, settingTitle: string, onReset
 
   const reset = async () => {
     const confirmed = await confirmDeleteAlert({
-      title: t('page.settings.resetTitle', { setting: settingTitle }) || `Reset ${settingTitle} settings?`,
+      titleText: t('page.settings.resetTitle', { setting: settingTitle }) || `Reset ${settingTitle} settings?`,
       text: t('page.settings.resetConfirm', { setting: settingTitle }) || `The site's own ${settingTitle} settings will be removed, and the defaults will apply instead.`,
       confirmButtonText: t('page.settings.resetConfirmButton') || 'Yes, reset',
     })

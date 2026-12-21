@@ -243,7 +243,7 @@ export const FileUpload = ({
 
   const handleDeleteClick = useCallback(async () => {
     const result = await confirmDeleteAlert({
-      title: t('file.deleteTitle') || 'Delete File',
+      titleText: t('file.deleteTitle') || 'Delete File',
       text: t('file.deleteConfirm') || 'Are you sure you want to delete this file?',
     })
 

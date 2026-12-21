@@ -80,7 +80,7 @@ export const EditionTable = () => {
 
   const handleDelete = async (editionId: string) => {
     const result = await confirmDeleteAlert({
-      title: t('page.editions.deleteTitle') || 'Delete Edition',
+      titleText: t('page.editions.deleteTitle') || 'Delete Edition',
       text: t('page.editions.deleteConfirm') || 'Are you sure you want to delete this edition?',
     })
 

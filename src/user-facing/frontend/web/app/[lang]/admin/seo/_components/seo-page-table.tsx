@@ -42,7 +42,7 @@ export const SeoPageTable = () => {
 
   const handleDelete = async (row: SeoPageListDto) => {
     const confirmed = await confirmDeleteAlert({
-      title: t('page.seo.deleteTitle') || 'Delete SEO settings',
+      titleText: t('page.seo.deleteTitle') || 'Delete SEO settings',
       text: t('page.seo.deleteConfirm', { path: row.path }) || `The page ${row.path} will fall back to the site defaults.`,
     })
     if (!confirmed.isConfirmed) return

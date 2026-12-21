@@ -71,7 +71,7 @@ export const LocalizationTextTable = ({ canUpdate }: LocalizationTextTableProps)
 
   const handleReset = async (row: TextListItemDto) => {
     const confirmed = await confirmDeleteAlert({
-      title: t('page.localization.texts.resetTitle') || 'Reset this text?',
+      titleText: t('page.localization.texts.resetTitle') || 'Reset this text?',
       text: t('page.localization.texts.resetConfirm') || 'This removes your override and falls back to the inherited value.',
     })
     if (!confirmed.isConfirmed) return

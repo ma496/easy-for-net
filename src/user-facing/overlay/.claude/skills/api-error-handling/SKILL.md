@@ -161,6 +161,9 @@ codes the screen handles itself, e.g. a 404 that renders an empty state); `apiEr
 same `ignoreStatuses` as its second argument. Alert/toast helpers all come from `@/lib/utils`:
 `toast`, `successToast`, `errorToast`, `sweetAlert`, `successAlert`, `errorAlert`, `warningAlert`,
 `infoAlert`, `confirmAlert`, `confirmDeleteAlert` — they already localize their default buttons.
+They take plain text only (`titleText`, `text`): never pass an HTML string, since a translation an
+administrator overrides would render as markup. Structured content is a DOM node whose text is set
+with `textContent`, passed as `html` (as `apiErrorAlert` builds its message list).
 
 Prefer preventing a refusal to reporting it: hide or disable an action the session's permissions do
 not cover (`isAllowed(authState, [Allow.X])`), so a 403 is the exception, not the flow.

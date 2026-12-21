@@ -154,7 +154,7 @@ export const TenantTable = () => {
 
   const handleDelete = async (tenantId: string) => {
     const result = await confirmDeleteAlert({
-      title: t('page.tenants.deleteTitle') || 'Delete Tenant',
+      titleText: t('page.tenants.deleteTitle') || 'Delete Tenant',
       text: t('page.tenants.deleteConfirm') || 'Are you sure you want to delete this tenant?',
     })
 
@@ -174,7 +174,7 @@ export const TenantTable = () => {
 
   const handleSuspend = async (tenantId: string) => {
     const result = await confirmAlert({
-      title: t('page.tenants.suspendTitle') || 'Suspend Tenant',
+      titleText: t('page.tenants.suspendTitle') || 'Suspend Tenant',
       text: t('page.tenants.suspendConfirm') || 'Are you sure you want to suspend this tenant? Its members lose access until it is reactivated.',
     })
 
@@ -190,7 +190,7 @@ export const TenantTable = () => {
 
   const handleReactivate = async (tenantId: string) => {
     const result = await confirmAlert({
-      title: t('page.tenants.reactivateTitle') || 'Reactivate Tenant',
+      titleText: t('page.tenants.reactivateTitle') || 'Reactivate Tenant',
       text: t('page.tenants.reactivateConfirm') || 'Are you sure you want to reactivate this tenant?',
     })
 

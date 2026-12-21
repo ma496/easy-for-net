@@ -153,7 +153,7 @@ export const MultiFileUpload = ({
   const handleRemove = async (index: number) => {
     const fileNameToRemove = fileNames[index]
     const result = await confirmDeleteAlert({
-      title: t('file.deleteTitle') || 'Delete File',
+      titleText: t('file.deleteTitle') || 'Delete File',
       text: t('file.deleteConfirm') || 'Are you sure you want to delete this file?',
     })
 

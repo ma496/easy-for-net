@@ -15,7 +15,7 @@ export const useSettingReset = (name: SettingName, settingTitle: string, ownSour
 
   const reset = async () => {
     const confirmed = await confirmDeleteAlert({
-      title: t('page.settings.resetTitle', { setting: settingTitle }) || `Reset ${settingTitle} settings?`,
+      titleText: t('page.settings.resetTitle', { setting: settingTitle }) || `Reset ${settingTitle} settings?`,
       text:
         ownSource === SettingSource.Tenant
           ? t('page.settings.resetConfirmTenant', { setting: settingTitle }) || `This tenant's own ${settingTitle} settings will be removed, and the platform's values will apply instead.`

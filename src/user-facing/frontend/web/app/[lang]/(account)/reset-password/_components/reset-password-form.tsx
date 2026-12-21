@@ -57,7 +57,7 @@ export const ResetPasswordForm = () => {
     }
 
     successAlert({
-      title: t('page.auth.resetPassword.success') || 'Password reset successfully',
+      titleText: t('page.auth.resetPassword.success') || 'Password reset successfully',
       text: t('page.auth.resetPassword.hasBeenReset') || 'Your password has been reset successfully',
     })
     router.push('/signin')

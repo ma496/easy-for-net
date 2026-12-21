@@ -77,7 +77,7 @@ export const RoleTable = () => {
 
   const handleDelete = async (roleId: string) => {
     const result = await confirmDeleteAlert({
-      title: t('page.roles.deleteTitle') || 'Delete Role',
+      titleText: t('page.roles.deleteTitle') || 'Delete Role',
       text: t('page.roles.deleteConfirm') || 'Are you sure you want to delete this role?',
     })
 
