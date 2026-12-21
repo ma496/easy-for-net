@@ -90,9 +90,12 @@ would want. The templates share no code, so a fix that applies to both is made i
   (what `pnpm deploy:vps` points Coolify at), `.env.docker.example`, `.mcp.json`,
   `.envrc` (direnv: exports the chosen GitHub account's token as `GH_TOKEN`) (`CopyFiles` throws if one is missing)
 - directories `.config`, `.vscode`, `docker`, `scripts` (whole), and the agentic layer
-  (`CopyAgentLayer`): `.claude` and its Codex and OpenCode copies `.agents`, `.codex` and `.opencode`,
-  each minus any directory named `new-project`, `template-maintenance` or `lessons`, and the template's
-  `ExcludedSkills` (`AgentLayerExclusions`), with `opencode.json`
+  (`CopyAgentLayer`): `.claude` and the sync manifest `.agents-sync.json` always, and the copies of the
+  harnesses `--harness` (`-H`) chose (`HarnessSelection`: `claude`, the default, `codex`, `opencode`
+  or `all`) — `.agents` and `.codex` for Codex, `.opencode` and `opencode.json` for OpenCode — each
+  minus any directory named `new-project`, `template-maintenance` or `lessons`, and the template's
+  `ExcludedSkills` (`AgentLayerExclusions`); `ApplyOverlay` skips an overlay's copies of a harness
+  left out, and `WriteHarnessesAsync` writes the choice into `harnesses.enabled`
 - `AGENTS.md` and `README.md`, written from the template's embedded resources
   (`ProjectTemplate.AgentsResource` / `ReadmeResource`: `new-project-agents.md` and
   `new-project-readme.md` for multi-tenant, `user-facing-agents.md` and `user-facing-readme.md` for
@@ -133,8 +136,14 @@ Codex and OpenCode copies (`.agents/skills/`, `.codex/agents/`, `.opencode/agent
 `.opencode/commands/`), the two harnesses' configuration (`.codex/config.toml`,
 `.codex/rules/project.rules`, `opencode.json`), the two hand-written harness files and the manifest `.agents-sync.json` at the root, all
 committed; `pnpm agents:sync --check` is a gate step, and the path guard refuses a hand edit of a
-copy. The generator runs no Node: it copies the committed copies with the same exclusions as
-`.claude`, prunes the manifest, and rewrites their markdown and TOML as it rewrites `.claude`'s.
+copy. It writes a harness's files only while `harnesses.enabled` in `agentic.config.json` lists it
+(here both); the manifest and Claude's denied MCP tools are written whatever is enabled, and each
+command becomes a skill under `.agents/skills/` for Codex alone (OpenCode reads `.claude/skills/`
+itself and has its own commands). `pnpm agents:enable` / `agents:disable` change that list and run
+the sync. The generator runs no Node: it copies the committed copies of the harnesses `--harness`
+chose with the same exclusions as `.claude`, prunes the manifest of the rest, and rewrites their
+markdown and TOML as it rewrites `.claude`'s. `AgentLayerTests` lays out each template for every
+choice (`claude`, `claude,codex`, `claude,opencode`, `all`).
 
 A template's overlay replaces some `.claude` files, so it carries their copies too: the sync writes
 them into `src/<template>/overlay/` (`.agents/skills/…`, `.codex/agents/…`, `.opencode/…`) beside their
@@ -260,7 +269,12 @@ same code** — they are separate files, and nothing copies one into another. Th
 shared skill or agent that the user-facing overlay replaces: change both copies. The embedded files
 differ from `AGENTS.md` on purpose in: their opening (project layout rather than this repository),
 generic namespace forms, no tool commands, the git-init note for the spec commands, and no
-`new-project` / `template-maintenance` entries in their skill lists. Keep all of them purely
+`new-project` / `template-maintenance` entries in their skill lists. Their Codex and OpenCode
+passages sit in `<!-- efn:harness:codex|opencode|any|none:start|end -->` regions (`any`: either
+harness on; `none`: Claude Code alone), which the generator keeps or drops for the harnesses chosen
+(`ApplyHarnessRegions`, which throws on a malformed one; `HarnessRegionsTests`); a new passage about
+one harness goes in its region, and each README's "Turning Codex or OpenCode on or off" section stays
+unmarked. Keep all of them purely
 operational: no provenance or origin statements. The embedded files are compiled into the tool, so a
 change to one ships with the next package, not the next tag alone.
 

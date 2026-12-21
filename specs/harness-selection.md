@@ -1,5 +1,5 @@
 Let a generated project choose its coding-agent harnesses: Claude Code by default, Codex and OpenCode on request
-Status: building
+Status: done
 
 Today `efn cp` ships every harness: `.claude/` plus the Codex and OpenCode copies (`.agents/`,
 `.codex/`, `.opencode/`, `opencode.json`), and `pnpm agents:sync` always writes both copies, turning

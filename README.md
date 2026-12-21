@@ -95,7 +95,9 @@ Agents can also look at the running app through the project's MCP servers (`.mcp
 Connections come from the project's own development settings, so nothing secret is committed.
 
 The same agents, commands, skills and guards also work in **Codex CLI** and **OpenCode**, from copies
-`pnpm agents:sync` writes from `.claude/` and commits beside it. Install Codex CLI 0.179 or later
+`pnpm agents:sync` writes from `.claude/` and commits beside it. A project is generated for Claude
+Code alone unless `--harness` (`-H`) asks for more — `-H codex`, `-H opencode` or `-H all` — and
+`pnpm agents:enable codex` (or `opencode`) adds one later. Install Codex CLI 0.179 or later
 (`npm install -g @openai/codex`) or OpenCode 2.x (`npm install -g opencode-ai`), then start either from the project root
 (`pnpm agent codex` or `pnpm agent opencode` to act as the clone's GitHub account), and in Codex trust
 the project and turn on its hooks in `/hooks`. The generated project's README says what is

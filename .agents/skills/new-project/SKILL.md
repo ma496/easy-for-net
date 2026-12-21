@@ -34,6 +34,7 @@ user-facing. A project cannot be switched from one to the other after it is gene
 ```sh
 dotnet efn cp -n my-shop                   # createproject, short form; the multi-tenant template
 dotnet efn cp -n my-site -t user-facing    # the user-facing template
+dotnet efn cp -n my-shop -H codex          # Claude Code and Codex (-H all: Codex and OpenCode too)
 dotnet efn createproject --name my-shop --output projects --template multi-tenant
 ```
 
@@ -43,6 +44,7 @@ dotnet efn createproject --name my-shop --output projects --template multi-tenan
 | `-o`, `--output` | Parent directory (relative to the current directory, or absolute). The project is created in `<output>/<kebab-name>`, which must not exist yet. Defaults to the current directory. |
 | `-t`, `--template` | `multi-tenant` (the default) or `user-facing`, compared case-insensitively. Any other value is refused with the list of templates. |
 | `-m`, `--multilanguage` | `true` keeps all eight locales; `false` (the default) ships English only. Any other value is refused. |
+| `-H`, `--harness` | The agent harnesses the project is set up for, comma-separated: `claude` (the default), `codex`, `opencode` or `all`. Claude Code is always included. Any other value is refused with the list. A harness can be turned on later in the project with `pnpm agents:enable codex` (or `opencode`), and off with `pnpm agents:disable codex` (or `opencode`); Codex's guards then run only once the project is trusted and its hooks are turned on in `/hooks`. |
 | `-e`, `--examples` | `true` keeps the UI component example pages (under `/ui` in the multi-tenant template, `/admin/ui` in the user-facing one); `false` (the default) leaves them out, with their sidebar group, search entries and translation keys. Any other value is refused. |
 
 The tool clones `https://github.com/ma496/EasyForNet.git` into
@@ -69,10 +71,11 @@ What you get — the same layout whichever template you chose:
 - The Docker files: `docker-compose.yml` (development PostgreSQL and Redis),
   `docker-compose.prod.yml`, `docker-compose.coolify.yml`, `.env.docker.example` and `docker/` — the
   user-facing template's own single-domain versions of the last four.
-- `AGENTS.md` (the guide Claude Code, Codex and OpenCode read; `CLAUDE.md` imports it and adds what
-  only Claude Code has) and the agentic layer: `.claude` (agents, commands, hooks, `settings.json`,
-  status line, skills, `memory/README.md`) with its Codex and OpenCode copies (`.agents`, `.codex`,
-  `.opencode`, `opencode.json`) — all written for the chosen template: a multi-tenant project has
+- `AGENTS.md` (the guide every harness reads; `CLAUDE.md` imports it and adds what only Claude Code
+  has) and the agentic layer: `.claude` (agents, commands, hooks, `settings.json`, status line,
+  skills, `memory/README.md`), the sync manifest `.agents-sync.json`, and the Codex copies (`.agents`,
+  `.codex`) and OpenCode copies (`.opencode`, `opencode.json`) only for the harnesses `-H` chose — the
+  `AGENTS.md` and `README.md` describing those harnesses alone — all written for the chosen template: a multi-tenant project has
   no `seo` skill, a user-facing one no `multi-tenancy` or `feature-management` skill —, `scripts/`
   (gate, verify, the dev stack), and an empty `specs/` skeleton — `specs/{README,TEMPLATE}.md`
   (the git-ignored `.tasks/` and `.claude/memory/lessons/` appear when they are first written).

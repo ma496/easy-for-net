@@ -54,7 +54,8 @@ through a variable (`A=apply_patch; $A`) is not seen, and the session rule knows
 interpreters and database clients, started directly or through `env`, `exec`, `sudo`, `nohup`,
 `timeout`, `nice`, `stdbuf`, `setsid`, `docker run` and `docker (compose) exec`, but not every program
 that reads its input (`script`, `tmux`, an editor, …). `hook-tests.mjs` sends every shell and path case through a Codex-shaped payload too, and
-runs `.codex/hooks.json` itself.
+runs `.codex/hooks.json` itself while Codex is enabled (`harnesses.enabled`; a project that leaves
+it off has no such file, and the tests say they skipped it).
 
 **OpenCode runs the same guards** through the plugin `.opencode/plugins/efn-guards.js` (written by hand
 in `scripts/agents/harness-files/opencode/plugins/`, copied into place by `pnpm agents:sync`),
@@ -65,7 +66,8 @@ which guards judge it (the shell guard and the path guard for `shell`, the path 
 exit 2 or when a guard cannot run (or hangs past 30 s). A shell call's `workdir` is the folder the
 shell guard reads the branch in, as Codex's `cwd` is. After an edit it runs the conventions hook, and
 it adds the session-start text to each session's context. `hook-tests.mjs` sets the plugin itself
-up with a stub `ctx`, so a plugin that stops loading fails the gate. The static `permissions` in `opencode.json` deny the
+up with a stub `ctx`, so a plugin that stops loading fails the gate; with OpenCode off (no plugin),
+its cases run through `opencode-route.mjs`'s routing alone, and the tests say so. The static `permissions` in `opencode.json` deny the
 secret files and build output as a second layer. `hook-tests.mjs` runs every case through that
 routing too.
 
