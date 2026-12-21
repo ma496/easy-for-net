@@ -226,6 +226,9 @@
       "emailSmtpServerRequired": "Se requiere un servidor SMTP.",
       "emailSmtpPortInvalid": "El puerto SMTP debe estar entre 1 y 65535.",
       "emailSenderEmailInvalid": "El correo del remitente debe ser una dirección de correo electrónico válida.",
+      "fileTypeNotAllowed": "Este tipo de archivo no se puede subir.",
+      "fileExtensionInvalid": "Cada tipo de archivo debe tener de 1 a 16 letras minúsculas o dígitos, sin punto.",
+      "fileExtensionDenied": "Este tipo de archivo nunca se puede permitir, porque los navegadores o los equipos pueden ejecutarlo.",
       "seoPageNotFound": "No se encontraron estos ajustes SEO.",
       "seoPageAlreadyExists": "Esta página ya tiene ajustes SEO para ese idioma.",
       "invalidJsonLd": "Los datos estructurados no son un JSON válido."
@@ -549,6 +552,19 @@
         "passwordWillClear": "Se borrará al guardar",
         "passwordUndo": "Deshacer",
         "passwordInheritHint": "La contraseña solo se hereda junto con el servidor, el puerto y el usuario. Si cambia alguno de ellos aquí sin introducir una contraseña, no se usará ninguna contraseña."
+      },
+      "files": {
+        "title": "Archivos",
+        "description": "Qué tipos de archivo se pueden subir. Se rechaza todo lo que no esté en la lista.",
+        "allowedExtensions": "Tipos de archivo permitidos",
+        "count": "Tipos: ${count}",
+        "addPlaceholder": "p. ej. pdf, docx",
+        "add": "Añadir",
+        "remove": "Quitar ${ext}",
+        "hint": "Escribe las extensiones sin el punto. Separa varias con comas. Algunos tipos, como html, svg y js, nunca se pueden permitir.",
+        "invalid": "“${ext}” no es una extensión válida. Usa solo letras y dígitos.",
+        "denied": "“${ext}” nunca se puede permitir, porque los navegadores pueden ejecutarlo como página o script.",
+        "emptyWarning": "No se permite ningún tipo de archivo. Se rechazará cualquier subida."
       },
       "seo": {
         "title": "SEO",

@@ -44,7 +44,7 @@ public class FileTenancyTests(App app) : FileTestsBase(app)
         var owner = await CreateDualTenantMemberAsync(first.Id, second.Id);
         await MarkAsPlatformAccountAsync(owner.Id);
 
-        const string content = "the image this account uses everywhere";
+        var content = SignedContent(PngSignature, "the image this account uses everywhere");
 
         var uploaderClient = await ClientForAsync(owner.Username, first.Id);
 
@@ -77,9 +77,9 @@ public class FileTenancyTests(App app) : FileTestsBase(app)
         inSecond.StatusCode.Should().Be(HttpStatusCode.OK, "and while acting in another tenant, since the file belongs to no tenant of its own");
         inNone.StatusCode.Should().Be(HttpStatusCode.OK, "and while acting in no tenant at all, which is the standing a profile image is most often needed in");
 
-        (await inFirst.Content.ReadAsStringAsync(token)).Should().Be(content);
-        (await inSecond.Content.ReadAsStringAsync(token)).Should().Be(content);
-        (await inNone.Content.ReadAsStringAsync(token)).Should().Be(content);
+        (await inFirst.Content.ReadAsByteArrayAsync(token)).Should().Equal(content);
+        (await inSecond.Content.ReadAsByteArrayAsync(token)).Should().Equal(content);
+        (await inNone.Content.ReadAsByteArrayAsync(token)).Should().Equal(content);
     }
 
     /// <summary>
@@ -149,7 +149,8 @@ public class FileTenancyTests(App app) : FileTestsBase(app)
         await MarkAsPlatformAccountAsync(imageOwner.Id);
 
         var imageClient = await ClientForAsync(imageOwner.Username, ownerTenant.Id);
-        var imageName = await UploadAsync(imageClient, "the image this account owns", "avatar.png", accountOwned: true);
+        var image = SignedContent(PngSignature, "the image this account owns");
+        var imageName = await UploadAsync(imageClient, image, "avatar.png", "image/png", accountOwned: true);
 
         var imageInOwnTenant = await RequestContentAsync(imageClient, imageName);
         var imageElsewhere = await RequestContentAsync(await ClientForAsync(imageOwner.Username, otherTenant.Id), imageName);
@@ -159,7 +160,7 @@ public class FileTenancyTests(App app) : FileTestsBase(app)
         imageElsewhere.StatusCode.Should().Be(HttpStatusCode.OK);
         imageWithNoTenant.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        (await imageWithNoTenant.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))
-            .Should().Be("the image this account owns", "an account-owned file is served to its owner in every standing, which is what the tenant-scoped file above could not be");
+        (await imageWithNoTenant.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken))
+            .Should().Equal(image, "an account-owned file is served to its owner in every standing, which is what the tenant-scoped file above could not be");
     }
 }

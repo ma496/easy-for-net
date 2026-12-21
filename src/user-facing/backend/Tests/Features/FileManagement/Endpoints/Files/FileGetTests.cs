@@ -17,7 +17,7 @@ namespace Backend.Tests.Features.FileManagement.Endpoints.Files;
 public class FileGetTests(App app) : FileTestsBase(app)
 {
     /// <summary>The first bytes of a png, so the upload is a real image's signature.</summary>
-    private static readonly byte[] _pngBytes = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D];
+    private static readonly byte[] _pngBytes = [.. PngSignature, 0x00, 0x00, 0x00, 0x0D];
 
     /// <summary>
     /// Verifies that an unauthenticated read is refused with the standard unauthenticated response.
@@ -66,7 +66,8 @@ public class FileGetTests(App app) : FileTestsBase(app)
     {
         await SetAuthTokenAsync();
         // the client's type is ignored on the way out, so a wrong one changes nothing
-        var storedName = await UploadAsync(Client, "document bytes"u8.ToArray(), originalFileName, "text/plain");
+        var signature = originalFileName.EndsWith(".pdf", StringComparison.Ordinal) ? PdfSignature : ZipSignature;
+        var storedName = await UploadAsync(Client, SignedContent(signature, "document bytes"), originalFileName, "text/plain");
 
         var response = await RequestContentAsync(Client, storedName);
 
@@ -82,12 +83,15 @@ public class FileGetTests(App app) : FileTestsBase(app)
     /// Verifies that a file stored as html with a client-chosen <c>text/html</c> type - as any file
     /// uploaded before uploads were checked may be - is a download, never a page on the application's origin.
     /// </summary>
+    /// <remarks>
+    /// The row is written straight to the database and storage, since an html upload is now refused.
+    /// </remarks>
     [Fact]
     public async Task Stored_Html_Is_Served_As_An_Attachment_Never_As_A_Page()
     {
         await SetAuthTokenAsync();
         const string page = "<script>alert(document.cookie)</script>";
-        var storedName = await UploadAsync(Client, Encoding.UTF8.GetBytes(page), "x.html", "text/html");
+        var (_, storedName) = await StoreLegacyFileAsync(Encoding.UTF8.GetBytes(page), "x.html", "text/html");
 
         (await StoredFileAsync(storedName)).ContentType.Should().Be("text/html", "the row is the legacy shape under test");
 

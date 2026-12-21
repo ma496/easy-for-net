@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import type { EmailSettingsDto, SettingSource, GeneralSettingsDto, SeoSettingsDto } from '@/store/api/settings'
+import type { EmailSettingsDto, FilesSettingsDto, SettingSource, GeneralSettingsDto, SeoSettingsDto } from '@/store/api/settings'
 import {
+  addExtensions,
   buildEmailUpdateValues,
+  buildFilesUpdateValues,
+  DENIED_EXTENSIONS,
+  extensionProblemOf,
+  filesFormValues,
+  firstRejectedExtension,
+  mergePendingExtensions,
+  normalizeExtension,
   buildGeneralUpdateValues,
   buildSeoUpdateValues,
   emailFormValues,
@@ -184,5 +192,148 @@ describe('buildSeoUpdateValues', () => {
     const initial = seoFormValues(settings)
 
     expect(buildSeoUpdateValues(settings, initial, initial)).toEqual({})
+  })
+})
+
+const filesSettings = (value: string[], source: SettingSource = 'default'): FilesSettingsDto => ({ allowedExtensions: { value, source } })
+
+describe('normalizeExtension', () => {
+  it.each([
+    ['pdf', 'pdf'],
+    ['  PDF ', 'pdf'],
+    ['.png', 'png'],
+    ['..Docx', 'docx'],
+    ['.', ''],
+  ])('reads %j as %j', (entry, extension) => {
+    expect(normalizeExtension(entry)).toBe(extension)
+  })
+})
+
+describe('DENIED_EXTENSIONS', () => {
+  it('holds exactly the API deny list', () => {
+    expect([...DENIED_EXTENSIONS].sort()).toEqual(
+      ['html', 'htm', 'xhtml', 'shtml', 'svg', 'svgz', 'xml', 'xsl', 'js', 'mjs', 'css', 'swf', 'xht', 'xhtm', 'shtm', 'mht', 'mhtml', 'xslt', 'cjs', 'exe', 'dll', 'bat', 'cmd', 'ps1', 'sh', 'msi', 'jar', 'php', 'phtml', 'asp', 'aspx', 'com', 'scr', 'pif', 'hta', 'vbs', 'vbe', 'jse', 'wsf', 'wsh', 'lnk', 'reg', 'cpl', 'msp'].sort(),
+    )
+  })
+})
+
+describe('extensionProblemOf', () => {
+  it.each(['png', 'mp4', '7z', 'a'.repeat(16)])('accepts %s', (extension) => {
+    expect(extensionProblemOf(extension)).toBeNull()
+  })
+
+  it.each(['', 'tar.gz', 'p f', 'PNG', 'pdf!', 'é', 'a'.repeat(17)])('refuses %j as invalid', (extension) => {
+    expect(extensionProblemOf(extension)).toBe('invalid')
+  })
+
+  it.each(['html', 'svg', 'js', 'exe', 'aspx'])('refuses %s as denied', (extension) => {
+    expect(extensionProblemOf(extension)).toBe('denied')
+  })
+})
+
+describe('addExtensions', () => {
+  it('normalises and appends in the order typed', () => {
+    expect(addExtensions(['pdf'], '.PNG')).toEqual({ extensions: ['pdf', 'png'], rejected: [], remainder: '' })
+  })
+
+  it('skips an entry already listed, or repeated in the same text, without complaint', () => {
+    expect(addExtensions(['pdf'], 'PDF, png, .png')).toEqual({ extensions: ['pdf', 'png'], rejected: [], remainder: '' })
+  })
+
+  it('refuses a denied entry and keeps it in the input', () => {
+    expect(addExtensions([], '.HTML')).toEqual({ extensions: [], rejected: [{ entry: '.HTML', extension: 'html', problem: 'denied' }], remainder: '.HTML' })
+  })
+
+  it('refuses an invalid entry and keeps it in the input', () => {
+    expect(addExtensions(['pdf'], 'p@f')).toEqual({ extensions: ['pdf'], rejected: [{ entry: 'p@f', extension: 'p@f', problem: 'invalid' }], remainder: 'p@f' })
+  })
+
+  it('adds the valid entries of a mixed paste and keeps only the refused ones', () => {
+    const result = addExtensions(['pdf'], ' docx;svg  mp4,\nx_y , pdf,,')
+
+    expect(result.extensions).toEqual(['pdf', 'docx', 'mp4'])
+    expect(result.rejected.map(({ extension, problem }) => [extension, problem])).toEqual([
+      ['svg', 'denied'],
+      ['x_y', 'invalid'],
+    ])
+    expect(result.remainder).toBe('svg, x_y')
+  })
+
+  it('does nothing for blank text or dots alone', () => {
+    expect(addExtensions(['pdf'], '  , . ;')).toEqual({ extensions: ['pdf'], rejected: [], remainder: '' })
+  })
+})
+
+describe('firstRejectedExtension', () => {
+  it('passes a clean list and an empty one', () => {
+    expect(firstRejectedExtension(['pdf', 'png'])).toBeNull()
+    expect(firstRejectedExtension([])).toBeNull()
+  })
+
+  it('names the first entry the API would refuse', () => {
+    expect(firstRejectedExtension(['pdf', 'Png', 'js'])).toEqual({ entry: 'Png', extension: 'Png', problem: 'invalid' })
+    expect(firstRejectedExtension(['pdf', 'js'])).toEqual({ entry: 'js', extension: 'js', problem: 'denied' })
+  })
+})
+
+describe('buildFilesUpdateValues', () => {
+  it('sends nothing when the list is the default and untouched', () => {
+    const settings = filesSettings(['pdf'], 'default')
+    const values = filesFormValues(settings)
+
+    expect(buildFilesUpdateValues(settings, values, values)).toEqual({})
+  })
+
+  it('keeps an own list even when untouched, so saving does not drop it', () => {
+    const settings = filesSettings(['pdf'], 'override')
+    const values = filesFormValues(settings)
+
+    expect(buildFilesUpdateValues(settings, values, values)).toEqual({ allowedExtensions: ['pdf'] })
+  })
+
+  it('sends the whole edited list, an empty one included', () => {
+    const settings = filesSettings(['pdf', 'png'])
+    const initial = filesFormValues(settings)
+
+    expect(buildFilesUpdateValues(settings, initial, { allowedExtensions: ['png', 'zip'], pendingExtensions: '' })).toEqual({ allowedExtensions: ['png', 'zip'] })
+    expect(buildFilesUpdateValues(settings, initial, { allowedExtensions: [], pendingExtensions: '' })).toEqual({ allowedExtensions: [] })
+  })
+
+  it('never sends the add box text', () => {
+    const settings = filesSettings(['pdf'])
+
+    expect(buildFilesUpdateValues(settings, filesFormValues(settings), { allowedExtensions: ['pdf', 'png'], pendingExtensions: 'zip' })).toEqual({ allowedExtensions: ['pdf', 'png'] })
+  })
+
+  it('seeds the form with a copy and an empty add box, so editing it never touches the resolved setting', () => {
+    const settings = filesSettings(['pdf'])
+    const values = filesFormValues(settings)
+    values.allowedExtensions.push('png')
+
+    expect(values.pendingExtensions).toBe('')
+
+    expect(settings.allowedExtensions.value).toEqual(['pdf'])
+  })
+})
+
+describe('mergePendingExtensions', () => {
+  it('keeps the list as it is when the add box is empty', () => {
+    expect(mergePendingExtensions({ allowedExtensions: ['pdf'], pendingExtensions: '  ' })).toEqual({ ok: true, allowedExtensions: ['pdf'], rejected: [], remainder: '' })
+  })
+
+  it('adds what was left in the add box, normalised and without duplicates', () => {
+    expect(mergePendingExtensions({ allowedExtensions: ['pdf'], pendingExtensions: '.ZIP, pdf mp4' })).toEqual({ ok: true, allowedExtensions: ['pdf', 'zip', 'mp4'], rejected: [], remainder: '' })
+  })
+
+  it('stops the save when any entry is refused, merging the valid ones and keeping only the refused text', () => {
+    expect(mergePendingExtensions({ allowedExtensions: ['pdf'], pendingExtensions: 'zip, .SVG, a.b' })).toEqual({
+      ok: false,
+      allowedExtensions: ['pdf', 'zip'],
+      rejected: [
+        { entry: '.SVG', extension: 'svg', problem: 'denied' },
+        { entry: 'a.b', extension: 'a.b', problem: 'invalid' },
+      ],
+      remainder: '.SVG, a.b',
+    })
   })
 })

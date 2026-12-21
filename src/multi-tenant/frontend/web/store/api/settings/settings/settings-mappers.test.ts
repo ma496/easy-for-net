@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SettingDto, SettingPropertyDto } from './settings-dtos'
-import { findSetting, toEmailSettings, toGeneralSettings } from './settings-mappers'
+import { findSetting, toEmailSettings, toFilesSettings, toGeneralSettings } from './settings-mappers'
 
 const property = (overrides: Partial<SettingPropertyDto> & Pick<SettingPropertyDto, 'name'>): SettingPropertyDto => ({
   value: null,
@@ -84,5 +84,22 @@ describe('toEmailSettings', () => {
     dto.properties = dto.properties.filter((candidate) => candidate.name !== 'smtpPort')
 
     expect(toEmailSettings(dto)).toBeNull()
+  })
+})
+
+describe('toFilesSettings', () => {
+  it('reads the allowed list in its stored order with its source', () => {
+    const dto: SettingDto = { name: 'Files', properties: [property({ name: 'allowedExtensions', value: ['pdf', 'png'], source: 'platform' })] }
+
+    expect(toFilesSettings(dto)).toEqual({ allowedExtensions: { value: ['pdf', 'png'], source: 'platform' } })
+  })
+
+  it('keeps an empty list, and reads a value that is not a list as empty', () => {
+    expect(toFilesSettings({ name: 'Files', properties: [property({ name: 'allowedExtensions', value: [] })] })?.allowedExtensions.value).toEqual([])
+    expect(toFilesSettings({ name: 'Files', properties: [property({ name: 'allowedExtensions', value: null })] })?.allowedExtensions.value).toEqual([])
+  })
+
+  it('answers null when the property is missing', () => {
+    expect(toFilesSettings({ name: 'Files', properties: [] })).toBeNull()
   })
 })

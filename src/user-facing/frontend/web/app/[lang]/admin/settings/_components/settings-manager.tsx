@@ -2,26 +2,27 @@
 
 import { useState, type ReactNode } from 'react'
 import { useQueryState, parseAsStringEnum } from 'nuqs'
-import { Mail, Search, Settings2, SlidersHorizontal } from 'lucide-react'
+import { FileCog, Mail, Search, Settings2, SlidersHorizontal } from 'lucide-react'
 import { useTranslation } from '@/i18n'
 import { useAppSelector } from '@/store/hooks'
 import { isAllowed } from '@/lib/utils'
 import { ApiErrorMessages, Loader, Tabs, type TabItem } from '@/components/ui'
 import { Allow } from '@/allow'
-import { findSetting, SettingName, toEmailSettings, toGeneralSettings, toSeoSettings, useSettingListQuery } from '@/store/api/settings'
+import { findSetting, SettingName, toEmailSettings, toFilesSettings, toGeneralSettings, toSeoSettings, useSettingListQuery } from '@/store/api/settings'
 import { GeneralSettingsCard } from './general-settings-card'
 import { EmailSettingsCard } from './email-settings-card'
+import { FilesSettingsCard } from './files-settings-card'
 import { SeoSettingsCard } from './seo-settings-card'
 
 /** The tab of each setting, in the order the strip shows them, kept in the URL so a reload or a shared link lands on the same one. */
-const SETTINGS_TABS = ['general', 'email', 'seo'] as const
+const SETTINGS_TABS = ['general', 'email', 'files', 'seo'] as const
 type SettingsTab = (typeof SETTINGS_TABS)[number]
-const TAB_ICONS: Record<SettingsTab, ReactNode> = { general: <SlidersHorizontal />, email: <Mail />, seo: <Search /> }
-const TAB_DEFAULT_LABELS: Record<SettingsTab, string> = { general: 'General', email: 'Email', seo: 'SEO' }
+const TAB_ICONS: Record<SettingsTab, ReactNode> = { general: <SlidersHorizontal />, email: <Mail />, files: <FileCog />, seo: <Search /> }
+const TAB_DEFAULT_LABELS: Record<SettingsTab, string> = { general: 'General', email: 'Email', files: 'Files', seo: 'SEO' }
 
 /**
  * Client-side shell for `/admin/settings`: a read-only notice for a caller who may not change the
- * settings, and a tab per known setting in a fixed order - General, Email, then SEO. A setting the API does not declare has no tab; one
+ * settings, and a tab per known setting in a fixed order - General, Email, Files, then SEO. A setting the API does not declare has no tab; one
  * it declares that this screen does not know is ignored, and a `tab` in the URL naming a setting not
  * shown falls back to the first one. Every card is its own form and is remounted, keyed by a counter,
  * after its overrides are reset, so it re-seeds from the freshly fetched values.
@@ -76,10 +77,12 @@ export const SettingsManager = () => {
     const general = generalDto ? toGeneralSettings(generalDto) : null
     const emailDto = findSetting(data.items, SettingName.Email)
     const email = emailDto ? toEmailSettings(emailDto) : null
+    const filesDto = findSetting(data.items, SettingName.Files)
+    const files = filesDto ? toFilesSettings(filesDto) : null
     const seoDto = findSetting(data.items, SettingName.Seo)
     const seo = seoDto ? toSeoSettings(seoDto) : null
 
-    if (!general && !email && !seo) {
+    if (!general && !email && !files && !seo) {
       return (
         <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-border bg-surface px-6 py-14 text-center shadow-xs">
           <span className="grid size-12 place-content-center rounded-xl bg-surface-2 text-muted-foreground">
@@ -100,6 +103,7 @@ export const SettingsManager = () => {
       email: email && (
         <EmailSettingsCard key={`${SettingName.Email}:${resetKeys.Email ?? 0}`} settings={email} canUpdate={canUpdate} onReset={remountAfterReset(SettingName.Email)} />
       ),
+      files: files && <FilesSettingsCard key={`${SettingName.Files}:${resetKeys.Files ?? 0}`} settings={files} canUpdate={canUpdate} onReset={remountAfterReset(SettingName.Files)} />,
       seo: seo && <SeoSettingsCard key={`${SettingName.Seo}:${resetKeys.Seo ?? 0}`} settings={seo} canUpdate={canUpdate} onReset={remountAfterReset(SettingName.Seo)} />,
     }
     const shown = SETTINGS_TABS.filter((candidate) => panels[candidate])

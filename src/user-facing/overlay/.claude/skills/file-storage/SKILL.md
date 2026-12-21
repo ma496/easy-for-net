@@ -18,9 +18,12 @@ Two layers, both `[AllowOutside]` so other features may depend on them:
   any name that is not a bare filename (a `/` or `\` is refused on every OS) or that would escape
   the folder.
 - `IFileService` — the application-level API:
-  - `UploadAsync(stream, fileName, contentType, accountOwned = false, ct)` → `UploadedFile(Id, FileName)`
-    (the stored name is `{Guid}{extension}`, the extension kept only when it is a dot and up to 16
-    ASCII letters or digits, `FileService.ExtensionOf`), after recording a `StoredFile` row.
+  - `UploadAsync(stream, fileName, accountOwned = false, ct)` → `UploadedFile(Id, FileName)`
+    (the stored name is `{Guid}.{extension}`, the extension lowercased), after recording a
+    `StoredFile` row. It takes no content type: the row's `ContentType` is the server's for the
+    extension (`FileServingPolicy.ContentTypeOf`), never the client's. It throws
+    `FileTypeNotAllowedException` (`[AllowOutside]`) before storing anything when the file's type is
+    refused (below).
   - `DownloadAsync(fileName, ct)` → `FileDownloadResult { Status, Content, ContentType, OriginalFileName }`.
   - `OpenPublicAsync(fileId, ct)` → the same result with **no access check at all** (see below).
   - `DeleteAsync(fileName, ct)` → `FileDeleteResult { Status }`.
@@ -59,6 +62,17 @@ Under the `file-management` prefix (`FileGroup`):
 | `DELETE /file-management/{fileName}` | `Permissions(Allow.File_Delete)`, returns `Send.NoContentAsync` |
 
 `{fileName}` must be a bare file name (validator: no `/` or `\` on any OS, and `fileName == Path.GetFileName(fileName)`).
+
+**Allowed types.** Every upload is held to the `Files` setting (`FileManagementSettings.AllowedExtensions`,
+`FileManagementSettingsProvider`, read through `ISettingProvider`). Default: png, jpg, jpeg, gif, webp, pdf, txt, csv, docx,
+xlsx, pptx, zip; entries are lowercase with no dot (the validator refuses `PNG` and `.png` with
+`fileExtensionInvalid`). `FileTypePolicy.DeniedExtensions` (html, svg, js, css, xml, exe, …) can never be
+allowed: the validator refuses them (`fileExtensionDenied`) and an upload is refused for one regardless.
+A file with no extension, an unlisted or denied one, or one whose leading bytes do not match a known
+signature (png, jpeg, gif, webp, pdf, and zip for zip/docx/xlsx/pptx) is answered 400
+`fileTypeNotAllowed`, named `file`, after the plan checks and with nothing stored. A test that uploads
+must send real leading bytes for those types (`FileTestsBase.SignedContent`), and a legacy row of a
+refused type is written straight to storage and the database (`StoreLegacyFileAsync`).
 
 **Serving.** A file response is typed and disposed of from the **stored name's extension** through
 `FileServingPolicy` (`[AllowOutside]`), never from the stored `ContentType`: only png, jpeg/jpg, gif and

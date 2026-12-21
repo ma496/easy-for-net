@@ -1,4 +1,4 @@
-import type { EmailSettingsDto, SettingSource, GeneralSettingsDto, SeoSettingsDto } from '@/store/api/settings'
+import type { EmailSettingsDto, FilesSettingsDto, SettingSource, GeneralSettingsDto, SeoSettingsDto } from '@/store/api/settings'
 
 /** How a property's value reads to the administrator on this screen: set here, or the default. */
 export type SourceMarker = 'own' | 'default'
@@ -190,3 +190,129 @@ export const buildSeoUpdateValues = (settings: SeoSettingsDto, initial: SeoFormV
   }
   return values as SeoUpdateValues
 }
+
+/**
+ * Extensions no setting can allow - an exact copy of the API's `FileTypePolicy.DeniedExtensions`: a
+ * browser renders or runs them as a page, a script or a stylesheet, or the operating system runs them
+ * as a program. The API refuses a list naming one (`fileExtensionDenied`); the card refuses it first.
+ */
+export const DENIED_EXTENSIONS: ReadonlySet<string> = new Set([
+  'html', 'htm', 'xhtml', 'shtml', 'svg', 'svgz', 'xml', 'xsl', 'js', 'mjs', 'css', 'swf',
+  'xht', 'xhtm', 'shtm', 'mht', 'mhtml', 'xslt', 'cjs',
+  'exe', 'dll', 'bat', 'cmd', 'ps1', 'sh', 'msi', 'jar', 'php', 'phtml', 'asp', 'aspx',
+  'com', 'scr', 'pif', 'hta', 'vbs', 'vbe', 'jse', 'wsf', 'wsh', 'lnk', 'reg', 'cpl', 'msp',
+])
+
+/** The shape the API accepts for an allowed extension (`FileTypePolicy.IsWellFormed`): 1 to 16 lowercase letters or digits. */
+const EXTENSION_PATTERN = /^[a-z0-9]{1,16}$/
+
+/**
+ * One typed entry in the form the API stores: trimmed, lowercase, with its leading dots removed
+ * (`.PNG` becomes `png`). The API does not normalise, so every entry is sent through this first.
+ */
+export const normalizeExtension = (entry: string): string => entry.trim().toLowerCase().replace(/^\.+/, '')
+
+/** Why an entry cannot be allowed: not a plain extension, or on the deny list. */
+export type ExtensionProblem = 'invalid' | 'denied'
+
+/** What is wrong with a normalised extension, or `null` when the API will accept it. */
+export const extensionProblemOf = (extension: string): ExtensionProblem | null => {
+  if (!EXTENSION_PATTERN.test(extension)) return 'invalid'
+  if (DENIED_EXTENSIONS.has(extension)) return 'denied'
+  return null
+}
+
+/** One entry the add row refused: the text as typed, what it normalised to, and why. */
+export interface RejectedExtension {
+  entry: string
+  extension: string
+  problem: ExtensionProblem
+}
+
+/** What adding typed text to the list produced. */
+export interface AddExtensionsResult {
+  /** The list with every acceptable new entry appended, in the order typed. */
+  extensions: string[]
+  /** The entries refused, in the order typed. */
+  rejected: RejectedExtension[]
+  /** What stays in the input: the refused entries as typed, so they can be corrected. */
+  remainder: string
+}
+
+/**
+ * Adds what was typed or pasted into the add row: split on commas, semicolons and whitespace, each
+ * piece normalised and checked. Acceptable entries are appended; one already listed (or repeated in
+ * the same text) is skipped silently; a refused one is reported and kept in the remainder, while the
+ * valid entries beside it are still added.
+ */
+export const addExtensions = (current: readonly string[], text: string): AddExtensionsResult => {
+  const extensions = [...current]
+  const rejected: RejectedExtension[] = []
+  for (const entry of text.split(/[\s,;]+/)) {
+    if (entry.length === 0) continue
+    const extension = normalizeExtension(entry)
+    if (extension.length === 0) continue
+    const problem = extensionProblemOf(extension)
+    if (problem) rejected.push({ entry, extension, problem })
+    else if (!extensions.includes(extension)) extensions.push(extension)
+  }
+  return { extensions, rejected, remainder: rejected.map((item) => item.entry).join(', ') }
+}
+
+/** The first entry of a list the API would refuse, with why - what the submit-time check reports. */
+export const firstRejectedExtension = (extensions: readonly string[]): RejectedExtension | null => {
+  for (const extension of extensions) {
+    const problem = extensionProblemOf(extension)
+    if (problem) return { entry: extension, extension, problem }
+  }
+  return null
+}
+
+/** The sources of every property of the `Files` setting. */
+export const filesSources = (settings: FilesSettingsDto): SettingSource[] => [settings.allowedExtensions.source]
+
+/** The Files card's form values: the allowed list, in the order it is shown, and the add box's text. */
+export interface FilesFormValues {
+  allowedExtensions: string[]
+  /** What is typed in the add box and not yet added - Save adds it first. Never sent as it is. */
+  pendingExtensions: string
+}
+
+/** The Files form seeded from the resolved setting, with an empty add box. */
+export const filesFormValues = (settings: FilesSettingsDto): FilesFormValues => ({ allowedExtensions: [...settings.allowedExtensions.value], pendingExtensions: '' })
+
+/** What Save makes of the add box: the list with its entries merged in, and whether it may be sent. */
+export interface PendingMergeResult {
+  /** `false` when an entry was refused - nothing is sent, and the refusals are shown. */
+  ok: boolean
+  /** The list with every acceptable entry of the box added, exactly as the Add button would. */
+  allowedExtensions: string[]
+  rejected: RejectedExtension[]
+  /** What stays in the box: the refused entries as typed. */
+  remainder: string
+}
+
+/**
+ * What Save does with the add box before sending: its entries are merged into the list as the Add
+ * button would merge them, and the save goes ahead only when none was refused.
+ */
+export const mergePendingExtensions = (values: FilesFormValues): PendingMergeResult => {
+  const result = addExtensions(values.allowedExtensions, values.pendingExtensions)
+  return { ok: result.rejected.length === 0, allowedExtensions: result.extensions, rejected: result.rejected, remainder: result.remainder }
+}
+
+/** Whether two lists hold the same extensions in the same order. */
+export const sameExtensions = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((extension, index) => extension === b[index])
+
+/** The `PUT /settings/Files` values: the list the site overrides, replaced whole. */
+export type FilesUpdateValues = { allowedExtensions?: string[] }
+
+/**
+ * The `PUT` body for the Files card. The list is one property, so it is sent whole when the site
+ * already overrides it or the administrator changed it - an empty list included, which refuses every
+ * upload. The add box's text never reaches it - `mergePendingExtensions` folds it into the list first.
+ */
+export const buildFilesUpdateValues = (settings: FilesSettingsDto, initial: FilesFormValues, current: FilesFormValues): FilesUpdateValues =>
+  inOverrideSet(settings.allowedExtensions.source, !sameExtensions(current.allowedExtensions, initial.allowedExtensions))
+    ? { allowedExtensions: [...current.allowedExtensions] }
+    : {}

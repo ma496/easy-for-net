@@ -57,7 +57,7 @@ export const FormImageUpload = ({ name, label, hint, disabled = false, maxSizeBy
       </div>
       <FileUpload
         name={name}
-        accept="image/*"
+        accept=".png,.jpg,.jpeg,.gif,.webp"
         maxSizeBytes={maxSizeBytes}
         forceDelete={false}
         fileName={uploadedFileName || undefined}

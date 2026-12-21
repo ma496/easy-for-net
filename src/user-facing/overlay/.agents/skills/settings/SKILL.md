@@ -22,7 +22,8 @@ as `General` by `GeneralSettingsProvider`, `[AllowOutside]`), which already hold
 property there, its label under `page.settings.general` (or a card of its own in the General tab),
 rather than a new setting and a new tab. A setting one slice owns outright — a group of options
 about that slice's own behaviour — gets its own class and provider in that slice, as below
-(`SeoSettings` in `Features/Seo/Core` is the model).
+(`SeoSettings` in `Features/Seo/Core` is the model; `Files`, `FileManagementSettings`, is the
+example of a list-valued one whose validator refuses entries on a fixed deny list).
 
 ## 1. The setting class
 

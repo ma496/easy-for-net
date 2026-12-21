@@ -27,6 +27,13 @@ namespace Backend.Features.FileManagement.Endpoints.Files;
 /// its <c>FileManagement.MaxFileSizeMb</c> allows. An upload made in platform scope is inside nobody's
 /// plan and is held only to the deployment's own payload limit, which caps every upload in any case.
 /// </para>
+/// <para>
+/// After the plan, every upload is held to the file types the scope it is made in allows (the
+/// <c>Files</c> setting, <see cref="FileManagementSettings"/>): one with no extension, a denied or
+/// unlisted extension, or content whose leading bytes do not match its extension is refused with
+/// <see cref="ErrorCodes.FileTypeNotAllowed"/>, named <c>file</c>, and nothing is stored. The content
+/// type recorded is the server's for the extension; the one the client sent is ignored.
+/// </para>
 /// </remarks>
 sealed class FileUploadEndpoint(IFileService fileService,
                                 ITenantContext tenantContext,
@@ -65,7 +72,16 @@ sealed class FileUploadEndpoint(IFileService fileService,
         }
 
         await using var stream = req.File!.OpenReadStream();
-        var fileName = await fileService.UploadAsync(stream, req.File.FileName, req.File.ContentType, req.AccountOwned, ct);
+        string fileName;
+        try
+        {
+            fileName = await fileService.UploadAsync(stream, req.File.FileName, req.AccountOwned, ct);
+        }
+        catch (FileTypeNotAllowedException)
+        {
+            this.ThrowError(x => x.File, ErrorCodes.FileTypeNotAllowed);
+            throw;
+        }
 
         var response = new FileUploadResponse
         {

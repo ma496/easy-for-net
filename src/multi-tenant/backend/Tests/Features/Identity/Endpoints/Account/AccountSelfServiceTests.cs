@@ -257,7 +257,8 @@ public class AccountSelfServiceTests(App app) : TenancyTestsBase(app)
     /// <returns>The status of each call, in order.</returns>
     private async Task<List<HttpStatusCode>> SetAndViewProfileImageAsync(HttpClient client, User account)
     {
-        using var stream = new MemoryStream(Encoding.UTF8.GetBytes($"image of {account.Username}"));
+        // a png's signature first: an upload whose bytes do not match its extension is refused
+        using var stream = new MemoryStream([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, .. Encoding.UTF8.GetBytes($"image of {account.Username}")]);
         var upload = new FileUploadRequest
         {
             File = new FormFile(stream, 0, stream.Length, "file", "avatar.png")

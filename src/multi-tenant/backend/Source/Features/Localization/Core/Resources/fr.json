@@ -274,7 +274,10 @@
       "signupDisabled": "L'inscription est désactivée. Demandez un compte à l'administrateur de la plateforme.",
       "emailSmtpServerRequired": "Un serveur SMTP est requis.",
       "emailSmtpPortInvalid": "Le port SMTP doit être compris entre 1 et 65535.",
-      "emailSenderEmailInvalid": "L'adresse de l'expéditeur doit être une adresse e-mail valide."
+      "emailSenderEmailInvalid": "L'adresse de l'expéditeur doit être une adresse e-mail valide.",
+      "fileTypeNotAllowed": "Ce type de fichier ne peut pas être téléversé.",
+      "fileExtensionInvalid": "Chaque type de fichier doit compter de 1 à 16 lettres minuscules ou chiffres, sans point.",
+      "fileExtensionDenied": "Ce type de fichier ne peut jamais être autorisé, car les navigateurs ou les ordinateurs peuvent l'exécuter."
     }
   },
   "table": {
@@ -772,6 +775,19 @@
         "passwordWillClear": "Sera effacé lors de l'enregistrement",
         "passwordUndo": "Annuler",
         "passwordInheritHint": "Le mot de passe n'est hérité qu'avec le serveur, le port et le nom d'utilisateur. Si vous modifiez l'un d'eux ici sans saisir de mot de passe, aucun mot de passe n'est utilisé."
+      },
+      "files": {
+        "title": "Fichiers",
+        "description": "Les types de fichiers qui peuvent être téléversés. Tout ce qui n’est pas listé est refusé.",
+        "allowedExtensions": "Types de fichiers autorisés",
+        "count": "Types : ${count}",
+        "addPlaceholder": "p. ex. pdf, docx",
+        "add": "Ajouter",
+        "remove": "Retirer ${ext}",
+        "hint": "Saisissez les extensions sans le point. Séparez-en plusieurs par des virgules. Certains types, comme html, svg et js, ne peuvent jamais être autorisés.",
+        "invalid": "« ${ext} » n’est pas une extension valide. Utilisez uniquement des lettres et des chiffres.",
+        "denied": "« ${ext} » ne peut jamais être autorisé, car les navigateurs peuvent l’exécuter comme une page ou un script.",
+        "emptyWarning": "Aucun type de fichier n’est autorisé. Tout téléversement sera refusé."
       }
     }
   },

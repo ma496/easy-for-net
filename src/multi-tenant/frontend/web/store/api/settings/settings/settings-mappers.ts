@@ -1,5 +1,6 @@
 import {
   EmailSettingsDto,
+  FilesSettingsDto,
   SecretSettingState,
   SettingDto,
   SettingJsonValue,
@@ -23,6 +24,7 @@ const read = <T>(dto: SettingDto, name: string, coerce: (value: SettingJsonValue
 
 const asString = (value: SettingJsonValue): string => (typeof value === 'string' ? value : value === null ? '' : String(value))
 const asBoolean = (value: SettingJsonValue): boolean => value === true
+const asStringArray = (value: SettingJsonValue): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [])
 const asNumber = (value: SettingJsonValue): number => (typeof value === 'number' ? value : Number(value))
 
 const readSecret = (dto: SettingDto, name: string): SecretSettingState | null => {
@@ -48,4 +50,10 @@ export const toEmailSettings = (dto: SettingDto): EmailSettingsDto | null => {
 
   if (!smtpServer || !smtpPort || !smtpUsername || !smtpPassword || !senderEmail || !senderName) return null
   return { smtpServer, smtpPort, smtpUsername, smtpPassword, senderEmail, senderName }
+}
+
+/** The `Files` setting as a typed view model, or `null` when the response lacks its property. */
+export const toFilesSettings = (dto: SettingDto): FilesSettingsDto | null => {
+  const allowedExtensions = read(dto, 'allowedExtensions', asStringArray)
+  return allowedExtensions ? { allowedExtensions } : null
 }

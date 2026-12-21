@@ -1,5 +1,6 @@
 using Backend.Features.FileManagement.Core.Entities;
 using Backend.Features.Identity.Core;
+using Backend.Features.Settings.Core;
 
 namespace Backend.Features.FileManagement.Core;
 
@@ -17,8 +18,11 @@ public interface IFileService
     /// Persists the supplied stream and returns the record under which it was saved.
     /// </summary>
     /// <param name="stream">The content to upload.</param>
-    /// <param name="fileName">The original filename, used to derive the stored file's extension.</param>
-    /// <param name="contentType">The MIME content type of the uploaded file.</param>
+    /// <param name="fileName">
+    /// The original filename, whose extension decides the file's type: whether it may be uploaded at
+    /// all, the signature its content must carry, and the content type recorded for it - which is the
+    /// server's, never one a client claims.
+    /// </param>
     /// <param name="accountOwned">
     /// <see langword="true"/> for a file that belongs to the caller's account - a profile image and
     /// the like - which only its owner reads back. <see langword="false"/>, the default, stores an
@@ -26,10 +30,18 @@ public interface IFileService
     /// </param>
     /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
     /// <returns>The identifier and unique filename assigned to the stored file.</returns>
+    /// <remarks>
+    /// Ownership and the file's type are settled before a single byte is written, so a refused upload
+    /// stores nothing. The type is held to the resolved <see cref="FileManagementSettings"/>.
+    /// </remarks>
+    /// <exception cref="FileTypeNotAllowedException">
+    /// The file has no extension, its extension is denied or not allowed, or its leading bytes do not
+    /// carry the signature its extension promises.
+    /// </exception>
     /// <exception cref="UserIdNullException">
     /// The upload is account-owned and there is no authenticated account to own it.
     /// </exception>
-    Task<UploadedFile> UploadAsync(Stream stream, string fileName, string contentType, bool accountOwned = false, CancellationToken cancellationToken = default);
+    Task<UploadedFile> UploadAsync(Stream stream, string fileName, bool accountOwned = false, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Resolves the stored file against the caller and, when that grants access, returns its content
@@ -71,7 +83,8 @@ public interface IFileService
 public class FileService(
     IStorageProvider storageProvider,
     AppDbContext dbContext,
-    ICurrentUserService currentUserService) : IFileService
+    ICurrentUserService currentUserService,
+    ISettingProvider settingProvider) : IFileService
 {
     /// <summary>
     /// The extension of an uploaded file's original name, read the same on every OS: only what follows
@@ -92,27 +105,54 @@ public class FileService(
     }
 
     /// <summary>The longest extension, after its dot, a stored file name keeps.</summary>
-    internal const int MaxExtensionLength = 16;
+    internal const int MaxExtensionLength = FileTypePolicy.MaxExtensionLength;
 
     /// <summary>
-    /// Generates a unique filename from the record's identifier plus the original extension, records
-    /// the file, and delegates persistence of the content to the storage provider.
+    /// The extension of an uploaded file's name in the form the <c>Files</c> setting lists it -
+    /// lowercase with no dot - or an empty string when the name has no extension a stored name keeps.
     /// </summary>
-    public async Task<UploadedFile> UploadAsync(Stream stream, string fileName, string contentType, bool accountOwned = false, CancellationToken cancellationToken = default)
+    /// <param name="fileName">The name the client submitted.</param>
+    /// <returns>The normalized extension, or an empty string.</returns>
+    private static string NormalizedExtensionOf(string fileName)
+    {
+        var extension = ExtensionOf(fileName);
+        return extension.Length == 0 ? string.Empty : extension[1..].ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// Checks the file's type, generates a unique filename from the record's identifier plus the
+    /// original extension in lowercase, records the file with the server's content type for it, and
+    /// delegates persistence of the content to the storage provider.
+    /// </summary>
+    public async Task<UploadedFile> UploadAsync(Stream stream, string fileName, bool accountOwned = false, CancellationToken cancellationToken = default)
     {
         // Ownership is settled before anything is written: an upload that may not be owned fails
         // here, with no orphaned bytes left in storage.
+        var ownerUserId = accountOwned ? RequireCurrentUserId() : (Guid?)null;
+
+        // So is the file's type, from its extension and its leading bytes, never from the type the
+        // client claims: a refused type leaves nothing behind either.
+        var extension = NormalizedExtensionOf(fileName);
+        var settings = await settingProvider.GetAsync<FileManagementSettings>(cancellationToken);
+        if (!FileTypePolicy.IsAllowed(extension, settings.AllowedExtensions))
+        {
+            throw new FileTypeNotAllowedException(extension);
+        }
+
+        var content = await CheckSignatureAsync(stream, extension, cancellationToken);
+
         var id = Guid.NewGuid();
+        var storedName = $"{id}.{extension}";
         var storedFile = new StoredFile
         {
             Id = id,
-            OwnerUserId = accountOwned ? RequireCurrentUserId() : null,
-            FileName = $"{id}{ExtensionOf(fileName)}",
+            OwnerUserId = ownerUserId,
+            FileName = storedName,
             OriginalFileName = fileName,
-            ContentType = contentType
+            ContentType = FileServingPolicy.ContentTypeOf(storedName)
         };
 
-        await storageProvider.SaveAsync(stream, storedFile.FileName, contentType);
+        await storageProvider.SaveAsync(content, storedFile.FileName, storedFile.ContentType);
 
         try
         {
@@ -247,6 +287,41 @@ public class FileService(
         }
 
         return (FileAccessStatus.Granted, storedFile);
+    }
+
+    /// <summary>
+    /// Reads the file's leading bytes and refuses it unless they carry the signature its extension
+    /// promises, then answers a stream that still yields the whole file from its first byte.
+    /// </summary>
+    /// <param name="stream">The uploaded content, positioned at its start.</param>
+    /// <param name="extension">The upload's normalized extension.</param>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>
+    /// <paramref name="stream"/> rewound when it can seek; otherwise a copy of the whole content.
+    /// </returns>
+    /// <exception cref="FileTypeNotAllowedException">The leading bytes do not match.</exception>
+    private static async Task<Stream> CheckSignatureAsync(Stream stream, string extension, CancellationToken cancellationToken)
+    {
+        var header = new byte[FileTypePolicy.SignatureLength];
+        var read = await stream.ReadAtLeastAsync(header, header.Length, throwOnEndOfStream: false, cancellationToken);
+        if (!FileTypePolicy.MatchesSignature(extension, header.AsSpan(0, read)))
+        {
+            throw new FileTypeNotAllowedException(extension);
+        }
+
+        if (stream.CanSeek)
+        {
+            stream.Seek(-read, SeekOrigin.Current);
+            return stream;
+        }
+
+        // A stream that cannot seek cannot give back what was read, so the header and the rest are
+        // joined in memory - the payload limit bounds how much that can be.
+        var copy = new MemoryStream();
+        await copy.WriteAsync(header.AsMemory(0, read), cancellationToken);
+        await stream.CopyToAsync(copy, cancellationToken);
+        copy.Position = 0;
+        return copy;
     }
 
     /// <summary>

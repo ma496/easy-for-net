@@ -1,4 +1,6 @@
 using System.Text.Json.Nodes;
+using Backend.Features.FileManagement.Core;
+using Backend.Features.FileManagement.Core.Entities;
 using Backend.Features.FileManagement.Endpoints.Files;
 using Backend.Features.Seo.Endpoints.Seo;
 using Microsoft.AspNetCore.Http;
@@ -11,6 +13,9 @@ namespace Backend.Tests.Features.Seo;
 /// </summary>
 public class SeoImageTests(App app) : SeoTestsBase(app)
 {
+    /// <summary>A png's signature followed by a little text, so the upload passes the signature check.</summary>
+    private static readonly byte[] _imageBytes = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, .. "image bytes"u8.ToArray()];
+
     [Fact]
     public async Task Serves_An_Image_A_Page_Names()
     {
@@ -25,13 +30,14 @@ public class SeoImageTests(App app) : SeoTestsBase(app)
         response.Content.Headers.ContentDisposition!.DispositionType.Should().Be("inline");
         response.Headers.GetValues("X-Content-Type-Options").Should().Equal("nosniff");
         response.Headers.GetValues("Content-Security-Policy").Should().Equal("sandbox; default-src 'none'");
-        (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Should().Be("image bytes");
+        (await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken)).Should().Equal(_imageBytes);
     }
 
     [Fact]
     public async Task Serves_A_Named_Non_Image_As_An_Attachment()
     {
-        var fileId = await UploadAsync("preview.html", "text/html");
+        // an html upload is refused now, so the row is one stored before uploads were checked
+        var fileId = await StoreLegacyFileAsync("<script>alert(1)</script>"u8.ToArray(), "preview.html", "text/html");
         await CreatePageAsync(new() { Path = NewPath(), OgImageFileId = fileId });
 
         var response = await AnonymousClient().GetAsync($"api/seo/images/{fileId:D}", TestContext.Current.CancellationToken);
@@ -90,18 +96,15 @@ public class SeoImageTests(App app) : SeoTestsBase(app)
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
-    /// <summary>Uploads an application file as the administrator and returns its identifier.</summary>
-    /// <param name="fileName">The original filename to submit.</param>
-    /// <param name="contentType">The content type the client claims.</param>
-    private async Task<Guid> UploadAsync(string fileName = "preview.png", string contentType = "image/png")
+    /// <summary>Uploads a png as the administrator and returns its identifier.</summary>
+    private async Task<Guid> UploadAsync()
     {
-        var bytes = "image bytes"u8.ToArray();
         var request = new FileUploadRequest
         {
-            File = new FormFile(new MemoryStream(bytes), 0, bytes.Length, "file", fileName)
+            File = new FormFile(new MemoryStream(_imageBytes), 0, _imageBytes.Length, "file", "preview.png")
             {
                 Headers = new HeaderDictionary(),
-                ContentType = contentType
+                ContentType = "image/png"
             }
         };
 
@@ -112,5 +115,29 @@ public class SeoImageTests(App app) : SeoTestsBase(app)
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         uploaded.Id.Should().NotBeEmpty();
         return uploaded.Id;
+    }
+
+    /// <summary>
+    /// Stores a file the way an upload made before uploads were checked could have, written straight to
+    /// storage and the database, and returns its identifier.
+    /// </summary>
+    /// <param name="bytes">The content.</param>
+    /// <param name="originalFileName">The name it was uploaded under; its extension is the stored name's.</param>
+    /// <param name="contentType">The content type recorded on the row.</param>
+    private async Task<Guid> StoreLegacyFileAsync(byte[] bytes, string originalFileName, string contentType)
+    {
+        var id = Guid.NewGuid();
+        var storedName = $"{id}{Path.GetExtension(originalFileName)}";
+        await using (var stream = new MemoryStream(bytes))
+        {
+            await Service<IStorageProvider>().SaveAsync(stream, storedName, contentType);
+        }
+
+        DeleteAfterTest(new FileUploadResponse { Id = id, FileName = storedName });
+
+        DbContext.StoredFiles.Add(new StoredFile { Id = id, FileName = storedName, OriginalFileName = originalFileName, ContentType = contentType });
+        await DbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        return id;
     }
 }

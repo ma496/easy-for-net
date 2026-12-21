@@ -33,7 +33,8 @@ is made in each template unless it says otherwise.
   - The validator refuses entries that are not a plain extension (`[a-z0-9]{1,16}`).
   - The validator also refuses any extension on a fixed deny list in code that no setting can lift:
     `html, htm, xhtml, shtml, svg, svgz, xml, xsl, js, mjs, css, swf, exe, dll, bat, cmd, ps1, sh, msi,
-    jar, php, asp, aspx`.
+    jar, php, asp, aspx`, plus the other browser-rendered and runnable types (`xht, xhtm, shtm, mht,
+    mhtml, xslt, cjs, phtml, com, scr, pif, hta, vbs, vbe, jse, wsf, wsh, lnk, reg, cpl, msp`).
 - **Upload validation** in `FileService.UploadAsync` / `FileUploadEndpoint`:
   - A file is refused with a new error code `FileTypeNotAllowed` when either is true:
     - its extension is not in the resolved `AllowedExtensions`;

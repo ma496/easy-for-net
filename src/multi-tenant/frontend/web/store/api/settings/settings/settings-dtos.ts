@@ -17,6 +17,7 @@ export type SettingSource = (typeof SettingSource)[keyof typeof SettingSource]
 export const SettingName = {
   General: 'General',
   Email: 'Email',
+  Files: 'Files',
 } as const
 
 /** A registered setting name. */
@@ -93,4 +94,10 @@ export interface EmailSettingsDto {
   smtpPassword: SecretSettingState
   senderEmail: SettingValueWithSource<string>
   senderName: SettingValueWithSource<string>
+}
+
+/** The `Files` setting, typed: the extensions an upload may have, lowercase with no dot. */
+export interface FilesSettingsDto {
+  /** Replaced whole by a save - an empty list refuses every upload. */
+  allowedExtensions: SettingValueWithSource<string[]>
 }

@@ -21,7 +21,8 @@ as `General` by `GeneralSettingsProvider`, `[AllowOutside]`), which already hold
 `IsEmailVerificationRequired` and the platform-only `IsSignupEnabled`: add a property there, its label under `page.settings.general` (or a
 card of its own in the General tab), rather than a new setting and a new tab. A setting one slice
 owns outright — a group of options about that slice's own behaviour — gets its own class and provider
-in that slice, as below.
+in that slice, as below: `Files` (`FileManagementSettings`, the upload type list) is the example of a
+list-valued one, and of a validator that refuses entries on a fixed deny list no override can lift.
 
 ## 1. The setting class
 

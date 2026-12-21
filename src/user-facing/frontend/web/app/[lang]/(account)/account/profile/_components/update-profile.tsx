@@ -92,7 +92,7 @@ export const UpdateProfile = () => {
           <div className="border-b border-border p-5 sm:p-6">
             <FileUpload
               name="profile-image"
-              accept="image/*"
+              accept=".png,.jpg,.jpeg,.gif,.webp"
               maxSizeBytes={10 * 1024 * 1024}
               forceDelete={false}
               // The avatar belongs to the account rather than to the site's shared content.

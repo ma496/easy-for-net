@@ -226,6 +226,9 @@
       "emailSmtpServerRequired": "必须提供 SMTP 服务器。",
       "emailSmtpPortInvalid": "SMTP 端口必须介于 1 到 65535 之间。",
       "emailSenderEmailInvalid": "发件人邮箱必须是有效的电子邮件地址。",
+      "fileTypeNotAllowed": "无法上传此类型的文件。",
+      "fileExtensionInvalid": "每种文件类型必须是 1 到 16 个小写字母或数字，且不带点。",
+      "fileExtensionDenied": "此文件类型永远不能被允许，因为浏览器或计算机可以运行它。",
       "seoPageNotFound": "未找到这些 SEO 设置。",
       "seoPageAlreadyExists": "该页面已有此语言的 SEO 设置。",
       "invalidJsonLd": "结构化数据不是有效的 JSON。"
@@ -549,6 +552,19 @@
         "passwordWillClear": "保存时将被清除",
         "passwordUndo": "撤销",
         "passwordInheritHint": "密码只会与服务器、端口和用户名一起继承。如果您在此处更改了其中任何一项而未输入密码，则不会使用任何密码。"
+      },
+      "files": {
+        "title": "文件",
+        "description": "可以上传哪些文件类型。未列出的类型一律拒绝。",
+        "allowedExtensions": "允许的文件类型",
+        "count": "类型：${count}",
+        "addPlaceholder": "例如 pdf, docx",
+        "add": "添加",
+        "remove": "移除 ${ext}",
+        "hint": "输入扩展名时不要带点。多个扩展名用逗号分隔。某些类型（如 html、svg 和 js）永远不能允许。",
+        "invalid": "“${ext}”不是有效的扩展名。只能使用字母和数字。",
+        "denied": "“${ext}”永远不能允许，因为浏览器可能将其作为页面或脚本运行。",
+        "emptyWarning": "不允许任何文件类型。所有上传都将被拒绝。"
       },
       "seo": {
         "title": "SEO",

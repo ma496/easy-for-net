@@ -226,6 +226,9 @@
       "emailSmtpServerRequired": "An SMTP server is required.",
       "emailSmtpPortInvalid": "The SMTP port must be between 1 and 65535.",
       "emailSenderEmailInvalid": "The sender email must be a valid email address.",
+      "fileTypeNotAllowed": "This type of file cannot be uploaded.",
+      "fileExtensionInvalid": "Each file type must be 1 to 16 lowercase letters or digits, without a dot.",
+      "fileExtensionDenied": "This file type can never be allowed, because browsers or computers can run it.",
       "seoPageNotFound": "These SEO settings were not found.",
       "seoPageAlreadyExists": "This page already has SEO settings for that language.",
       "invalidJsonLd": "The structured data is not valid JSON."
@@ -549,6 +552,19 @@
         "passwordWillClear": "Will be cleared when you save",
         "passwordUndo": "Undo",
         "passwordInheritHint": "The password is only inherited together with the server, port and username. If you change any of those here without entering a password, no password is used."
+      },
+      "files": {
+        "title": "Files",
+        "description": "Which file types can be uploaded. Anything not listed is refused.",
+        "allowedExtensions": "Allowed file types",
+        "count": "Types: ${count}",
+        "addPlaceholder": "e.g. pdf, docx",
+        "add": "Add",
+        "remove": "Remove ${ext}",
+        "hint": "Enter extensions without the dot. Separate several with commas. Some types, such as html, svg and js, can never be allowed.",
+        "invalid": "“${ext}” is not a valid extension. Use letters and digits only.",
+        "denied": "“${ext}” can never be allowed, because browsers can run it as a page or script.",
+        "emptyWarning": "No file types are allowed. Every upload will be refused."
       },
       "seo": {
         "title": "SEO",

@@ -12,5 +12,6 @@ export type {
   SecretSettingState,
   GeneralSettingsDto,
   EmailSettingsDto,
+  FilesSettingsDto,
 } from './settings/settings-dtos'
-export { findSetting, toGeneralSettings, toEmailSettings } from './settings/settings-mappers'
+export { findSetting, toGeneralSettings, toEmailSettings, toFilesSettings } from './settings/settings-mappers'

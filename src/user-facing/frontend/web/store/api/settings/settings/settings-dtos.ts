@@ -15,6 +15,7 @@ export type SettingSource = (typeof SettingSource)[keyof typeof SettingSource]
 export const SettingName = {
   General: 'General',
   Email: 'Email',
+  Files: 'Files',
   Seo: 'Seo',
 } as const
 
@@ -106,4 +107,10 @@ export interface SeoSettingsDto {
   allowIndexing: SettingValueWithSource<boolean>
   /** Extra `robots.txt` lines, one per line. */
   robotsExtra: SettingValueWithSource<string>
+}
+
+/** The `Files` setting, typed: the extensions an upload may have, lowercase with no dot. */
+export interface FilesSettingsDto {
+  /** Replaced whole by a save - an empty list refuses every upload. */
+  allowedExtensions: SettingValueWithSource<string[]>
 }

@@ -50,6 +50,24 @@ public abstract class FileTestsBase(App app) : UsersTestsBase(app)
     /// </summary>
     protected const string NotesContentType = "text/plain";
 
+    /// <summary>The eight bytes every png begins with.</summary>
+    protected static readonly byte[] PngSignature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+
+    /// <summary>The bytes every pdf begins with.</summary>
+    protected static readonly byte[] PdfSignature = "%PDF-1.7\n"u8.ToArray();
+
+    /// <summary>A zip local file header, which every docx, xlsx and pptx package begins with.</summary>
+    protected static readonly byte[] ZipSignature = [0x50, 0x4B, 0x03, 0x04];
+
+    /// <summary>
+    /// Content that begins with <paramref name="signature"/> and carries <paramref name="text"/> after it,
+    /// so an upload passes the signature check while its bytes still say which upload they came from.
+    /// </summary>
+    /// <param name="signature">The leading bytes of the type the file claims to be.</param>
+    /// <param name="text">The text that follows them.</param>
+    /// <returns>The file's bytes.</returns>
+    protected static byte[] SignedContent(byte[] signature, string text) => [.. signature, .. Encoding.UTF8.GetBytes(text)];
+
     /// <summary>
     /// The storage provider the running host writes through, for asking whether a file's content is
     /// still there - which is not the same question as whether the caller was allowed to have it.
@@ -145,6 +163,39 @@ public abstract class FileTestsBase(App app) : UsersTestsBase(app)
         response.StatusCode.Should().Be(HttpStatusCode.OK, "a test that cannot upload cannot arrange what it asserts on");
 
         return uploaded.FileName;
+    }
+
+    /// <summary>
+    /// Stores a file the way an upload made before uploads were checked could have: any extension, any
+    /// content, and the content type the client claimed - written straight to storage and the database,
+    /// since the upload endpoint no longer accepts such a file.
+    /// </summary>
+    /// <param name="bytes">The content.</param>
+    /// <param name="originalFileName">The name it was uploaded under; its extension is the stored name's.</param>
+    /// <param name="contentType">The content type recorded on the row.</param>
+    /// <returns>The stored file's identifier and name.</returns>
+    /// <remarks>The content is removed from storage when the test tears down.</remarks>
+    protected async Task<(Guid Id, string FileName)> StoreLegacyFileAsync(byte[] bytes, string originalFileName, string contentType)
+    {
+        var id = Guid.NewGuid();
+        var storedName = $"{id}{Path.GetExtension(originalFileName)}";
+        await using (var stream = new MemoryStream(bytes))
+        {
+            await Service<IStorageProvider>().SaveAsync(stream, storedName, contentType);
+        }
+
+        DeleteAfterTest(new FileUploadResponse { Id = id, FileName = storedName });
+
+        DbContext.StoredFiles.Add(new StoredFile
+        {
+            Id = id,
+            FileName = storedName,
+            OriginalFileName = originalFileName,
+            ContentType = contentType
+        });
+        await DbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        return (id, storedName);
     }
 
     /// <summary>

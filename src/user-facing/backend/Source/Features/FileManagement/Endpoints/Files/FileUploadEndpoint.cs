@@ -8,7 +8,11 @@ namespace Backend.Features.FileManagement.Endpoints.Files;
 /// </summary>
 /// <remarks>
 /// Authentication is required. The size of an upload is bounded by <c>Payload:MaximumSize</c> alone,
-/// which the request pipeline enforces before this handler runs.
+/// which the request pipeline enforces before this handler runs. Its type is held to the <c>Files</c>
+/// setting (<see cref="FileManagementSettings"/>): one with no extension, a denied or unlisted
+/// extension, or content whose leading bytes do not match its extension is refused with
+/// <see cref="ErrorCodes.FileTypeNotAllowed"/>, named <c>file</c>, and nothing is stored. The content
+/// type recorded is the server's for the extension; the one the client sent is ignored.
 /// </remarks>
 sealed class FileUploadEndpoint(IFileService fileService) : Endpoint<FileUploadRequest, FileUploadResponse>
 {
@@ -22,7 +26,16 @@ sealed class FileUploadEndpoint(IFileService fileService) : Endpoint<FileUploadR
     public override async Task<FileUploadResponse> ExecuteAsync(FileUploadRequest req, CancellationToken ct)
     {
         await using var stream = req.File!.OpenReadStream();
-        var uploaded = await fileService.UploadAsync(stream, req.File.FileName, req.File.ContentType, req.AccountOwned, ct);
+        UploadedFile uploaded;
+        try
+        {
+            uploaded = await fileService.UploadAsync(stream, req.File.FileName, req.AccountOwned, ct);
+        }
+        catch (FileTypeNotAllowedException)
+        {
+            this.ThrowError(x => x.File, ErrorCodes.FileTypeNotAllowed);
+            throw;
+        }
 
         return new FileUploadResponse
         {

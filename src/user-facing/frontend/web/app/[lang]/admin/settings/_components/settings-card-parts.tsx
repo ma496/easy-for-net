@@ -37,6 +37,8 @@ export const ChangedBadge = () => {
 /** Props for one labelled setting: its input id, label, where the value came from and whether it is edited. */
 interface SettingFieldProps {
   id: string
+  /** An id for the label, for a field whose value is not one input - its list can name the label with `aria-labelledby`. */
+  labelId?: string
   label: string
   marker: SourceMarker
   changed: boolean
@@ -49,11 +51,11 @@ interface SettingFieldProps {
  * One setting property: a label row carrying the source marker (and "Changed" once edited), with the
  * input below it. The input is given the same `id` and no label of its own.
  */
-export const SettingField = ({ id, label, marker, changed, extraBadges, children }: SettingFieldProps) => {
+export const SettingField = ({ id, labelId, label, marker, changed, extraBadges, children }: SettingFieldProps) => {
   return (
     <div className="min-w-0">
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-        <label htmlFor={id} className="mb-0 text-sm font-medium text-foreground">
+        <label id={labelId} htmlFor={id} className="mb-0 text-sm font-medium text-foreground">
           {label}
         </label>
         <div className="flex flex-wrap items-center gap-1">

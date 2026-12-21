@@ -2,27 +2,28 @@
 
 import { useState, type ReactNode } from 'react'
 import { useQueryState, parseAsStringEnum } from 'nuqs'
-import { Mail, Settings2, SlidersHorizontal } from 'lucide-react'
+import { FileCog, Mail, Settings2, SlidersHorizontal } from 'lucide-react'
 import { useTranslation } from '@/i18n'
 import { useAppSelector } from '@/store/hooks'
 import { isAllowed } from '@/lib/utils'
 import { ApiErrorMessages, Loader, Tabs, type TabItem } from '@/components/ui'
 import { Allow } from '@/allow'
-import { findSetting, SettingName, toEmailSettings, toGeneralSettings, useSettingListQuery } from '@/store/api/settings'
+import { findSetting, SettingName, toEmailSettings, toFilesSettings, toGeneralSettings, useSettingListQuery } from '@/store/api/settings'
 import { ownSourceOf } from './settings-form'
 import { GeneralSettingsCard } from './general-settings-card'
 import { EmailSettingsCard } from './email-settings-card'
+import { FilesSettingsCard } from './files-settings-card'
 
 /** The tab of each setting, in the order the strip shows them, kept in the URL so a reload or a shared link lands on the same one. */
-const SETTINGS_TABS = ['general', 'email'] as const
+const SETTINGS_TABS = ['general', 'email', 'files'] as const
 type SettingsTab = (typeof SETTINGS_TABS)[number]
-const TAB_ICONS: Record<SettingsTab, ReactNode> = { general: <SlidersHorizontal />, email: <Mail /> }
-const TAB_DEFAULT_LABELS: Record<SettingsTab, string> = { general: 'General', email: 'Email' }
+const TAB_ICONS: Record<SettingsTab, ReactNode> = { general: <SlidersHorizontal />, email: <Mail />, files: <FileCog /> }
+const TAB_DEFAULT_LABELS: Record<SettingsTab, string> = { general: 'General', email: 'Email', files: 'Files' }
 
 /**
  * Client-side shell for `/settings`: the scope notice (which tenant, or the platform, is being
  * edited, and whether the caller may change it) and a tab per known setting in a fixed order -
- * General, then Email. A setting the API does not declare has no tab; one
+ * General, Email, then Files. A setting the API does not declare has no tab; one
  * it declares that this screen does not know is ignored, and a `tab` in the URL naming a setting not
  * shown falls back to the first one. Every card is its own form and is remounted, keyed by a counter,
  * after its overrides are reset, so it re-seeds from the freshly fetched values.
@@ -82,8 +83,10 @@ export const SettingsManager = () => {
     const general = generalDto ? toGeneralSettings(generalDto) : null
     const emailDto = findSetting(data.items, SettingName.Email)
     const email = emailDto ? toEmailSettings(emailDto) : null
+    const filesDto = findSetting(data.items, SettingName.Files)
+    const files = filesDto ? toFilesSettings(filesDto) : null
 
-    if (!general && !email) {
+    if (!general && !email && !files) {
       return (
         <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-border bg-surface px-6 py-14 text-center shadow-xs">
           <span className="grid size-12 place-content-center rounded-xl bg-surface-2 text-muted-foreground">
@@ -103,6 +106,9 @@ export const SettingsManager = () => {
       ),
       email: email && (
         <EmailSettingsCard key={`${SettingName.Email}:${resetKeys.Email ?? 0}`} settings={email} ownSource={ownSource} canUpdate={canUpdate} onReset={remountAfterReset(SettingName.Email)} />
+      ),
+      files: files && (
+        <FilesSettingsCard key={`${SettingName.Files}:${resetKeys.Files ?? 0}`} settings={files} ownSource={ownSource} canUpdate={canUpdate} onReset={remountAfterReset(SettingName.Files)} />
       ),
     }
     const shown = SETTINGS_TABS.filter((candidate) => panels[candidate])
