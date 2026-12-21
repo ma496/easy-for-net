@@ -83,7 +83,7 @@ public class CustomizeAppSettingsTests
 
     /// <summary>
     /// Tests that every project seeds its administrators with the fixed local password the generated
-    /// CLAUDE.md names - the same in all three files, so the tests sign in with what Development seeds -
+    /// AGENTS.md names - the same in all three files, so the tests sign in with what Development seeds -
     /// and that Development and Testing connect with the docker-compose.yml password while the tracked
     /// appsettings.json keeps its placeholder.
     /// </summary>

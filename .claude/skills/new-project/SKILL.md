@@ -69,15 +69,17 @@ What you get — the same layout whichever template you chose:
 - The Docker files: `docker-compose.yml` (development PostgreSQL and Redis),
   `docker-compose.prod.yml`, `docker-compose.coolify.yml`, `.env.docker.example` and `docker/` — the
   user-facing template's own single-domain versions of the last four.
-- `CLAUDE.md` and the agentic layer: `.claude` (agents, commands, hooks, `settings.json`, status
-  line, skills, `memory/README.md`) — both written for the chosen template: a multi-tenant project has
+- `AGENTS.md` (the guide Claude Code, Codex and OpenCode read; `CLAUDE.md` imports it and adds what
+  only Claude Code has) and the agentic layer: `.claude` (agents, commands, hooks, `settings.json`,
+  status line, skills, `memory/README.md`) with its Codex and OpenCode copies (`.agents`, `.codex`,
+  `.opencode`, `opencode.json`) — all written for the chosen template: a multi-tenant project has
   no `seo` skill, a user-facing one no `multi-tenancy` or `feature-management` skill —, `scripts/`
   (gate, verify, the dev stack), and an empty `specs/` skeleton — `specs/{README,TEMPLATE}.md`
   (the git-ignored `.tasks/` and `.claude/memory/lessons/` appear when they are first written).
 
 Namespaces, project file names, `InternalsVisibleTo`, the `ReflectionCache.AddFrom…` call, the
-package names (web and root), `agentic.config.json`'s `project.name`, the app's display name and the
-`.claude` markdown are rewritten to the project name. The generator does **not** run `pnpm install`
+package names (web and root), `agentic.config.json`'s `project.name`, the app's display name, the
+`.claude` markdown and its Codex and OpenCode copies are rewritten to the project name. The generator does **not** run `pnpm install`
 or `dotnet ef`. It prints the seeded administrators' generated password and the next steps when done.
 
 ## Post-create setup
@@ -153,7 +155,7 @@ Run these from the new project's root.
    `http://localhost:3000/admin`.
 
    The password sits in the `Seed` section of `appsettings.json` and the Development/Testing files, the
-   same in every project and applied only when an account is created; the project's `CLAUDE.md` names
+   same in every project and applied only when an account is created; the project's `AGENTS.md` names
    the accounts for browser testing. Production seeds them with the random `SEED_ADMIN_PASSWORD` from
    the root `.env`, and the API refuses `Admin#123` outside Development/Testing.
 6. **Run the web app.**
@@ -209,7 +211,7 @@ Run these from the new project's root.
 
 ## Then
 
-The generated project's `CLAUDE.md`, `.claude/skills` and `specs/README.md` carry the code guides and
+The generated project's `AGENTS.md`, `.claude/skills` and `specs/README.md` carry the code guides and
 the spec-driven workflow: `/spec <what you want built>` writes a spec, `/spec-plan specs/<name>.md`
 splits it into tasks, and `/spec-build specs/<name>.md` builds them. Review `agentic.config.json` — `project.workflow` (`solo`, or `team`
 when several developers share the repository), `project.branch` / `project.baseBranch`,

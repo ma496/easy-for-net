@@ -80,7 +80,8 @@ function buildTarget() {
 // --- what each step can be broken by ---------------------------------------------------
 // A path belongs in a step's list when a change to it can make that step fail. Reads across
 // areas count: the web's locale tests read the API's resource files, the tool's tests read
-// the template's appsettings.json, and the hooks import the engine's config reader.
+// the template's appsettings.json and lay out the agentic layer (with its copies, a template's
+// overlay and the sync script) as the generator does, and the hooks import the engine's config reader.
 const DOTNET_SHARED = [
   /^global\.json$/,
   /^[^/]+\.slnx?$/,
@@ -89,7 +90,17 @@ const DOTNET_SHARED = [
   /^\.editorconfig$/,
 ];
 const DOTNET = [...apps.map((a) => a.backendRe), ...DOTNET_SHARED];
-const TOOL_PATHS = [/^tool\//, /^global\.json$/, /^[^/]+\.slnx?$/, ...apps.map((a) => a.appSettingsRe)];
+const TOOL_PATHS = [
+  /^tool\//,
+  /^global\.json$/,
+  /^[^/]+\.slnx?$/,
+  ...apps.map((a) => a.appSettingsRe),
+  /^\.(?:claude|agents|codex|opencode)\//,
+  /^(?:opencode|agentic\.config)\.json$/,
+  /^\.mcp\.json$/,
+  /^scripts\//,
+  /^src\/[^/]+\/overlay\//,
+];
 // The engine tests also read the agentic layer's instruction files (harness-neutral wording) and
 // every AGENTS.md (whether Codex can read them whole).
 const ENGINE = [/^scripts\//, /^agentic\.config\.json$/, /^package(-lock)?\.json$/, /^\.mcp\.json$/, /^\.claude\/(commands|agents|skills)\//, /(^|\/)AGENTS\.md$/];
@@ -179,7 +190,7 @@ const steps = [
     name: "agents sync",
     cmd: "node",
     args: ["scripts/agents-sync.mjs", "--check"],
-    watches: [/^\.claude\//, /^\.agents\//, /^\.codex\//, /^\.opencode\//, /^opencode\.json$/, /^\.mcp\.json$/, /(^|\/)AGENTS\.md$/, /^agentic\.config\.json$/, /^scripts\/(agents-sync\.mjs|lib\/(agents-sync|harness-config)\.mjs)$/],
+    watches: [/^\.claude\//, /^\.agents\//, /^\.codex\//, /^\.opencode\//, /^opencode\.json$/, /^src\/[^/]+\/overlay\/\.(?:claude|agents|codex|opencode)\//, /^\.mcp\.json$/, /(^|\/)AGENTS\.md$/, /^agentic\.config\.json$/, /^scripts\/(agents-sync\.mjs|lib\/(agents-sync|harness-config)\.mjs)$/],
   },
   ...apps.map((app) => ({
     area: "web",

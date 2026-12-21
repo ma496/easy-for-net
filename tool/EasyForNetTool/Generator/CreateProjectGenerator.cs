@@ -31,7 +31,7 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
 
     /// <summary>
     /// The seeded administrators' password in Development and Testing - fixed, and named in the
-    /// generated <c>CLAUDE.md</c> and <c>README.md</c>, so an agent testing in a browser can sign in.
+    /// generated <c>AGENTS.md</c> and <c>README.md</c>, so an agent testing in a browser can sign in.
     /// The API refuses it outside Development and Testing (<c>SeedSetting.LocalPassword</c>).
     /// </summary>
     internal const string LocalAdminPassword = "Admin#123";
@@ -48,7 +48,7 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
     /// Development and Testing connect with the <c>docker-compose.yml</c> default password, so the
     /// project runs against <c>docker compose up -d</c> as generated; the tracked
     /// <c>appsettings.json</c> keeps its <c>{password}</c> placeholder. The administrators' password is
-    /// the same in every project so the generated <c>CLAUDE.md</c> can name it for browser testing; the
+    /// the same in every project so the generated <c>AGENTS.md</c> can name it for browser testing; the
     /// API refuses to start on it outside Development and Testing, and the production stacks seed with
     /// the random <c>SEED_ADMIN_PASSWORD</c> from the root <c>.env</c> instead.
     /// </remarks>
@@ -373,17 +373,15 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
             CopyDirectory($"{versionedTemplateDir}/docker", $"{targetPath}/docker", true);
             CopyDirectory($"{versionedTemplateDir}/.config", $"{targetPath}/.config", true);
             CopyDirectory($"{versionedTemplateDir}/.vscode", $"{targetPath}/.vscode", true);
-            // the new-project and template-maintenance skills describe working on the template
-            // repository itself, so they are of no use inside a generated project; the lessons
-            // recorded here are about the template repository too
-            // the template's excluded skills describe something it does not have (tenancy, plans)
-            CopyDirectory($"{versionedTemplateDir}/.claude", $"{targetPath}/.claude", true, ["new-project", "template-maintenance", "lessons", .. template.ExcludedSkills]);
-            WriteEmbeddedFile(template.ClaudeResource, Path.Combine(targetPath, "CLAUDE.md"));
+            // the agentic layer for Claude Code (.claude) and its Codex and OpenCode copies
+            CopyAgentLayer(versionedTemplateDir, targetPath, template);
+            WriteEmbeddedFile(template.AgentsResource, Path.Combine(targetPath, "AGENTS.md"));
+            WriteEmbeddedFile(ProjectTemplate.ClaudeResource, Path.Combine(targetPath, "CLAUDE.md"));
             WriteEmbeddedFile(template.ReadmeResource, Path.Combine(targetPath, "README.md"));
             // the documents, the web app's server-side API address and the launch profile name the ports this project runs on
             foreach (var file in new[]
                      {
-                         Path.Combine(targetPath, "CLAUDE.md"), Path.Combine(targetPath, "README.md"),
+                         Path.Combine(targetPath, "AGENTS.md"), Path.Combine(targetPath, "CLAUDE.md"), Path.Combine(targetPath, "README.md"),
                          Path.Combine(webTargetPath, ".env.development"),
                          Path.Combine(backendTargetPath, "Source", "Properties", "launchSettings.json"),
                      })
@@ -396,6 +394,7 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
             // skills that describe it) replaces them, before the markdown under .claude is rewritten
             ApplyOverlay(templateSourcePath, targetPath);
             await WriteAppsAsync(Path.Combine(targetPath, "agentic.config.json"), template);
+            await PruneSyncManifestAsync(targetPath, AgentLayerExclusions(template));
 
             Console.WriteLine("Customizing project files...");
             var (backendProjectName, backendProjectRootNamespace) = Helpers.GetProjectInfo(backendProjectTargetPath);
@@ -436,14 +435,13 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
             // the workspace scripts name the project in the session banner and the status line
             await JsonPropertyUpdater.UpdateJsonPropertyAsync(Path.Combine(targetPath, "package.json"), "name", kebabCaseProjectName);
             await JsonPropertyUpdater.UpdateJsonPropertyAsync(Path.Combine(targetPath, "agentic.config.json"), "project.name", kebabCaseProjectName);
-            // update CLAUDE.md and README.md
+            // update AGENTS.md, CLAUDE.md and README.md
+            await ReplaceInFile(Path.Combine(targetPath, "AGENTS.md"), @"EasyForNet\.slnx", $@"{pascalCaseProjectName}.slnx");
             await ReplaceInFile(Path.Combine(targetPath, "CLAUDE.md"), @"EasyForNet\.slnx", $@"{pascalCaseProjectName}.slnx");
             await ReplaceInFile(Path.Combine(targetPath, "README.md"), @"\{\{Name\}\}", pascalCaseProjectName);
             await ReplaceInFile(Path.Combine(targetPath, "README.md"), @"\{\{name\}\}", kebabCaseProjectName);
-            // update the skill guides, which reference the template's namespaces and solution file
-            var claudeSkillsPath = Path.Combine(targetPath, ".claude");
-            await ReplaceInFiles(claudeSkillsPath, $@"{Regex.Escape(backendProjectRootNamespace)}\.", $@"{pascalCaseProjectName}.", ".md");
-            await ReplaceInFiles(claudeSkillsPath, @"EasyForNet\.slnx", $@"{pascalCaseProjectName}.slnx", ".md");
+            // update the skill guides and their copies, which reference the template's namespaces and solution file
+            await RewriteAgentDocsAsync(targetPath, backendProjectRootNamespace, pascalCaseProjectName);
 
             // The component example pages (ProjectTemplate.ExamplePagesPath) ship only on request; the code that exists for
             // them elsewhere - their nav and search entries, their platform route prefix - sits between
@@ -489,12 +487,14 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
             var solutionPath = Path.Combine(targetPath, $"{pascalCaseProjectName}.slnx");
             await ExecuteCommand("dotnet", $"new sln -n {pascalCaseProjectName} -o \"{Path.GetDirectoryName(solutionPath)}\" -f slnx");
 
-            // Add projects to solution
+            // Add projects to solution, each one alone: the SDK otherwise also adds the projects a test
+            // project references (--include-references defaults to true), under another solution
+            // folder, and then refuses the API project it already holds
             var projectFiles = Directory.GetFiles(backendTargetPath, "*.csproj", SearchOption.AllDirectories);
             foreach (var projectFile in projectFiles)
             {
                 Console.WriteLine($"Adding project: {Path.GetFileName(projectFile)}");
-                await ExecuteCommand("dotnet", $"sln \"{solutionPath}\" add \"{projectFile}\"");
+                await ExecuteCommand("dotnet", $"sln \"{solutionPath}\" add --include-references false \"{projectFile}\"");
             }
 
             // the spec commands read diffs and commit task by task, so the project starts as a repository with one commit
@@ -697,6 +697,96 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
                 var newTargetDir = Path.Combine(targetDir, subDir.Name);
                 CopyDirectory(subDir.FullName, newTargetDir, true, ignoreDirectories, overwrite);
             }
+        }
+    }
+
+    /// <summary>
+    /// The folders of the agentic layer: <c>.claude</c>, the source, and the Codex and OpenCode copies
+    /// <c>pnpm agents:sync</c> writes from it.
+    /// </summary>
+    internal static readonly string[] AgentLayerDirectories = [".claude", ".agents", ".codex", ".opencode"];
+
+    /// <summary>
+    /// The directory names left out of every folder of the agentic layer, at any depth: the
+    /// <c>new-project</c> and <c>template-maintenance</c> skills describe working on the template
+    /// repository itself, the <c>lessons</c> recorded here are about it too, and the template's
+    /// excluded skills describe something it does not have (tenancy, plans). The same names drop a
+    /// skill's Codex copy under <c>.agents/skills</c>.
+    /// </summary>
+    internal static string[] AgentLayerExclusions(ProjectTemplate template) =>
+        ["new-project", "template-maintenance", "lessons", .. template.ExcludedSkills];
+
+    /// <summary>
+    /// Copies the agentic layer - <c>.claude</c>, its committed Codex and OpenCode copies
+    /// (<c>.agents</c>, <c>.codex</c>, <c>.opencode</c>, <c>opencode.json</c>) - with
+    /// <see cref="AgentLayerExclusions"/> left out of each. No Node runs here: the copies are the
+    /// committed ones, and a template's overlay carries the copies of the files it replaces.
+    /// </summary>
+    /// <param name="templateDir">The template repository's root.</param>
+    /// <param name="targetPath">The generated project's root.</param>
+    /// <param name="template">The template the project is generated from.</param>
+    internal static void CopyAgentLayer(string templateDir, string targetPath, ProjectTemplate template)
+    {
+        var excluded = AgentLayerExclusions(template);
+        foreach (var dir in AgentLayerDirectories)
+            CopyDirectory(Path.Combine(templateDir, dir), Path.Combine(targetPath, dir), true, excluded);
+        CopyFiles(templateDir, targetPath, "opencode.json");
+    }
+
+    /// <summary>
+    /// Drops from the sync manifest (<c>.agents/agents-sync.json</c>) every file it lists under a
+    /// directory <paramref name="excludedNames"/> names, which <see cref="CopyAgentLayer"/> left out,
+    /// so the project's own <c>pnpm agents:sync --check</c> finds the manifest it would write. The
+    /// manifest is written back as <c>JSON.stringify(manifest, null, 2)</c> writes it.
+    /// </summary>
+    /// <param name="targetPath">The generated project's root.</param>
+    /// <param name="excludedNames">The directory names left out of the agentic layer.</param>
+    internal static async Task PruneSyncManifestAsync(string targetPath, IReadOnlyCollection<string> excludedNames)
+    {
+        var manifestPath = Path.Combine(targetPath, ".agents", "agents-sync.json");
+        if (!File.Exists(manifestPath))
+            return;
+        var manifest = JsonNode.Parse(await File.ReadAllTextAsync(manifestPath))!.AsObject();
+        if (manifest["files"] is not JsonArray files)
+            return;
+        foreach (var entry in files.ToList())
+        {
+            var path = entry?.GetValue<string>();
+            if (path is not null && path.Split('/').SkipLast(1).Any(excludedNames.Contains))
+                files.Remove(entry);
+        }
+        await File.WriteAllTextAsync(manifestPath, ToNodeJson(manifest));
+    }
+
+    /// <summary>
+    /// <paramref name="node"/> as Node's <c>JSON.stringify(node, null, 2)</c> writes it, with a final
+    /// newline: two-space indentation, <c>"key": value</c>, an empty object or array as <c>{}</c> or
+    /// <c>[]</c>, and nothing but what JSON requires escaped.
+    /// </summary>
+    internal static string ToNodeJson(JsonNode node)
+    {
+        var options = new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, NewLine = "\n" };
+        return node.ToJsonString(options) + "\n";
+    }
+
+    /// <summary>
+    /// Rewrites the template's root namespace (<c>Backend.</c>) and solution file name
+    /// (<c>EasyForNet.slnx</c>) to the project's in the agentic layer's documents: markdown under
+    /// <c>.claude</c>, and markdown and TOML under its copies, so each copy still reads as the sync
+    /// would write it from the rewritten source.
+    /// </summary>
+    /// <param name="targetPath">The generated project's root.</param>
+    /// <param name="oldRootNamespace">The template's root namespace.</param>
+    /// <param name="pascalCaseProjectName">The project's name, its new root namespace.</param>
+    internal static async Task RewriteAgentDocsAsync(string targetPath, string oldRootNamespace, string pascalCaseProjectName)
+    {
+        foreach (var dir in AgentLayerDirectories)
+        {
+            var path = Path.Combine(targetPath, dir);
+            if (!Directory.Exists(path))
+                continue;
+            await ReplaceInFiles(path, $@"{Regex.Escape(oldRootNamespace)}\.", $@"{pascalCaseProjectName}.", ".md", ".toml");
+            await ReplaceInFiles(path, @"EasyForNet\.slnx", $@"{pascalCaseProjectName}.slnx", ".md", ".toml");
         }
     }
 

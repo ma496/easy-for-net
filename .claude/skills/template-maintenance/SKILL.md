@@ -29,7 +29,7 @@ the generator rewrites that list to the single generated entry (`WriteAppsAsync`
 `agentic.config.json` are written `^src/(?:[^/]+/)?backend/…` so they match both layouts.
 
 What a template does differently from the shared root lives in `ProjectTemplate` (the skills it
-leaves out, its embedded `CLAUDE.md`/`README.md`, its development hosts, the seeded accounts printed
+leaves out, its embedded `AGENTS.md`/`README.md`, its development hosts, the seeded accounts printed
 after generation, its example pages' path) and in
 `src/<template>/overlay/`, whose files replace the shared root files at the same relative path
 (`ApplyOverlay`, run before the `.claude` markdown rewrite). A new template is a directory under
@@ -38,11 +38,11 @@ and its projects in `EasyForNet.slnx`.
 
 | | `multi-tenant` | `user-facing` |
 | --- | --- | --- |
-| Embedded files | `new-project-claude.md`, `new-project-readme.md` | `user-facing-claude.md`, `user-facing-readme.md` |
+| Embedded files | `new-project-agents.md`, `new-project-readme.md` | `user-facing-agents.md`, `user-facing-readme.md` |
 | Skills left out | `seo` | `multi-tenancy`, `feature-management` |
 | Dev hosts | `app.localhost`, `default.localhost` | `localhost` |
 | Example pages | `app/[lang]/(app)/ui` | `app/[lang]/admin/ui` |
-| Overlay | none | `.claude` agents, commands and skills describing the single-tenant app; single-domain `.env.docker.example`, `docker-compose.prod.yml`, `docker-compose.coolify.yml`, `docker/Caddyfile{,.coolify}` |
+| Overlay | none | `.claude` agents, commands and skills describing the single-tenant app, with their Codex and OpenCode copies; single-domain `.env.docker.example`, `docker-compose.prod.yml`, `docker-compose.coolify.yml`, `docker/Caddyfile{,.coolify}` |
 
 ## The version ↔ tag contract
 
@@ -83,21 +83,27 @@ would want. The templates share no code, so a fix that applies to both is made i
   project already took; the same set goes to `WriteDockerEnvAsync` and `CustomizeAppSettingsAsync`, so
   `.env`, every connection string (PostgreSQL, Hangfire, Redis) and the `Web` origins of
   `appsettings.json` / `appsettings.Development.json` agree, and `WriteDevPortsAsync` rewrites the
-  default ports in the generated `CLAUDE.md`, `README.md`, web `.env.development` and
+  default ports in the generated `AGENTS.md`, `CLAUDE.md`, `README.md`, web `.env.development` and
   `launchSettings.json`
 - root files `.editorconfig`, `.gitignore`, `.gitattributes`, `global.json`, `package.json`,
   `agentic.config.json`, `docker-compose.yml`, `docker-compose.prod.yml`, `docker-compose.coolify.yml`
   (what `pnpm deploy:vps` points Coolify at), `.env.docker.example`, `.mcp.json`,
   `.envrc` (direnv: exports the chosen GitHub account's token as `GH_TOKEN`) (`CopyFiles` throws if one is missing)
-- directories `.config`, `.vscode`, `docker`, `scripts` (whole), and `.claude` minus any directory named
-  `new-project`, `template-maintenance` or `lessons`, and the template's `ExcludedSkills`
-- `CLAUDE.md` and `README.md`, written from the template's embedded resources
-  (`ProjectTemplate.ClaudeResource` / `ReadmeResource`: `new-project-claude.md` and
-  `new-project-readme.md` for multi-tenant, `user-facing-claude.md` and `user-facing-readme.md` for
-  user-facing, all in `tool/EasyForNetTool/`; `{{Name}}` / `{{name}}` replaced with the project name)
+- directories `.config`, `.vscode`, `docker`, `scripts` (whole), and the agentic layer
+  (`CopyAgentLayer`): `.claude` and its Codex and OpenCode copies `.agents`, `.codex` and `.opencode`,
+  each minus any directory named `new-project`, `template-maintenance` or `lessons`, and the template's
+  `ExcludedSkills` (`AgentLayerExclusions`), with `opencode.json`
+- `AGENTS.md` and `README.md`, written from the template's embedded resources
+  (`ProjectTemplate.AgentsResource` / `ReadmeResource`: `new-project-agents.md` and
+  `new-project-readme.md` for multi-tenant, `user-facing-agents.md` and `user-facing-readme.md` for
+  user-facing, all in `tool/EasyForNetTool/`; `{{Name}}` / `{{name}}` replaced with the project name),
+  and `CLAUDE.md` from the shared `project-claude.md` (`ProjectTemplate.ClaudeResource`), which imports
+  `AGENTS.md` and adds what only Claude Code has
 - the template's `overlay/`, applied over the copied root files, and `apps` in `agentic.config.json`
   rewritten to the single generated entry (`WriteAppsAsync`); the template's `ExcludedSkills` are also
-  dropped from `agentic.config.json`
+  dropped from `agentic.config.json`, and every file left out of the agentic layer from the sync
+  manifest `.agents/agents-sync.json` (`PruneSyncManifestAsync`), so the project's own
+  `pnpm agents:sync --check` passes as generated
 - **`specs/` as an empty skeleton** (`CopySpecsSkeleton`): `specs/README.md` and `specs/TEMPLATE.md`,
   with no `.gitkeep` anywhere. `/spec-plan` creates the git-ignored `.tasks/` (`doing/`, `done/`,
   `failed/`) when it first writes a task, and the first lesson creates `.claude/memory/lessons/`;
@@ -117,8 +123,28 @@ A new file under `scripts/` ships automatically; one under `specs/` or `docs/` d
 
 **Inside `.claude` the rule inverts.** `CopyDirectory` excludes by directory *name* at any depth, so
 anything added under `.claude` — a new skill, agent, command or hook — ships with no generator
-change. To keep something template-only, add its directory name to that exclusion array (and pick a
+change. To keep something template-only, add its directory name to `AgentLayerExclusions` (and pick a
 name no shipped directory uses) or put it outside `.claude`.
+
+## The Codex and OpenCode copies
+
+`.claude/` is the one place skills, agents and commands are edited. `pnpm agents:sync` writes their
+Codex and OpenCode copies (`.agents/skills/`, `.codex/agents/`, `.opencode/agents/`,
+`.opencode/commands/`), the two harnesses' configuration (`.codex/config.toml`,
+`.codex/rules/project.rules`, `opencode.json`) and the manifest `.agents/agents-sync.json`, all
+committed; `pnpm agents:sync --check` is a gate step, and the path guard refuses a hand edit of a
+copy. The generator runs no Node: it copies the committed copies with the same exclusions as
+`.claude`, prunes the manifest, and rewrites their markdown and TOML as it rewrites `.claude`'s.
+
+A template's overlay replaces some `.claude` files, so it carries their copies too: the sync writes
+them into `src/<template>/overlay/` (`.agents/skills/…`, `.codex/agents/…`, `.opencode/…`) beside their
+sources, owns everything in those folders, and reports an overlay that would change anything else (a
+new skill or agent, an agent's tools, the manifest), since a generated project takes that from the root.
+After editing an overlay's `.claude` file, run `pnpm agents:sync` and commit both.
+`AgentLayerTests` lays out each template's agentic layer as the generator does and runs the sync's
+`--check` in it, so a copy that would not match fails the tool tests.
+
+`.codex/hooks.json` and `.opencode/plugins/efn-guards.js` are hand-written and ship as they are.
 
 ## What gets rewritten
 
@@ -143,14 +169,15 @@ name no shipped directory uses) or put it outside `.claude`.
 - The display name: `Easy\s+For\s+Net` in every `.json` under the web app and in the API's shipped
   translation resources (`Features/Localization/Core/Resources/*.json`) becomes the name in title
   case.
-- Markdown under `.claude`: `Backend.` → `<Name>.` and `EasyForNet.slnx` → `<Name>.slnx`. Keep
+- Markdown under `.claude`, and markdown and TOML under `.agents`, `.codex` and `.opencode`
+  (`RewriteAgentDocsAsync`): `Backend.` → `<Name>.` and `EasyForNet.slnx` → `<Name>.slnx`. Keep
   namespace references there `Backend.`-qualified so the rewrite catches them (a sentence ending in
   the bare word "Backend" also matches).
-- The generated `CLAUDE.md` gets **only** the `EasyForNet.slnx` rewrite, so
-  `new-project-claude.md` must not name `Backend.` namespaces or `Backend.csproj`; it uses
+- The generated `AGENTS.md` and `CLAUDE.md` get **only** the `EasyForNet.slnx` rewrite, so
+  `new-project-agents.md` must not name `Backend.` namespaces or `Backend.csproj`; it uses
   generic forms (`<RootNamespace>.Features.X`, `--project src/backend/Source`).
 
-Everything else is byte-for-byte: non-markdown files under `.claude`, `scripts/`,
+Everything else is byte-for-byte: non-markdown files under `.claude` (and other than markdown and TOML under its copies), `scripts/`,
 `agentic.config.json`, `specs/`, `docs/`. Keep namespaces, the solution file name and project file
 names out of them — they address the solution by globbing the root `*.slnx` and the API by directory
 (`src/backend/Source`, `src/backend/Tests`).
@@ -215,19 +242,20 @@ the file does not have — so the user-facing `Seed:AdminPassword` keeps the `Ad
 `appsettings.json` ships with, and renaming a `Seed` key in either template must be mirrored in the
 generator. `SeedSetting.LocalPassword` is the value startup refuses outside Development/Testing. Tests
 sign in with these through `TestUsers.AdminPassword` (and `PlatformAdminPassword` in multi-tenant),
-and `new-project`, `CLAUDE.md`, both templates' embedded `CLAUDE.md`/`README.md` and the root READMEs
+and `new-project`, `AGENTS.md`, both templates' embedded `AGENTS.md`/`README.md` and the root READMEs
 document them, with the sign-in hosts, for browser testing. Change them in all places together.
 
 ## Documentation that ships
 
-The architecture is described in this repo's `CLAUDE.md` (the multi-tenant template) and in each
-template's embedded `CLAUDE.md` — `tool/EasyForNetTool/new-project-claude.md` (multi-tenant) and
-`user-facing-claude.md` (user-facing) — plus the skills under `.claude/skills` and the user-facing
-overlay's `.claude` files. **Any architecture change written into `CLAUDE.md` must also be written
-into `new-project-claude.md`, and into `user-facing-claude.md` when the user-facing template has the
+The architecture is described in this repo's `AGENTS.md` (the multi-tenant template) and in each
+template's embedded `AGENTS.md` — `tool/EasyForNetTool/new-project-agents.md` (multi-tenant) and
+`user-facing-agents.md` (user-facing) — plus the skills under `.claude/skills` and the user-facing
+overlay's `.claude` files. What only Claude Code has is in `CLAUDE.md`, which imports `AGENTS.md`;
+a generated project's is the shared `project-claude.md`. **Any architecture change written into `AGENTS.md` must also be written
+into `new-project-agents.md`, and into `user-facing-agents.md` when the user-facing template has the
 same code** — they are separate files, and nothing copies one into another. The same holds for a
 shared skill or agent that the user-facing overlay replaces: change both copies. The embedded files
-differ from `CLAUDE.md` on purpose in: their opening (project layout rather than this repository),
+differ from `AGENTS.md` on purpose in: their opening (project layout rather than this repository),
 generic namespace forms, no tool commands, the git-init note for the spec commands, and no
 `new-project` / `template-maintenance` entries in their skill lists. Keep all of them purely
 operational: no provenance or origin statements. The embedded files are compiled into the tool, so a

@@ -63,7 +63,7 @@ When the change is a flow a person walks through in the web app — a form, a si
 that filters, a page that saves — and the lead gave you the addresses from `pnpm stack up`,
 walk it in the browser. The browser is shared by every agent in the session, so use it only
 when the lead has given you those addresses. That happens after the UI review has finished
-with it, and no other agent is driving it then. Sign in with the account from the "Local sign-in" table in `CLAUDE.md`,
+with it, and no other agent is driving it then. Sign in with the account from the "Local sign-in" table in `AGENTS.md`,
 then try the first use, the error path (a wrong value, an empty field) and a reload. Check
 `browser_console_messages` and `browser_network_requests` for failures the page hides.
 Screenshot what proves the result. Save it in the folder `pnpm stack up` printed, passing the

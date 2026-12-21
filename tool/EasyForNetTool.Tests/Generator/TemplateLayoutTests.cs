@@ -96,7 +96,7 @@ public class TemplateLayoutTests
     }
 
     /// <summary>
-    /// Tests that the tool carries each template's CLAUDE.md and README.md, which the generator writes
+    /// Tests that the tool carries each template's AGENTS.md and README.md, and the shared CLAUDE.md, which the generator writes
     /// out by resource name: a missing one would fail only when a project is created.
     /// </summary>
     [Theory]
@@ -108,7 +108,8 @@ public class TemplateLayoutTests
         var assembly = typeof(CreateProjectGenerator).Assembly;
         var names = assembly.GetManifestResourceNames();
 
-        Assert.Contains($"EasyForNetTool.{template.ClaudeResource}", names);
+        Assert.Contains($"EasyForNetTool.{template.AgentsResource}", names);
+        Assert.Contains($"EasyForNetTool.{ProjectTemplate.ClaudeResource}", names);
         Assert.Contains($"EasyForNetTool.{template.ReadmeResource}", names);
     }
 

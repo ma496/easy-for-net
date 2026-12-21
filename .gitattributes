@@ -18,3 +18,8 @@ package.json text eol=lf
 .envrc text eol=lf
 docker/** text eol=lf
 src/*/overlay/docker/** text eol=lf
+# A template overlay's agentic files and their copies, compared byte for byte like the root's.
+src/*/overlay/.claude/** text eol=lf
+src/*/overlay/.agents/** text eol=lf
+src/*/overlay/.codex/** text eol=lf
+src/*/overlay/.opencode/** text eol=lf

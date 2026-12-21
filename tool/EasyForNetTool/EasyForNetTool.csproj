@@ -17,12 +17,14 @@
 
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="" />
-    <!-- Shipped inside the tool and written out as CLAUDE.md when a project is created. -->
-    <EmbeddedResource Include="new-project-claude.md" LogicalName="EasyForNetTool.new-project-claude.md" />
+    <!-- Shipped inside the tool and written out as AGENTS.md, the guide every agent harness reads, when a project is created. -->
+    <EmbeddedResource Include="new-project-agents.md" LogicalName="EasyForNetTool.new-project-agents.md" />
+    <!-- Written out as every project's CLAUDE.md: it imports AGENTS.md and adds what only Claude Code has. -->
+    <EmbeddedResource Include="project-claude.md" LogicalName="EasyForNetTool.project-claude.md" />
     <!-- Written out as README.md when a project is created; {{Name}} and {{name}} are replaced with the project name. -->
     <EmbeddedResource Include="new-project-readme.md" LogicalName="EasyForNetTool.new-project-readme.md" />
     <!-- The same pair for a project made from the user-facing template (efn cp -t user-facing). -->
-    <EmbeddedResource Include="user-facing-claude.md" LogicalName="EasyForNetTool.user-facing-claude.md" />
+    <EmbeddedResource Include="user-facing-agents.md" LogicalName="EasyForNetTool.user-facing-agents.md" />
     <EmbeddedResource Include="user-facing-readme.md" LogicalName="EasyForNetTool.user-facing-readme.md" />
   </ItemGroup>
 

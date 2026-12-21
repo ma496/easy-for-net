@@ -1,5 +1,5 @@
 Make the agentic layer work in Codex and OpenCode as well as Claude Code
-Status: building
+Status: done
 
 Today every part of the agentic layer — instructions, skills, subagents, slash commands, guards,
 MCP servers, permissions, session start-up — is wired for Claude Code alone. A developer opening

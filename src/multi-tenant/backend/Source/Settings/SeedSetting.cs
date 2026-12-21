@@ -12,7 +12,7 @@ public class SeedSetting
 {
     /// <summary>
     /// The password the administrators are seeded with in Development and Testing. It is documented
-    /// in <c>CLAUDE.md</c> so a browser test can sign in, which is why startup refuses it everywhere else.
+    /// in <c>AGENTS.md</c> so a browser test can sign in, which is why startup refuses it everywhere else.
     /// </summary>
     public const string LocalPassword = "Admin#123";
 

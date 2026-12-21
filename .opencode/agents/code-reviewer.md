@@ -29,7 +29,7 @@ git diff HEAD --stat
 `??` path in full — an unreviewed new endpoint is an unreviewed change.
 
 Read the task brief you were given alongside the diff, and the repository's own guide
-(`CLAUDE.md` and the nested one nearest the files that changed). A change that is correct
+(`AGENTS.md` and the nested one nearest the files that changed). A change that is correct
 but does something other than what the brief asked for is a finding, not a pass.
 
 ## What actually matters here, in order

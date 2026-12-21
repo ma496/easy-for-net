@@ -6,7 +6,7 @@ description: "Review the working-tree diff against this repo's conventions — r
 
 Review the uncommitted diff (`git diff` and `git diff --staged`, plus untracked files).
 
-Read `CLAUDE.md`, the nested guide nearest the changed files, and `project.conventions` in
+Read `AGENTS.md`, the nested guide nearest the changed files, and `project.conventions` in
 `agentic.config.json` first — those are the rules this repository actually holds itself to,
 and they are the ones a generic review misses.
 

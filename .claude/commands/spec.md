@@ -54,7 +54,7 @@ shape:
   makes for each. Leave it out when there is nothing open.
 
 One file per feature. Do not write tasks; `/spec-plan` writes them to `.tasks/`. Do not repeat
-conventions `CLAUDE.md` already states. Do not commit it.
+conventions `AGENTS.md` already states. Do not commit it.
 
 ## 4. Hand it over, then stop
 

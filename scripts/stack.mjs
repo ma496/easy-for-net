@@ -365,7 +365,7 @@ function printUrls(record) {
   for (const url of record.urls ?? []) console.log(`  ${url}`);
   console.log("");
   console.log(`Save screenshots as ${shots}/<name>.png (browser_take_screenshot filename: the whole path).`);
-  console.log("Sign in with the accounts in the \"Local sign-in\" table of CLAUDE.md.");
+  console.log("Sign in with the accounts in the \"Local sign-in\" table of AGENTS.md.");
   console.log("Close the browser (browser_close) when the check is done, then run `pnpm stack down`.");
 }
 

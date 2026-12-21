@@ -70,7 +70,7 @@ Depends-on: <NN, NN — omit the line when nothing blocks the task>
 ```
 
 Keep each task to what a builder needs; do not repeat the spec's whole scope in every task,
-and do not repeat `CLAUDE.md`.
+and do not repeat `AGENTS.md`.
 
 Then change the spec's `Status:` line to `Status: planned` (add it as the second line if it is
 missing). Do not add a `## Tasks` section to the spec.

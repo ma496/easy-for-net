@@ -311,3 +311,38 @@ export function diffAgainstDisk(wanted, previous, read) {
   const remove = previous.filter((p) => !wanted.has(p) && removable(p) && read(p) !== null);
   return { write, remove, foreign };
 }
+
+/** The generated folders that mirror one `.claude` file each (everything else is built from several). */
+export const MIRROR_ROOTS = [".agents/skills/", ".codex/agents/", ".opencode/agents/", ".opencode/commands/"];
+
+/**
+ * The mirrors a template overlay must carry. An overlay (`src/<template>/overlay/` in the template
+ * repository) replaces some `.claude` files in the projects generated from it, and the generator
+ * copies the committed mirrors rather than running the sync, so the overlay carries the mirrors
+ * of what it replaces: every file whose copy differs once its sources stand in for the root's.
+ *
+ * Anything else the overlay would change (the manifest, `opencode.json`, the Codex config) is a
+ * problem: a generated project takes those from the root, so its sync check would fail.
+ *
+ * @param {{ skills: Map<string, Map<string, Buffer|string>>, agents: Map<string, string>, commands: Map<string, string> }} base
+ *   the root's `.claude` sources
+ * @param {{ skills: Map<string, Map<string, Buffer|string>>, agents: Map<string, string>, commands: Map<string, string> }} overlay
+ *   the overlay's `.claude` sources: a skill file replaces that file only, an agent or command the whole file
+ * @param {object} rest  the other `plan` sources (mcpJson, settingsText, deniedMcpTools, projectDocMaxBytes)
+ * @returns {{ files: Map<string, Buffer|string>, problems: string[] }}  paths relative to the overlay
+ */
+export function overlayMirrors(base, overlay, rest = {}) {
+  const skills = new Map([...base.skills].map(([name, entries]) => [name, new Map(entries)]));
+  for (const [name, entries] of overlay.skills) skills.set(name, new Map([...(skills.get(name) ?? []), ...entries]));
+  const before = plan({ ...rest, ...base });
+  const after = plan({ ...rest, skills, agents: new Map([...base.agents, ...overlay.agents]), commands: new Map([...base.commands, ...overlay.commands]) });
+  const problems = [...after.problems];
+  const files = new Map();
+  for (const [path, contents] of after.files) {
+    const was = before.files.get(path);
+    if (was !== undefined && Buffer.compare(Buffer.from(was), Buffer.from(contents)) === 0) continue;
+    if (MIRROR_ROOTS.some((r) => path.startsWith(r))) files.set(path, contents);
+    else problems.push(`the overlay changes ${path}, which a generated project takes from the root; keep the overlay to files that replace a root file of the same name, with the same tools.`);
+  }
+  return { files, problems };
+}

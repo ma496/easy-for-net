@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -10,6 +10,7 @@ import {
   isReadOnly,
   MANIFEST,
   openCodePermissions,
+  overlayMirrors,
   parseFrontmatter,
   plan,
   toCodexAgent,
@@ -171,6 +172,50 @@ test("plan: skills byte for byte, both copies of each agent and command, and the
   assert.deepEqual(JSON.parse(files.get(MANIFEST)), manifest);
 });
 
+test("overlay: carries the mirrors of the files it replaces, and nothing it leaves alone", () => {
+  const base = {
+    skills: new Map([["commit", new Map([["SKILL.md", "root skill"], ["notes.md", "root notes"]])], ["seo", new Map([["SKILL.md", "seo"]])]]),
+    agents: new Map([["code-reviewer", REVIEWER], ["backend-engineer", ENGINEER]]),
+    commands: new Map([["spec-build", COMMAND]]),
+  };
+  const overlay = {
+    skills: new Map([["commit", new Map([["SKILL.md", "overlay skill"]])]]),
+    agents: new Map([["backend-engineer", ENGINEER.replace("Build it.", "Build the site.")]]),
+    commands: new Map([["spec-build", COMMAND.replace("$ARGUMENTS", "$ARGUMENTS for the site")]]),
+  };
+  const { files, problems } = overlayMirrors(base, overlay);
+  assert.deepEqual(problems, []);
+  assert.deepEqual(
+    [...files.keys()].sort(),
+    [
+      ".agents/skills/commit/SKILL.md",
+      ".agents/skills/spec-build/SKILL.md",
+      ".codex/agents/backend-engineer.toml",
+      ".opencode/agents/backend-engineer.md",
+      ".opencode/commands/spec-build.md",
+    ],
+  );
+  assert.equal(files.get(".agents/skills/commit/SKILL.md"), "overlay skill");
+  assert.match(files.get(".codex/agents/backend-engineer.toml"), /Build the site\./);
+
+  // the same file again changes no mirror
+  assert.equal(overlayMirrors(base, { skills: new Map([["seo", new Map([["SKILL.md", "seo"]])]]), agents: new Map(), commands: new Map() }).files.size, 0);
+});
+
+test("overlay: a change a generated project would take from the root instead is a problem", () => {
+  const base = { skills: new Map(), agents: new Map([["backend-engineer", ENGINEER]]), commands: new Map() };
+  const none = { skills: new Map(), agents: new Map(), commands: new Map() };
+  // a new skill, a new agent, an agent losing its edit tools: each changes the manifest
+  for (const overlay of [
+    { ...none, skills: new Map([["extra", new Map([["SKILL.md", "x"]])]]) },
+    { ...none, agents: new Map([["new-agent", ENGINEER.replace("backend-engineer", "new-agent")]]) },
+    { ...none, agents: new Map([["backend-engineer", ENGINEER.replace("Edit, Write, ", "")]]) },
+  ]) {
+    const { problems } = overlayMirrors(base, overlay);
+    assert.ok(problems.some((p) => p.includes(MANIFEST)), JSON.stringify(problems));
+  }
+});
+
 test("plan: a command named like a skill, or an agent naming itself otherwise, is a problem", () => {
   const { problems } = plan({
     skills: new Map([["check", new Map([["SKILL.md", "x"]])]]),
@@ -254,6 +299,59 @@ test("--check passes on the committed mirrors and fails on a stale or hand-edite
     assert.ok(readFileSync(join(copy, ".claude", "settings.json"), "utf8").includes('"mcp__redis__flushall"'));
     assert.match(readFileSync(join(copy, ".codex", "config.toml"), "utf8"), /"flushall"\]/);
     assert.ok(readFileSync(join(copy, "opencode.json"), "utf8").includes('"redis_flushall"'));
+
+    // A template's overlay carries the mirrors of the .claude files it replaces, written and checked
+    // like the root's; a hand edit or a leftover copy there fails the check too.
+    const overlay = join(copy, "src", "multi-tenant", "overlay");
+    cpSync(join(REPO_ROOT, ".claude", "skills", "commit"), join(overlay, ".claude", "skills", "commit"), { recursive: true });
+    const overlaySkill = join(overlay, ".claude", "skills", "commit", "SKILL.md");
+    writeFileSync(overlaySkill, `${readFileSync(overlaySkill, "utf8")}\nFor this template.\n`);
+    const missing = run(copy);
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /missing {2}src\/multi-tenant\/overlay\/\.agents\/skills\/commit\/SKILL\.md/);
+    spawnSync("node", [join(copy, "scripts", "agents-sync.mjs")], { encoding: "utf8" });
+    assert.equal(run(copy).status, 0);
+    assert.equal(readFileSync(join(overlay, ".agents", "skills", "commit", "SKILL.md"), "utf8"), readFileSync(overlaySkill, "utf8"));
+    writeFileSync(join(overlay, ".agents", "skills", "commit", "SKILL.md"), "hand edit\n");
+    assert.equal(run(copy).status, 1);
+    mkdirSync(join(overlay, ".codex", "agents"), { recursive: true });
+    writeFileSync(join(overlay, ".codex", "agents", "left-over.toml"), "x\n");
+    assert.match(run(copy).stderr, /stale {4}src\/multi-tenant\/overlay\/\.codex\/agents\/left-over\.toml/);
+    spawnSync("node", [join(copy, "scripts", "agents-sync.mjs")], { encoding: "utf8" });
+    assert.equal(run(copy).status, 0);
+    // with its .claude gone, the overlay's copies are stale, not left to ship
+    rmSync(join(overlay, ".claude"), { recursive: true });
+    assert.match(run(copy).stderr, /stale {4}src\/multi-tenant\/overlay\/\.agents\/skills\/commit\/SKILL\.md/);
+    spawnSync("node", [join(copy, "scripts", "agents-sync.mjs")], { encoding: "utf8" });
+    assert.equal(run(copy).status, 0);
+    assert.ok(!existsSync(join(overlay, ".agents", "skills", "commit")), "the emptied folders go too");
+
+    // An app whose path climbs out of the repository names an overlay the sync never writes or empties.
+    const outside = mkdtempSync(join(tmpdir(), "agents-sync-outside-"));
+    try {
+      const outsideOverlay = join(outside, "overlay");
+      mkdirSync(join(outsideOverlay, ".codex", "agents"), { recursive: true });
+      writeFileSync(join(outsideOverlay, ".codex", "agents", "keep.toml"), "not the sync's\n");
+      cpSync(join(REPO_ROOT, ".claude", "skills", "commit"), join(outsideOverlay, ".claude", "skills", "commit"), { recursive: true });
+      const relOut = join(outside, "backend").split("\\").join("/");
+      const hostile = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const original = JSON.stringify(hostile, null, 2);
+      for (const backend of [`${"../".repeat(12)}${relOut.replace(/^\/+/, "")}`, relOut, "src/../../x/backend"]) {
+        hostile.apps = [...JSON.parse(original).apps, { name: "hostile", backend, web: "src/x/web" }];
+        writeFileSync(cfgPath, JSON.stringify(hostile, null, 2));
+        for (const args of [["--check"], []]) {
+          const r = spawnSync("node", [join(copy, "scripts", "agents-sync.mjs"), ...args], { encoding: "utf8" });
+          assert.equal(r.status, 1, `${backend} ${args}`);
+          assert.match(r.stderr, /is not inside the repository/);
+        }
+      }
+      assert.equal(readFileSync(join(outsideOverlay, ".codex", "agents", "keep.toml"), "utf8"), "not the sync's\n");
+      assert.ok(!existsSync(join(outsideOverlay, ".agents")), "nothing written outside the repository");
+      writeFileSync(cfgPath, original);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+    assert.equal(run(copy).status, 0);
 
     rmSync(join(copy, ".claude", "agents", "code-reviewer.md"));
     spawnSync("node", [join(copy, "scripts", "agents-sync.mjs")], { encoding: "utf8" });

@@ -27,7 +27,7 @@ instead of trusting it.
 - 🏗️ **Architected** – vertical feature slices, one file per endpoint, and slice isolation enforced by architecture tests.
 - ⚡ **Optimized** – lean projected queries, compile-time mapping, Redis sessions, background jobs and a scale-out-ready real-time hub.
 - 🔒 **Secured** – server-side sessions revoked the moment access changes, tenant isolation from the session (multi-tenant), hierarchical permissions, guard hooks that block destructive commands.
-- 🎯 **Consistent** – a `CLAUDE.md`, 20+ skills and 7 specialist agents, written for the template you chose, teach every session the same conventions; reviewers sign off before anything is committed.
+- 🎯 **Consistent** – an `AGENTS.md`, 20+ skills and 7 specialist agents, written for the template you chose, teach every session the same conventions; reviewers sign off before anything is committed.
 - 🧠 **Learns as it builds** – when a change hits a trap the guides do not mention, the lesson goes in `.claude/memory/lessons/`, and later work in the same area reads it first, so the project gets smarter with every task instead of rediscovering the same pitfalls.
 
 ## Quick Start

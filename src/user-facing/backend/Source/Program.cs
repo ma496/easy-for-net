@@ -30,7 +30,7 @@ if (!bld.Environment.IsDevelopment() &&
 {
     throw new InvalidOperationException("Auth:Jwt:Key must be supplied through secure configuration outside development and testing.");
 }
-// The local administrator's password is published in CLAUDE.md, so a deployment must seed with its own
+// The local administrator's password is published in AGENTS.md, so a deployment must seed with its own
 // (the production stack passes SEED_ADMIN_PASSWORD as Seed__AdminPassword).
 if (!bld.Environment.IsDevelopment() &&
     !bld.Environment.IsEnvironment("Testing") &&

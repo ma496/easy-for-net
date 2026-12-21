@@ -9,10 +9,10 @@
  * not write. It writes through the filesystem, not an agent's edit tool, so the path guard that
  * refuses a hand edit of a generated file does not stop it.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
-import { diffAgainstDisk, MANIFEST, plan } from "./lib/agents-sync.mjs";
-import { assertValidConfig, config, REPO_ROOT } from "./lib/project-config.mjs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, posix, relative, sep } from "node:path";
+import { diffAgainstDisk, MANIFEST, MIRROR_ROOTS, overlayMirrors, plan } from "./lib/agents-sync.mjs";
+import { APPS, assertValidConfig, config, REPO_ROOT } from "./lib/project-config.mjs";
 import { scriptArgs } from "./lib/proc.mjs";
 
 assertValidConfig(config);
@@ -44,15 +44,20 @@ function markdownIn(dir) {
   return out;
 }
 
-const skills = new Map();
-const skillsDir = at(".claude/skills");
-if (existsSync(skillsDir)) {
-  for (const entry of readdirSync(skillsDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-    if (!entry.isDirectory()) continue;
-    const dir = join(skillsDir, entry.name);
-    skills.set(entry.name, new Map(filesUnder(dir).map((rel) => [rel, readFileSync(join(dir, ...rel.split("/")))])));
+/** The skills, agents and commands of a `.claude` folder. */
+function readSources(claudeDir) {
+  const skills = new Map();
+  const skillsDir = join(claudeDir, "skills");
+  if (existsSync(skillsDir)) {
+    for (const entry of readdirSync(skillsDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!entry.isDirectory()) continue;
+      const dir = join(skillsDir, entry.name);
+      skills.set(entry.name, new Map(filesUnder(dir).map((rel) => [rel, readFileSync(join(dir, ...rel.split("/")))])));
+    }
   }
+  return { skills, agents: markdownIn(join(claudeDir, "agents")), commands: markdownIn(join(claudeDir, "commands")) };
 }
+const sources = readSources(at(".claude"));
 
 let mcpJson = {};
 if (existsSync(at(".mcp.json"))) {
@@ -66,15 +71,45 @@ if (existsSync(at(".mcp.json"))) {
 const SETTINGS = ".claude/settings.json";
 const settingsText = existsSync(at(SETTINGS)) ? readFileSync(at(SETTINGS), "utf8") : null;
 
-const { files, problems, settings, skipped } = plan({
-  skills,
-  agents: markdownIn(at(".claude/agents")),
-  commands: markdownIn(at(".claude/commands")),
+const rest = {
   mcpJson,
   settingsText,
   deniedMcpTools: config.hooks?.deniedMcpTools ?? {},
   projectDocMaxBytes: config.harnesses?.codex?.projectDocMaxBytes ?? 131072,
-});
+};
+const { files, problems, settings, skipped } = plan({ ...sources, ...rest });
+
+/** Whether a forward-slash path is relative, never climbs, and (where it exists) resolves inside the repository. */
+function insideRepo(p) {
+  if (posix.isAbsolute(p) || /^[A-Za-z]:/.test(p) || p.split("/").some((s) => s === "..")) return false;
+  let existing = at(p);
+  while (!existsSync(existing)) existing = dirname(existing);
+  const real = realpathSync(existing);
+  const rootReal = realpathSync(root);
+  return real === rootReal || real.startsWith(rootReal + sep);
+}
+
+// A template's overlay (`<app>/../overlay/`, beside its backend and web folders) replaces some
+// .claude files in the projects generated from it. The generator copies committed mirrors, so the
+// overlay carries the mirrors of what it replaces; they are written and checked here like the root's.
+const overlays = [];
+for (const app of APPS) {
+  const overlay = posix.join(posix.dirname(String(app.backend ?? "")), "overlay");
+  if (!app.backend || overlays.some((o) => o.dir === overlay)) continue;
+  // The sync writes and removes files there, so the overlay must lie inside this repository: an app
+  // path that climbs out of it (or a symlink that leads out, at the overlay or at one of its copy
+  // folders) is refused, never followed.
+  if (![overlay, ...MIRROR_ROOTS.map((r) => `${overlay}/${r}`)].every(insideRepo)) {
+    problems.push(`${app.name ?? app.backend}: its overlay ${overlay} is not inside the repository, so the sync will not write there; give apps[].backend a path inside it`);
+    continue;
+  }
+  // an overlay with mirrors but no .claude left is still visited, so its copies are removed
+  if (![".claude/", ...MIRROR_ROOTS].some((r) => existsSync(at(`${overlay}/${r}`)))) continue;
+  const mirrors = overlayMirrors(sources, readSources(at(`${overlay}/.claude`)), rest);
+  for (const p of mirrors.problems) problems.push(`${overlay}: ${p}`);
+  for (const [p, c] of mirrors.files) files.set(`${overlay}/${p}`, c);
+  overlays.push({ dir: overlay });
+}
 if (problems.length > 0) {
   for (const p of problems) console.error(`agents:sync: ${p}`);
   process.exit(1);
@@ -90,8 +125,12 @@ if (existsSync(at(MANIFEST))) {
   }
 }
 
+// Everything in an overlay's mirror folders is the sync's own (nobody writes there by hand, and the
+// root manifest does not list it), so it is overwritten freely and a copy no longer needed is removed.
+const overlayOwned = overlays.flatMap(({ dir }) => MIRROR_ROOTS.flatMap((root) => filesUnder(at(`${dir}/${root}`)).map((rel) => `${dir}/${root}${rel}`)));
 const read = (p) => (existsSync(at(p)) && statSync(at(p)).isFile() ? readFileSync(at(p)) : null);
-const { write, remove, foreign } = diffAgainstDisk(files, previous, read);
+const { write, remove, foreign } = diffAgainstDisk(files, [...previous, ...overlayOwned], read);
+for (const p of overlayOwned) if (!files.has(p)) remove.push(p);
 
 if (foreign.length > 0) {
   console.error("agents:sync: these files are in the way and were not written by the sync, so it will not overwrite them:");
@@ -123,8 +162,10 @@ for (const p of write) {
 }
 for (const p of remove) {
   rmSync(at(p), { force: true });
-  // Drop directories the removal left empty, below the top-level folder (`.agents`, `.codex`, `.opencode`).
-  const top = at(p.split("/")[0]);
+  // Drop directories the removal left empty, below the top-level folder (`.agents`, `.codex`, `.opencode`,
+  // or the same folder in an overlay).
+  const overlay = overlays.find((o) => p.startsWith(`${o.dir}/`));
+  const top = at(overlay ? `${overlay.dir}/${p.slice(overlay.dir.length + 1).split("/")[0]}` : p.split("/")[0]);
   let dir = dirname(at(p));
   while (dir.startsWith(top) && dir !== top && existsSync(dir) && readdirSync(dir).length === 0) {
     rmdirSync(dir);

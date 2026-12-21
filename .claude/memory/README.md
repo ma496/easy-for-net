@@ -1,6 +1,6 @@
 # .claude/memory — what earlier work learned
 
-Everything else the agents read is *static*: `CLAUDE.md` states the conventions, a skill
+Everything else the agents read is *static*: `AGENTS.md` states the conventions, a skill
 states a procedure, a spec states one feature. None of it changes because a change went badly.
 This directory is the part that does.
 
@@ -39,7 +39,7 @@ every change.
 - **The bar is a future *unrelated* change.** Record something only if a change with a
   different subject would trip on it too. "The build failed because I had a typo" is not a
   lesson.
-- **Never duplicate a `CLAUDE.md`.** Conventions belong in the guides. Memory is for what
+- **Never duplicate an `AGENTS.md`.** Conventions belong in the guides. Memory is for what
   the guides do not say and somebody had to find out the hard way. When a lesson turns out to
   be a convention, move it into the guide and delete the lesson.
 - **One title, one file.** Refine an existing lesson rather than adding a near-duplicate.

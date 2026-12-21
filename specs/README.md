@@ -88,7 +88,7 @@ Three things matter more than length:
 3. **Say how you will know it is done.** `pnpm verify` is assumed. Add the specific tests and
    the things you would check by hand.
 
-Conventions are already in `CLAUDE.md`. Do not repeat them here.
+Conventions are already in `AGENTS.md`. Do not repeat them here.
 
 ## Order
 

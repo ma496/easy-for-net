@@ -36,7 +36,7 @@ a new page or component is a `??` file that `git diff` alone never shows, so rea
 ### Look at it in the browser
 
 The lead gives you the addresses `pnpm stack up` printed (one per host, such as the platform's
-and a tenant's). Sign in with the account from the "Local sign-in" table in `CLAUDE.md` that
+and a tenant's). Sign in with the account from the "Local sign-in" table in `AGENTS.md` that
 can reach the changed screen, then open the changed screen and **look at it**:
 
 - `browser_navigate` to it, and `browser_snapshot` to read what rendered

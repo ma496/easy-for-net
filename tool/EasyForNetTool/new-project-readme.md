@@ -2,7 +2,7 @@
 
 An **ASP.NET 11 (FastEndpoints)** API in `src/backend` and a **Next.js 16** web app in
 `src/frontend/web`, generated with [EasyForNet](https://easyfornet.com).
-`CLAUDE.md` describes the architecture and `.claude/skills` holds a step-by-step guide for each recurring task.
+`AGENTS.md` describes the architecture and `.claude/skills` holds a step-by-step guide for each recurring task.
 The full documentation is at [easyfornet.com/docs](https://easyfornet.com/docs).
 
 ## Quick Start
@@ -104,6 +104,9 @@ Then set up the shells you use:
   lives, the token sits there in plain text, readable by your user account, as well as in the
   keyring. If that is not acceptable on a machine, don't choose an account there
   (`git config --unset agentic.githubAccount`): the hook then writes nothing.
+- **Codex and OpenCode**: start them with `pnpm agent codex [its arguments]` or
+  `pnpm agent opencode`, which put the token in the harness's environment only, never on its command
+  line. OpenCode's project plugin also gives it to every shell it starts, so a plain `opencode` works too.
 - **Git Bash (Windows) or zsh/bash (macOS)**: the committed `.envrc`, through
   [direnv](https://direnv.net). Once per machine:
 
@@ -188,6 +191,32 @@ Each task is verified, reviewed and committed on its own, and its file moves fro
 a decision, moving it to `.tasks/failed/` with the reason, and picks up where it stopped when you run it
 again. Nothing is pushed or merged. `specs/README.md` explains the format (`specs/TEMPLATE.md` is a
 worked example), and `agentic.config.json` says which agent owns which paths.
+
+### Using Codex or OpenCode
+
+The same agents, commands, skills and guards work in Codex CLI and in OpenCode (its 2.x line). They
+read copies that `pnpm agents:sync` writes from `.claude/`, which are committed: `.agents/skills/`,
+`.codex/` and `.opencode/`, with `opencode.json` and `.codex/config.toml` carrying the MCP servers and
+the permissions.
+
+- **Install it** if you have not: Codex CLI with `npm install -g @openai/codex` (0.179 or later, for
+  the hooks), OpenCode with `npm install -g opencode-ai` (2.x, for the project plugin). Either one
+  signs in on first start.
+- **Start it from the project root**, where it finds `AGENTS.md` (the guide every harness reads), the
+  MCP servers and the guards.
+- **Codex:** trust the project when it asks, then review and turn on its hooks in `/hooks`. Until then
+  the guards in `.codex/hooks.json` do not run. A command is a skill there: `$spec-build specs/invoices.md`
+  rather than `/spec-build specs/invoices.md`.
+- **OpenCode:** the guards run through the project plugin `.opencode/plugins/efn-guards.js`, with
+  nothing to set up, and the commands keep their `/name`.
+- **GitHub account:** `pnpm agent codex [its arguments]` (or `pnpm agent opencode`) starts the harness
+  as the account this clone chose (see "GitHub account" above). OpenCode's plugin also sets it for each
+  shell, so a plain `opencode` works too.
+- **Claude Code only:** the status line, and the `opus` model each agent names. Codex and OpenCode
+  subagents run on their own default model.
+- **Edit `.claude/`, never a copy.** After changing a skill, an agent or a command, run
+  `pnpm agents:sync` and commit both. `pnpm agents:sync --check`, part of the gate, fails when a copy
+  no longer matches, and the guards refuse a hand edit of one.
 
 ## Production (Docker)
 

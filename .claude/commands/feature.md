@@ -36,7 +36,7 @@ Delegate to the specialist that owns each area — the `departments` map in
 `agentic.config.json` says which. Use several in parallel only when the pieces are genuinely
 independent; a schema change and the queries reading it are not.
 
-Honour the rules in `CLAUDE.md` and `project.conventions`.
+Honour the rules in `AGENTS.md` and `project.conventions`.
 
 ## 5. Verify
 
