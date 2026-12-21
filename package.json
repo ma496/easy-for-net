@@ -19,6 +19,8 @@
     "stack": "node scripts/stack.mjs",
     "owes": "node scripts/owes.mjs",
     "agents:sync": "node scripts/agents-sync.mjs",
+    "agents:enable": "node scripts/agents-enable.mjs enable",
+    "agents:disable": "node scripts/agents-enable.mjs disable",
     "agent": "node scripts/agent.mjs",
     "pr": "node scripts/open-pr.mjs",
     "deploy:vps": "node scripts/deploy-vps.mjs"
