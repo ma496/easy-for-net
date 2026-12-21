@@ -14,10 +14,12 @@ Two layers, both `[AllowOutside]` so other features may depend on them:
 
 - `IStorageProvider` — the physical backend (`SaveAsync`, `GetAsync`, `DeleteAsync`, `Exists`). It
   knows nothing about tenants. `LocalStorageProvider` writes to `<ContentRoot>/uploads`, rejecting
-  any name that is not a bare filename or that would escape the folder.
+  any name that is not a bare filename (a `/` or `\` is refused on every OS) or that would escape
+  the folder.
 - `IFileService` — the application-level API:
   - `UploadAsync(stream, fileName, contentType, accountOwned = false, ct)` → the stored name
-    (`{Guid}{extension}`), after recording a `StoredFile` row.
+    (`{Guid}{extension}`, the extension kept only when it is a dot and up to 16 ASCII letters or
+    digits, `FileService.ExtensionOf`), after recording a `StoredFile` row.
   - `DownloadAsync(fileName, ct)` → `FileDownloadResult { Status, Content, ContentType, OriginalFileName }`.
   - `DeleteAsync(fileName, ct)` → `FileDeleteResult { Status }`.
 
@@ -52,7 +54,7 @@ Under the `file-management` prefix (`FileGroup`):
 | `GET /file-management/{fileName}` | streams via `Send.StreamAsync`; authenticated, no permission — attribution is the check |
 | `DELETE /file-management/{fileName}` | `Permissions(Allow.File_Delete)`, returns `Send.NoContentAsync` |
 
-`{fileName}` must be a bare file name (validator: `fileName == Path.GetFileName(fileName)`).
+`{fileName}` must be a bare file name (validator: no `/` or `\` on any OS, and `fileName == Path.GetFileName(fileName)`).
 
 ### Referencing a file from your feature
 
