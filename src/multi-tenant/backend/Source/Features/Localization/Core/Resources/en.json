@@ -276,6 +276,7 @@
       "emailSmtpPortInvalid": "The SMTP port must be between 1 and 65535.",
       "emailSenderEmailInvalid": "The sender email must be a valid email address.",
       "fileTypeNotAllowed": "This type of file cannot be uploaded.",
+      "profileImageInvalid": "This image cannot be used as your profile picture. Upload a picture of your own.",
       "fileExtensionInvalid": "Each file type must be 1 to 16 lowercase letters or digits, without a dot.",
       "fileExtensionDenied": "This file type can never be allowed, because browsers or computers can run it."
     }

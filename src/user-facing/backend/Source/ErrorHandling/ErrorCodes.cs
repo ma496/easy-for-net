@@ -44,6 +44,7 @@ public static class ErrorCodes
     public static readonly ErrorCode EmailSmtpPortInvalid = new("emailSmtpPortInvalid");
     public static readonly ErrorCode EmailSenderEmailInvalid = new("emailSenderEmailInvalid");
     public static readonly ErrorCode FileTypeNotAllowed = new("fileTypeNotAllowed");
+    public static readonly ErrorCode ProfileImageInvalid = new("profileImageInvalid");
     public static readonly ErrorCode FileExtensionInvalid = new("fileExtensionInvalid");
     public static readonly ErrorCode FileExtensionDenied = new("fileExtensionDenied");
     public static readonly ErrorCode SeoPageNotFound = new("seoPageNotFound");

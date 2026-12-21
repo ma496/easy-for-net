@@ -227,6 +227,7 @@
       "emailSmtpPortInvalid": "Le port SMTP doit être compris entre 1 et 65535.",
       "emailSenderEmailInvalid": "L'adresse de l'expéditeur doit être une adresse e-mail valide.",
       "fileTypeNotAllowed": "Ce type de fichier ne peut pas être téléversé.",
+      "profileImageInvalid": "Cette image ne peut pas servir de photo de profil. Téléversez votre propre image.",
       "fileExtensionInvalid": "Chaque type de fichier doit compter de 1 à 16 lettres minuscules ou chiffres, sans point.",
       "fileExtensionDenied": "Ce type de fichier ne peut jamais être autorisé, car les navigateurs ou les ordinateurs peuvent l'exécuter.",
       "seoPageNotFound": "Ces réglages SEO sont introuvables.",

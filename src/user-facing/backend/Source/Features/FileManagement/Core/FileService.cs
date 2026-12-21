@@ -73,6 +73,21 @@ public interface IFileService
     /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
     /// <returns>The status describing whether the file was deleted, and if not, why not.</returns>
     Task<FileDeleteResult> DeleteAsync(string fileName, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether a stored file is account-owned by the given account. This is the test for a file
+    /// another feature keeps as the account's own - a profile image above all - because an
+    /// application file or another account's is never the caller's to adopt, nor to delete when it
+    /// is replaced.
+    /// </summary>
+    /// <param name="fileName">The stored file name.</param>
+    /// <param name="userId">The account the file must belong to.</param>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>
+    /// <see langword="true"/> only for a file owned by <paramref name="userId"/>; an unknown name, an
+    /// application file and another account's file all answer <see langword="false"/>.
+    /// </returns>
+    Task<bool> IsOwnedByAccountAsync(string fileName, Guid userId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -237,6 +252,13 @@ public class FileService(
 
         return new FileDeleteResult { Status = FileAccessStatus.Granted };
     }
+
+    /// <summary>
+    /// Answers whether the record names the given account as its owner.
+    /// </summary>
+    public async Task<bool> IsOwnedByAccountAsync(string fileName, Guid userId, CancellationToken cancellationToken = default)
+        => await dbContext.StoredFiles
+            .AnyAsync(f => f.FileName == fileName && f.OwnerUserId == userId, cancellationToken);
 
     private async Task<FileDownloadResult> OpenAsync(StoredFile storedFile)
     {

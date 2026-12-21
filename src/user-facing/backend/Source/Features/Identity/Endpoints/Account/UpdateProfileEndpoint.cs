@@ -7,6 +7,11 @@ namespace Backend.Features.Identity.Endpoints.Account;
 /// Authenticated POST endpoint that updates the current user's profile (email, name,
 /// and profile image) and cleans up the previously stored image when it changes.
 /// </summary>
+/// <remarks>
+/// A new image is accepted only when it names a file the caller uploaded as its own (account-owned);
+/// anything else is refused with <c>profileImageInvalid</c> and nothing changes. The replaced image
+/// is deleted only when it too is the caller's own file.
+/// </remarks>
 sealed class UpdateProfileEndpoint(AppDbContext dbContext, ICurrentUserService currentUserService,
     IFileService fileService)
     : Endpoint<UserUpdateProfileRequest, UserUpdateProfileResponse>
@@ -28,12 +33,31 @@ sealed class UpdateProfileEndpoint(AppDbContext dbContext, ICurrentUserService c
         }
 
         var oldImage = user.Image;
+        var newImage = string.IsNullOrWhiteSpace(request.Image) ? null : request.Image;
+        var imageChanged = !string.Equals(oldImage, newImage, StringComparison.Ordinal);
+
+        // A new image must be the caller's own upload. A stored name is only an address, so without
+        // this a caller could name any file it has heard of - and have it deleted by the next change.
+        // The image already stored is not re-judged, so a profile saved unchanged keeps working.
+        if (imageChanged && newImage is not null
+            && !await fileService.IsOwnedByAccountAsync(newImage, user.Id, cancellationToken))
+        {
+            this.ThrowError(x => x.Image, ErrorCodes.ProfileImageInvalid);
+        }
+
+        // Only the caller's own file goes with the image it is replaced by. An image stored before
+        // ownership was checked may name a file that belongs to somebody else, and stays in place.
+        var imageToDelete = imageChanged && oldImage is { Length: > 0 }
+            && await fileService.IsOwnedByAccountAsync(oldImage, user.Id, cancellationToken)
+            ? oldImage
+            : null;
+
         var emailChanged = !string.Equals(user.Email, request.Email, StringComparison.OrdinalIgnoreCase);
 
         user.Email = request.Email;
         user.FirstName = request.FirstName;
         user.LastName = request.LastName;
-        user.Image = request.Image;
+        user.Image = newImage;
         if (emailChanged)
         {
             user.IsEmailVerified = false;
@@ -41,12 +65,9 @@ sealed class UpdateProfileEndpoint(AppDbContext dbContext, ICurrentUserService c
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        if (oldImage != user.Image)
+        if (imageToDelete is not null)
         {
-            if (!oldImage.IsNullOrEmpty())
-            {
-                await fileService.DeleteAsync(oldImage!);
-            }
+            await fileService.DeleteAsync(imageToDelete, cancellationToken);
         }
 
         await Send.ResponseAsync(new()

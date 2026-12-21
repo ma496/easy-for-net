@@ -24,6 +24,8 @@ Two layers, both `[AllowOutside]` so other features may depend on them:
     (`[AllowOutside]`) before storing anything when the file's type is refused (below).
   - `DownloadAsync(fileName, ct)` → `FileDownloadResult { Status, Content, ContentType, OriginalFileName }`.
   - `DeleteAsync(fileName, ct)` → `FileDeleteResult { Status }`.
+  - `IsOwnedByAccountAsync(fileName, userId, ct)` → whether the file is account-owned by that account
+    (attributed to no tenant and owned by the caller); false for an unknown name.
 
 Both implementations are `[NoDirectUse]` — inject the interfaces. Swapping storage (S3, Azure Blob)
 means writing a new `IStorageProvider` and changing one line in `FileManagementFeature.AddServices`;
@@ -85,6 +87,12 @@ example) — no foreign key, no navigation to `StoredFile` (it is private to the
 then save the entity with the name the upload returned. When the value is replaced or the owning row
 deleted and the file should go too, call `IFileService.DeleteAsync` explicitly
 (`UpdateProfileEndpoint` deletes the old image); nothing cascades.
+
+A stored name the client sends is only an address, so never accept one, nor delete one later, on its
+shape alone. A per-account reference (the profile image) is accepted only when
+`IsOwnedByAccountAsync(name, callerId)` holds — `UpdateProfileEndpoint` refuses anything else with
+`profileImageInvalid`, judging only a value that changed — and the replaced file is deleted only
+when it is the caller's own too; a value stored before that check is left in place.
 
 Pick the attribution to match the owner: data belonging to a tenant uploads tenant-scoped; data
 belonging to a person across tenants uploads `accountOwned`. Validate what you accept in your own
