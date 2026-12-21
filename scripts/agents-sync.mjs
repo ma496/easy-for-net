@@ -12,9 +12,10 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { diffAgainstDisk, MANIFEST, plan } from "./lib/agents-sync.mjs";
-import { REPO_ROOT } from "./lib/project-config.mjs";
+import { assertValidConfig, config, REPO_ROOT } from "./lib/project-config.mjs";
 import { scriptArgs } from "./lib/proc.mjs";
 
+assertValidConfig(config);
 const CHECK = scriptArgs().includes("--check");
 const root = REPO_ROOT;
 const at = (p) => join(root, ...p.split("/"));
@@ -53,7 +54,27 @@ if (existsSync(skillsDir)) {
   }
 }
 
-const { files, problems } = plan({ skills, agents: markdownIn(at(".claude/agents")), commands: markdownIn(at(".claude/commands")) });
+let mcpJson = {};
+if (existsSync(at(".mcp.json"))) {
+  try {
+    mcpJson = JSON.parse(readFileSync(at(".mcp.json"), "utf8"));
+  } catch (err) {
+    console.error(`agents:sync: .mcp.json does not parse (${err.message}).`);
+    process.exit(1);
+  }
+}
+const SETTINGS = ".claude/settings.json";
+const settingsText = existsSync(at(SETTINGS)) ? readFileSync(at(SETTINGS), "utf8") : null;
+
+const { files, problems, settings, skipped } = plan({
+  skills,
+  agents: markdownIn(at(".claude/agents")),
+  commands: markdownIn(at(".claude/commands")),
+  mcpJson,
+  settingsText,
+  deniedMcpTools: config.hooks?.deniedMcpTools ?? {},
+  projectDocMaxBytes: config.harnesses?.codex?.projectDocMaxBytes ?? 131072,
+});
 if (problems.length > 0) {
   for (const p of problems) console.error(`agents:sync: ${p}`);
   process.exit(1);
@@ -79,18 +100,23 @@ if (foreign.length > 0) {
   process.exit(1);
 }
 
+// `.claude/settings.json` is hand-written but for its denied MCP tools, which the sync owns.
+const settingsStale = settings !== null && settings !== settingsText;
+
 if (CHECK) {
-  if (write.length === 0 && remove.length === 0) {
+  if (write.length === 0 && remove.length === 0 && !settingsStale) {
     console.log(`agents:sync --check: the ${files.size} generated files match .claude/.`);
     process.exit(0);
   }
   console.error("agents:sync --check: the generated harness files do not match .claude/.");
   for (const p of write) console.error(`  ${read(p) === null ? "missing" : "differs"}  ${p}`);
   for (const p of remove) console.error(`  stale    ${p}`);
+  if (settingsStale) console.error(`  differs  ${SETTINGS} (its permissions.deny MCP entries, from hooks.deniedMcpTools, or its layout: the sync writes it as two-space JSON)`);
   console.error("Edit the source under .claude/ (never the copy), then run pnpm agents:sync and commit the result.");
   process.exit(1);
 }
 
+if (settingsStale) writeFileSync(at(SETTINGS), settings);
 for (const p of write) {
   mkdirSync(dirname(at(p)), { recursive: true });
   writeFileSync(at(p), files.get(p));
@@ -105,8 +131,17 @@ for (const p of remove) {
     dir = dirname(dir);
   }
 }
+const changed = write.length + remove.length + (settingsStale ? 1 : 0);
 console.log(
-  write.length + remove.length === 0
+  changed === 0
     ? `agents:sync: the ${files.size} generated files already match .claude/.`
-    : `agents:sync: wrote ${write.length}, removed ${remove.length} (of ${files.size} generated files).`,
+    : `agents:sync: wrote ${write.length}${settingsStale ? ` and ${SETTINGS}` : ""}, removed ${remove.length} (of ${files.size} generated files).`,
 );
+if (skipped.length > 0) {
+  const by = (h) => skipped.filter((s) => s.harness === h).length;
+  console.log(
+    `${skipped.length} permission entries are left to the guards, since no rule of that harness can express them ` +
+      `(Codex ${by("codex")}, OpenCode ${by("opencode")}); .codex/rules/project.rules lists Codex's.`,
+  );
+  for (const s of skipped.filter((x) => x.harness === "opencode")) console.log(`  opencode ${s.source} — ${s.why}`);
+}

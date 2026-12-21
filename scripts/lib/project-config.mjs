@@ -118,8 +118,13 @@ const DEFAULTS = {
   hooks: {
     /** Extra shell patterns the Bash guard refuses, as regular expression strings. */
     deniedCommands: [],
-    /** Extra path globs no agent may write to. */
+    /** Extra paths no agent may write to: regular expressions, or `{ pattern, message }`. */
     protectedPaths: [],
+    /**
+     * MCP tools no agent may call, by server: `{ "redis": ["set", "delete"] }`. `pnpm agents:sync`
+     * writes them into Claude's `permissions.deny`, Codex's `disabled_tools` and OpenCode's rules.
+     */
+    deniedMcpTools: {},
     /**
      * Conventions a typecheck cannot catch, reported after every edit.
      * `{ paths: [regex], forbid: regex, message: string }`
@@ -310,6 +315,19 @@ export function validateConfig(cfg) {
     problems.push(...regexProblems(rule?.paths, `hooks.conventions[${i}].paths`));
     problems.push(...regexProblems(rule?.except, `hooks.conventions[${i}].except`));
     problems.push(...regexProblems([rule?.forbid], `hooks.conventions[${i}].forbid`, rule?.flags ?? "g"));
+  }
+  const deniedMcp = cfg.hooks?.deniedMcpTools;
+  if (deniedMcp !== undefined && deniedMcp !== null) {
+    if (typeof deniedMcp !== "object" || Array.isArray(deniedMcp)) {
+      problems.push("hooks.deniedMcpTools must be an object of server name → tool names");
+    } else {
+      for (const [server, tools] of Object.entries(deniedMcp)) {
+        if (!/^[A-Za-z0-9-]+$/.test(server)) problems.push(`hooks.deniedMcpTools: server name ${JSON.stringify(server)} must be letters, digits and hyphens`);
+        if (!Array.isArray(tools) || tools.some((t) => typeof t !== "string" || !/^\w+$/.test(t))) {
+          problems.push(`hooks.deniedMcpTools.${server} must be an array of tool names (letters, digits and underscores)`);
+        }
+      }
+    }
   }
   const docMax = cfg.harnesses?.codex?.projectDocMaxBytes;
   if (!Number.isInteger(docMax) || docMax <= 0) {

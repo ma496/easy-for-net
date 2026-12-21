@@ -179,7 +179,7 @@ const steps = [
     name: "agents sync",
     cmd: "node",
     args: ["scripts/agents-sync.mjs", "--check"],
-    watches: [/^\.claude\//, /^\.agents\//, /^\.codex\//, /^\.opencode\//, /^opencode\.json$/, /^\.mcp\.json$/, /(^|\/)AGENTS\.md$/, /^agentic\.config\.json$/, /^scripts\/(agents-sync\.mjs|lib\/agents-sync\.mjs)$/],
+    watches: [/^\.claude\//, /^\.agents\//, /^\.codex\//, /^\.opencode\//, /^opencode\.json$/, /^\.mcp\.json$/, /(^|\/)AGENTS\.md$/, /^agentic\.config\.json$/, /^scripts\/(agents-sync\.mjs|lib\/(agents-sync|harness-config)\.mjs)$/],
   },
   ...apps.map((app) => ({
     area: "web",

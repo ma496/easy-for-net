@@ -878,7 +878,11 @@ for (const c of [
   { label: "generated copy: Codex agent", file: "/r/.codex/agents/code-reviewer.toml", expect: "block", says: "pnpm agents:sync" },
   { label: "generated copy: a mirrored skill", file: "/r/.agents/skills/commit/SKILL.md", expect: "block", says: "pnpm agents:sync" },
   { label: "generated copy: its source", file: "/r/.claude/agents/code-reviewer.md", expect: "allow" },
-  { label: "generated copy: a neighbouring folder", file: "/r/.codex/config.toml", expect: "allow" },
+  { label: "generated config: Codex config.toml", file: "/r/.codex/config.toml", expect: "block", says: "pnpm agents:sync" },
+  { label: "generated config: opencode.json", file: "/r/opencode.json", expect: "block", says: "pnpm agents:sync" },
+  { label: "generated config: Codex rules", file: "/r/.codex/rules/project.rules", expect: "block", says: "pnpm agents:sync" },
+  { label: "generated copy: a neighbouring file", file: "/r/.codex/notes.md", expect: "allow" },
+  { label: "generated config: a lookalike name", file: "/r/docs/opencode.json.md", expect: "allow" },
 ]) {
   const res = spawnSync("node", [PATHS_GUARD], { input: JSON.stringify({ tool_input: { file_path: c.file } }), encoding: "utf8" });
   let actual = verdict(res);

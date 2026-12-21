@@ -113,8 +113,8 @@ config schema and was not exercised by a probe; everything else was observed in 
 - **Codex:** `.codex/hooks.json` runs the same `guard-*.mjs` for `PreToolUse` (shell and
   `apply_patch`), `project-conventions.mjs` for `PostToolUse`, and `session-start.mjs` for
   `SessionStart`. Codex reads files with shell commands, so `guard-bash.mjs`'s `.env` rules cover
-  secret reads. The sandbox (`workspace-write`, network on for `pnpm`/`dotnet`) is a second layer
-  beside them.
+  secret reads. The sandbox (`workspace-write`, network off, so a command that needs it, such as a package
+  restore, asks to leave the sandbox) is a second layer beside them.
 - **OpenCode:** `.opencode/plugins/efn-guards.js`, plain JavaScript in the V2 form with no
   dependencies. Its `ctx.tool.hook("execute.before")` runs the matching guard with the normalised
   JSON on stdin and throws the guard's stderr when it exits 2. `edit`/`write`/`patch` go to the path
@@ -244,6 +244,13 @@ adapter tests.
   `touch agent-wrote.txt` succeeded (parent run with its sandbox bypassed, since Codex's sandbox
   cannot start in this environment). With the docs saying the key is not overridable per agent,
   read-only reviewers are enforced by the guard instead.
+- In this repository the generated `.codex/config.toml` loaded (the 32 KiB warning on `AGENTS.md`
+  went away), `codex mcp list` showed the three servers (it has a per-server `Cwd` column), a
+  session called `redis` `dbsize` and `postgres` `list_schemas`, and the `disabled_tools` were
+  absent from its tools. In `codex exec` an MCP call waits for an approval it cannot show unless
+  approvals are bypassed. `codex execpolicy check --rules .codex/rules/project.rules <command>`
+  reports a command's decision: the generated rules allowed `pnpm gate --fast`, prompted for
+  `git push`, and forbade the deploy and `rm -rf /`.
 - Nested guides: started at the repo root, the prompt held the root `AGENTS.md` and not
   `sub/AGENTS.md`; started in `sub/`, it held both, and still listed the root's `.agents/skills`
   skill.
@@ -281,6 +288,16 @@ adapter tests.
   template to the model with `$ARGUMENTS` replaced by `text`. `opencode run "/<name> args"` does
   **not** expand a command: the text reaches the model as written (an earlier probe that seemed to
   run one was the model reading the file). The `subagent` tool ran `.opencode/agents/probe-reviewer.md`.
+- Path rules: a `read`/`edit` resource is matched against the project-relative path, `*` crosses
+  folders (`*.env` refused `notes/.env` and `.env`), `**/x` works, and a later `*.env.example` allow
+  let the template through. An `edit` deny refused the `edit` tool and the `write` tool alike
+  ("Permission denied: edit"); `patch` was not offered to the model used, so it is untested.
+- `opencode mcp list` does not read a project's configuration ("No MCP servers configured" even in
+  the probe whose server worked). `GET /api/mcp` on `opencode serve`, with `location[directory]`,
+  does: in this repository the generated `opencode.json` brought `postgres`, `redis` and
+  `playwright` up as `connected`, a session called `redis_dbsize`, and the denied Redis writing
+  tools were absent from its tool list. The schema has `additionalProperties: false`, so the
+  generated `opencode.json` carries no header key.
 - A YAML comment line inside a command's or an agent's frontmatter (the generated header) is
   accepted. A wildcard action, `{ action: "echo_*", resource: "*", effect: "deny" }` in a subagent's
   `permissions`, hid that server's tools from it (the same subagent without the rule called them).
@@ -292,6 +309,11 @@ adapter tests.
 - Rule order: `allow` then `deny` for the same `echo order*` denied it; `deny` then `allow` for
   `echo second*` allowed it, so the last match wins. `{ action: "skill", resource: "only-agents",
   effect: "deny" }` removed that skill from the model's list and refused loading it.
+- A subagent's own `permissions` are appended after `opencode.json`'s: `opencode debug agents` in
+  this repository listed `code-reviewer`'s 165 rules with its `edit`/`write`/`patch` `*` denies and
+  `playwright_*` deny last, after the project's 16 `playwright_browser_*` allows and its
+  `*.env*.example` edit allow, and `qa-engineer`'s per-tool browser allows after its own deny. So a
+  rule in `opencode.json` cannot re-allow what an agent file denies.
 - Guides: with `sub/AGENTS.md` and `sub2/CLAUDE.md` (no `AGENTS.md` there), reading `sub/x.txt` and
   `sub2/y.txt` brought both guides' instructions in, though neither guide file was read with a tool.
   A root `CLAUDE.md` beside the root `AGENTS.md` was not loaded on its own (seen only after the

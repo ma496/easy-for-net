@@ -114,6 +114,8 @@
     ".codex/agents/qa-engineer.toml",
     ".codex/agents/security-reviewer.toml",
     ".codex/agents/ui-ux-reviewer.toml",
+    ".codex/config.toml",
+    ".codex/rules/project.rules",
     ".opencode/agents/backend-engineer.md",
     ".opencode/agents/code-reviewer.md",
     ".opencode/agents/data-engineer.md",
@@ -132,6 +134,7 @@
     ".opencode/commands/spec-plan.md",
     ".opencode/commands/spec.md",
     ".opencode/commands/trace.md",
-    ".opencode/commands/verify.md"
+    ".opencode/commands/verify.md",
+    "opencode.json"
   ]
 }

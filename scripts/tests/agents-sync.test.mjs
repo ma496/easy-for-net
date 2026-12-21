@@ -180,6 +180,20 @@ test("plan: a command named like a skill, or an agent naming itself otherwise, i
   assert.equal(problems.length, 2);
 });
 
+test("plan: a denied MCP server .mcp.json does not start, or a tool listed twice, is a problem", () => {
+  const sources = {
+    skills: new Map(),
+    agents: new Map(),
+    commands: new Map(),
+    mcpJson: { mcpServers: { redis: { command: "node", args: ["scripts/mcp/redis.mjs"] } } },
+  };
+  assert.deepEqual(plan({ ...sources, deniedMcpTools: { redis: ["set"] } }).problems, []);
+  const { problems } = plan({ ...sources, deniedMcpTools: { Redis: ["set"], redis: ["set", "set"] } });
+  assert.equal(problems.length, 2);
+  assert.match(problems[0], /'Redis', which \.mcp\.json does not start/);
+  assert.match(problems[1], /lists set more than once/);
+});
+
 test("diff: writes what differs, removes only its own stale files, refuses a foreign file", () => {
   const disk = new Map([
     [".agents/skills/a/SKILL.md", Buffer.from("same")],
@@ -187,6 +201,8 @@ test("diff: writes what differs, removes only its own stale files, refuses a for
     [".agents/skills/gone/SKILL.md", Buffer.from("x")],
     [".agents/skills/mine/SKILL.md", Buffer.from("someone's")],
     [".agents/skills/theirs/SKILL.md", Buffer.from("not ours")],
+    ["opencode.jsonc", Buffer.from("a developer's own")],
+    [".codex/config.toml.bak", Buffer.from("a developer's own")],
   ]);
   const read = (p) => disk.get(p) ?? null;
   const wanted = new Map([
@@ -195,7 +211,7 @@ test("diff: writes what differs, removes only its own stale files, refuses a for
     [".agents/skills/c/SKILL.md", "added"],
     [".agents/skills/mine/SKILL.md", "ours"],
   ]);
-  const previous = [".agents/skills/a/SKILL.md", ".agents/skills/b/SKILL.md", ".agents/skills/gone/SKILL.md", "src/app.ts", ".agents/skills/../../src/x.ts"];
+  const previous = [".agents/skills/a/SKILL.md", ".agents/skills/b/SKILL.md", ".agents/skills/gone/SKILL.md", "src/app.ts", ".agents/skills/../../src/x.ts", "opencode.jsonc", ".codex/config.toml.bak"];
   const { write, remove, foreign } = diffAgainstDisk(wanted, previous, read);
   assert.deepEqual(write, [".agents/skills/b/SKILL.md", ".agents/skills/c/SKILL.md"]);
   assert.deepEqual(remove, [".agents/skills/gone/SKILL.md"]);
@@ -211,7 +227,7 @@ test("--check passes on the committed mirrors and fails on a stale or hand-edite
     for (const dir of ["scripts", ".claude", ".agents", ".codex", ".opencode"]) {
       cpSync(join(REPO_ROOT, dir), join(copy, dir), { recursive: true, filter: (src) => !/node_modules/.test(src) });
     }
-    cpSync(join(REPO_ROOT, "agentic.config.json"), join(copy, "agentic.config.json"));
+    for (const file of ["agentic.config.json", ".mcp.json", "opencode.json"]) cpSync(join(REPO_ROOT, file), join(copy, file));
     assert.equal(run(copy).status, 0);
 
     const skill = join(copy, ".claude", "skills", "commit", "SKILL.md");
@@ -226,6 +242,18 @@ test("--check passes on the committed mirrors and fails on a stale or hand-edite
     const generated = join(copy, ".codex", "agents", "code-reviewer.toml");
     writeFileSync(generated, `${readFileSync(generated, "utf8")}# hand edit\n`);
     assert.equal(run(copy).status, 1);
+
+    // A denied MCP tool added to the one list reaches every harness's file, Claude's settings included.
+    const cfgPath = join(copy, "agentic.config.json");
+    const cfg = JSON.parse(readFileSync(cfgPath, "utf8"));
+    cfg.hooks.deniedMcpTools = { ...cfg.hooks.deniedMcpTools, redis: [...(cfg.hooks.deniedMcpTools?.redis ?? []), "flushall"] };
+    writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
+    assert.equal(run(copy).status, 1);
+    spawnSync("node", [join(copy, "scripts", "agents-sync.mjs")], { encoding: "utf8" });
+    assert.equal(run(copy).status, 0);
+    assert.ok(readFileSync(join(copy, ".claude", "settings.json"), "utf8").includes('"mcp__redis__flushall"'));
+    assert.match(readFileSync(join(copy, ".codex", "config.toml"), "utf8"), /"flushall"\]/);
+    assert.ok(readFileSync(join(copy, "opencode.json"), "utf8").includes('"redis_flushall"'));
 
     rmSync(join(copy, ".claude", "agents", "code-reviewer.md"));
     spawnSync("node", [join(copy, "scripts", "agents-sync.mjs")], { encoding: "utf8" });

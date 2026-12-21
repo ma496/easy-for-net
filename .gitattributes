@@ -9,6 +9,7 @@ docs/** text eol=lf
 .agents/** text eol=lf
 .codex/** text eol=lf
 .opencode/** text eol=lf
+opencode.json text eol=lf
 agentic.config.json text eol=lf
 package.json text eol=lf
 *.jsonl text eol=lf

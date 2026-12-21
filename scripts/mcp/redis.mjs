@@ -4,8 +4,10 @@
  *
  * Connects to the Redis `ConnectionStrings:Redis` of appsettings.Development.json names (EFN_APP
  * picks the app), passed as REDIS_* variables in the server's environment so the password is in
- * neither `.mcp.json` nor argv. The server has no read-only mode: its writing tools are refused by
- * `permissions.deny` in `.claude/settings.json`, since this Redis holds the API's sessions.
+ * neither `.mcp.json` nor argv. The server has no read-only mode: its writing tools are listed in
+ * `hooks.deniedMcpTools` (agentic.config.json), which `pnpm agents:sync` writes into every harness
+ * (Claude's `permissions.deny`, Codex's `disabled_tools`, OpenCode's rules), since this Redis holds
+ * the API's sessions.
  * Requires uv (`uvx`).
  */
 import { failMcp, launchMcpServer, readDevConnectionStrings, stackExchangeToRedisEnv } from "../lib/mcp-connections.mjs";

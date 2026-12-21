@@ -1,0 +1,808 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "postgres": {
+        "type": "local",
+        "command": [
+          "node",
+          "scripts/mcp/postgres.mjs"
+        ],
+        "codemode": false
+      },
+      "redis": {
+        "type": "local",
+        "command": [
+          "node",
+          "scripts/mcp/redis.mjs"
+        ],
+        "codemode": false
+      },
+      "playwright": {
+        "type": "local",
+        "command": [
+          "node",
+          "scripts/mcp/playwright.mjs"
+        ],
+        "codemode": false
+      }
+    }
+  },
+  "permissions": [
+    {
+      "action": "shell",
+      "resource": "pnpm gate",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "pnpm gate *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "pnpm verify",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "pnpm verify *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "pnpm typecheck",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "pnpm typecheck*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "pnpm build",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "pnpm test",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "pnpm test *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "pnpm test:hooks",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "pnpm stop:api",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "pnpm owes",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "pnpm owes --base *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "node --check *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "node .claude/hooks/hook-tests.mjs",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "dotnet build*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "dotnet test*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "pnpm exec tsc --noEmit*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "pnpm exec vitest run*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "pnpm lint",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git status*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git diff*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git log*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git show*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git branch",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git branch --show-current",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git branch -a*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git branch -v*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git branch --list*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git rev-parse*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git add *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git commit *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "rg *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "grep *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "find *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "ls *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "cat *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "head *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "tail *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "sed -n *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "wc *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "pnpm stack up",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "pnpm stack status",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "pnpm stack down",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_navigate",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_navigate_back",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_snapshot",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_take_screenshot",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_resize",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_click",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_type",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_fill_form",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_select_option",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_press_key",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_hover",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_wait_for",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_emulate_media",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_console_messages",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_network_requests",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_close",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git push*",
+      "effect": "ask"
+    },
+    {
+      "action": "read",
+      "resource": "*.env",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*.env.*",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*appsettings.Development.json",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*appsettings.Testing.json",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*appsettings.Production.json",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*appsettings.Staging.json",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*.env*.example",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "*.env",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "*.env.*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "*appsettings.Development.json",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "*appsettings.Testing.json",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "*appsettings.Production.json",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "*appsettings.Staging.json",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "*.env*.example",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "dist/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "*/dist/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "build/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "*/build/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": ".output/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "*/.output/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": ".next/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "*/.next/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "node_modules/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "*/node_modules/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "coverage/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "*/coverage/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "bin/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "*/bin/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "obj/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "*/obj/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": ".agents/skills/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": ".agents/agents-sync.json",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": ".codex/agents/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": ".codex/config.toml",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": ".codex/rules/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": ".opencode/agents/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": ".opencode/commands/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "opencode.json",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": ".env",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": ".env.local",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "**/.env",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "**/.env.local",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "**/appsettings.Development.json",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "**/appsettings.Testing.json",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "**/appsettings.Production.json",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "**/appsettings.Staging.json",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "cat .env",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "cat ./.env",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "grep * .env",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "head .env",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "tail .env",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "cp .env *",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "pnpm deploy:vps*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "pnpm run deploy:vps*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "node scripts/deploy-vps.mjs*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "rm -rf /*",
+      "effect": "deny"
+    },
+    {
+      "action": "redis_set",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "redis_delete",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "redis_expire",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "redis_rename",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "redis_hset",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "redis_hdel",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "redis_set_vector_in_hash",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "redis_json_set",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "redis_json_del",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "redis_lpush",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "redis_rpush",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "redis_lpop",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "redis_rpop",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "redis_lrem",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "redis_sadd",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "redis_srem",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "redis_zadd",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "redis_zrem",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "redis_xadd",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "redis_xdel",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "redis_xack",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "redis_xgroup_create",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "redis_xgroup_destroy",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "redis_xreadgroup",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "redis_publish",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "redis_create_vector_index_hash",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "skill",
+      "resource": "check",
+      "effect": "deny"
+    },
+    {
+      "action": "skill",
+      "resource": "feature",
+      "effect": "deny"
+    },
+    {
+      "action": "skill",
+      "resource": "fix",
+      "effect": "deny"
+    },
+    {
+      "action": "skill",
+      "resource": "orient",
+      "effect": "deny"
+    },
+    {
+      "action": "skill",
+      "resource": "pr-msg",
+      "effect": "deny"
+    },
+    {
+      "action": "skill",
+      "resource": "review-diff",
+      "effect": "deny"
+    },
+    {
+      "action": "skill",
+      "resource": "ship",
+      "effect": "deny"
+    },
+    {
+      "action": "skill",
+      "resource": "spec",
+      "effect": "deny"
+    },
+    {
+      "action": "skill",
+      "resource": "spec-build",
+      "effect": "deny"
+    },
+    {
+      "action": "skill",
+      "resource": "spec-plan",
+      "effect": "deny"
+    },
+    {
+      "action": "skill",
+      "resource": "trace",
+      "effect": "deny"
+    },
+    {
+      "action": "skill",
+      "resource": "verify",
+      "effect": "deny"
+    }
+  ]
+}
