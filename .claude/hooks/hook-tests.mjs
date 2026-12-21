@@ -453,7 +453,12 @@ async function openCodePlugin(directory) {
     const record = (scope) => async (name, fn) => {
       hooks[`${scope}.${name}`] = fn;
     };
-    await efnGuards.setup({ location: { directory }, tool: { hook: record("tool") }, session: { hook: record("session") } });
+    await efnGuards.setup({
+      location: { directory },
+      tool: { hook: record("tool") },
+      session: { hook: record("session") },
+      shell: { hook: record("shell") },
+    });
     pluginHooks.set(directory, hooks);
   }
   return pluginHooks.get(directory);
@@ -850,6 +855,53 @@ for (const c of [
   const ok = first.length === 1 && first[0].type === "text" && /^## /.test(text) && again.length === 1 && again[0].text === text;
   report(ok, "opencode: session-start text in each session's context", "one text block", ok ? "one text block" : JSON.stringify(first).slice(0, 80));
   extraCases += 1;
+  // The shell hook is registered and runs; whether it sets GH_TOKEN depends on the machine's
+  // chosen account, so only its shape is asserted (scripts/tests/agent-launch.test.mjs holds the rest).
+  // The value is never printed.
+  const shellEvent = { command: "true", cwd: "/repo", env: { KEEP: "1" } };
+  let shellOk;
+  try {
+    await hooks["shell.create.before"](shellEvent);
+    const t = shellEvent.env.GH_TOKEN;
+    shellOk = shellEvent.env.KEEP === "1" && (t === undefined || /^[A-Za-z0-9_]+$/.test(t));
+  } catch {
+    shellOk = false;
+  }
+  report(shellOk, "opencode: each shell gets the chosen account's GH_TOKEN, or none", "set or untouched", shellOk ? "set or untouched" : "broken");
+  extraCases += 1;
+  // The token is a convenience: an OpenCode without the shell hook, or one whose shell hook
+  // throws, must still load the plugin with every guard in place.
+  for (const [label, shell] of [
+    ["no shell hook", undefined],
+    [
+      "a shell hook that throws",
+      {
+        hook: async () => {
+          throw new Error("shell hook gone");
+        },
+      },
+    ],
+  ]) {
+    const got = {};
+    let verdictText;
+    try {
+      const record = (scope) => async (name, fn) => {
+        got[`${scope}.${name}`] = fn;
+      };
+      await efnGuards.setup({ location: { directory: "/repo" }, tool: { hook: record("tool") }, session: { hook: record("session") }, shell });
+      try {
+        await got["tool.execute.before"]({ tool: "shell", agent: "build", input: { command: "git push origin HEAD:main" } });
+        verdictText = "allow";
+      } catch (err) {
+        verdictText = /could not run/.test(err.message) ? "crash" : "block";
+      }
+      if (!got["session.context"]) verdictText = "no session hook";
+    } catch (err) {
+      verdictText = `setup failed (${err.message})`;
+    }
+    report(verdictText === "block", `opencode: guards still load with ${label}`, "block", verdictText);
+    extraCases += 1;
+  }
 }
 
 // --- the status line ---------------------------------------------------------------

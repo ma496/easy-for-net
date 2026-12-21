@@ -4,8 +4,8 @@
 // call this one asks lib/opencode-route.mjs which guards judge it, runs each as a child process
 // with the call on stdin, exactly as Claude Code and Codex run them, and refuses the call when a
 // guard exits 2 (its stderr is the reason the model sees). A guard that cannot run refuses the
-// call too. After an edit it runs the conventions hook, and it adds the session-start text to
-// each session's context. The static `permissions` in opencode.json deny the secret files and
+// call too. After an edit it runs the conventions hook, it adds the session-start text to each
+// session's context, and it gives every shell it starts the chosen GitHub account's GH_TOKEN. The static `permissions` in opencode.json deny the secret files and
 // build output as a second layer, in case a release stops calling this hook.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -70,5 +70,27 @@ export default {
       },
       {},
     );
+
+    // `gh` acts as the account this checkout chose (git config agentic.githubAccount, else
+    // project.githubAccount), as in Claude Code: its token, looked up once per OpenCode process,
+    // goes in each shell's environment and nowhere else. With none, the shell keeps whatever
+    // GH_TOKEN it had. It is a convenience, so it comes last and fails quietly: a release without
+    // the shell hook, or a broken helper, costs the token and never the guards registered above.
+    try {
+      if (typeof ctx.shell?.hook === "function") {
+        const { shellTokenHook } = await import("../../scripts/lib/agent-launch.mjs");
+        const { resolveGhToken, resolveGithubAccount } = await import("../../scripts/lib/gh-account.mjs");
+        await ctx.shell.hook(
+          "create.before",
+          shellTokenHook(() => {
+            const shared = JSON.parse(readFileSync(join(ROOT, "agentic.config.json"), "utf8")).project?.githubAccount ?? null;
+            const { account } = resolveGithubAccount(shared);
+            return account ? resolveGhToken(account).token : null;
+          }),
+        );
+      }
+    } catch {
+      // No token for the session's shells; gh uses the globally active account.
+    }
   },
 };

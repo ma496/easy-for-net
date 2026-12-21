@@ -135,6 +135,17 @@ config schema and was not exercised by a probe; everything else was observed in 
   hook, so `pnpm agent codex|opencode [args]` (`scripts/agent.mjs`) puts `GH_TOKEN` in the child's
   environment the way `.envrc` does and then starts the harness. The README's "GitHub account"
   section names it.
+  Checked live on 2026-12-21 in a throwaway clone whose own git config set
+  `agentic.githubAccount`, with the shell's `gh` given an empty `GH_CONFIG_DIR` so that it could
+  authenticate through `GH_TOKEN` alone. `pnpm agent codex exec …` and a plain `opencode run` (the
+  plugin's hook) both answered `gh api user` with the account. Plain `codex`, and `opencode` with the
+  account unset, both answered "gh auth login" (exit 4). No token appeared in either output. The
+  plugin resolves the token once per OpenCode process (its `setup`), not per session, so a changed
+  account reaches OpenCode when it restarts. It registers the hook last and fails quietly, so an
+  OpenCode without `ctx.shell` loses the token and keeps the guards. The machine holds a single gh account, so "while the
+  global account differs" was shown by taking the global login away, not by a second account. Under
+  a redirected `XDG_CONFIG_HOME` gh finds no login unless `GH_CONFIG_DIR` names its config, and the
+  plugin then sets nothing.
 - The status line stays Claude-only, and the guide says so.
 
 ### 5. Workflow text that names Claude's tools
