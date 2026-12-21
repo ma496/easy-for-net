@@ -259,17 +259,19 @@ document them, with the sign-in hosts, for browser testing. Change them in all p
 
 ## Documentation that ships
 
-The architecture is described in this repo's `AGENTS.md` (the multi-tenant template) and in each
+The architecture is described in this repo's `docs/architecture/backend.md` and `frontend.md` (the
+multi-tenant template; the root `AGENTS.md` keeps a digest of the rules that always hold) and in each
 template's embedded `AGENTS.md` — `tool/EasyForNetTool/new-project-agents.md` (multi-tenant) and
 `user-facing-agents.md` (user-facing) — plus the skills under `.claude/skills` and the user-facing
 overlay's `.claude` files. What only Claude Code has is in `CLAUDE.md`, which imports `AGENTS.md`;
-a generated project's is the shared `project-claude.md`. **Any architecture change written into `AGENTS.md` must also be written
+a generated project's is the shared `project-claude.md`. **Any architecture change written into `docs/architecture/` (or the root `AGENTS.md` digest) must also be written
 into `new-project-agents.md`, and into `user-facing-agents.md` when the user-facing template has the
 same code** — they are separate files, and nothing copies one into another. The same holds for a
 shared skill or agent that the user-facing overlay replaces: change both copies. The embedded files
-differ from `AGENTS.md` on purpose in: their opening (project layout rather than this repository),
+differ from this repo's guides on purpose in: their opening (project layout rather than this repository),
+carrying the full architecture sections inline (here they live in `docs/architecture/`),
 generic namespace forms, no tool commands, the git-init note for the spec commands, and no
-`new-project` / `template-maintenance` entries in their skill lists. Their Codex and OpenCode
+`new-project` / `template-maintenance` entries. Their Codex and OpenCode
 passages sit in `<!-- efn:harness:codex|opencode|any|none:start|end -->` regions (`any`: either
 harness on; `none`: Claude Code alone), which the generator keeps or drops for the harnesses chosen
 (`ApplyHarnessRegions`, which throws on a malformed one; `HarnessRegionsTests`); a new passage about
