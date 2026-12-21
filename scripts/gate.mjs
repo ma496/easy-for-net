@@ -97,6 +97,7 @@ const TOOL_PATHS = [
   ...apps.map((a) => a.appSettingsRe),
   /^\.(?:claude|agents|codex|opencode)\//,
   /^(?:opencode|agentic\.config)\.json$/,
+  /^\.agents-sync\.json$/,
   /^\.mcp\.json$/,
   /^scripts\//,
   /^src\/[^/]+\/overlay\//,
@@ -104,7 +105,7 @@ const TOOL_PATHS = [
 // The engine tests also read the agentic layer's instruction files (harness-neutral wording) and
 // every AGENTS.md (whether Codex can read them whole).
 const ENGINE = [/^scripts\//, /^agentic\.config\.json$/, /^package(-lock)?\.json$/, /^\.mcp\.json$/, /^\.claude\/(commands|agents|skills)\//, /(^|\/)AGENTS\.md$/];
-const HOOKS = [/^\.claude\/hooks\//, /^\.codex\/hooks\.json$/, /^\.opencode\/plugins\//, /^\.claude\/settings\.json$/, /^\.claude\/statusline\.mjs$/, /^scripts\/lib\//, /^agentic\.config\.json$/];
+const HOOKS = [/^\.claude\/hooks\//, /^\.codex\/hooks\.json$/, /^\.opencode\/plugins\//, /^scripts\/agents\/harness-files\//, /^\.agents-sync\.json$/, /^\.claude\/settings\.json$/, /^\.claude\/statusline\.mjs$/, /^scripts\/lib\//, /^agentic\.config\.json$/];
 
 /** Paths no step needs to see: prose, run records, editor settings. */
 const INERT = [
@@ -190,7 +191,7 @@ const steps = [
     name: "agents sync",
     cmd: "node",
     args: ["scripts/agents-sync.mjs", "--check"],
-    watches: [/^\.claude\//, /^\.agents\//, /^\.codex\//, /^\.opencode\//, /^opencode\.json$/, /^src\/[^/]+\/overlay\/\.(?:claude|agents|codex|opencode)\//, /^\.mcp\.json$/, /(^|\/)AGENTS\.md$/, /^agentic\.config\.json$/, /^scripts\/(agents-sync\.mjs|lib\/(agents-sync|harness-config)\.mjs)$/],
+    watches: [/^\.claude\//, /^\.agents\//, /^\.agents-sync\.json$/, /^scripts\/agents\/harness-files\//, /^\.codex\//, /^\.opencode\//, /^opencode\.json$/, /^src\/[^/]+\/overlay\/\.(?:claude|agents|codex|opencode)\//, /^\.mcp\.json$/, /(^|\/)AGENTS\.md$/, /^agentic\.config\.json$/, /^scripts\/(agents-sync\.mjs|lib\/(agents-sync|harness-config)\.mjs)$/],
   },
   ...apps.map((app) => ({
     area: "web",

@@ -1171,7 +1171,7 @@ extraCases += harnessCases.length;
 // Codex cannot narrow a subagent from its agent file, so the path guard refuses a read-only
 // subagent's edits (not a shell write, which command text cannot show), and holds each subagent to
 // the browser tools its agent file lists. The lists come from
-// .agents/agents-sync.json, written by pnpm agents:sync from .claude/agents.
+// .agents-sync.json, written by pnpm agents:sync from .claude/agents.
 const { agentRefusal } = await import("./lib/agent-access.mjs");
 const ACCESS = { subagents: ["reviewer", "engineer", "qa"], readOnly: ["reviewer", "qa"], playwright: { qa: ["browser_navigate", "browser_click"] } };
 const CODEX_EDIT = (agent) => ({ harness: "codex", kind: "edit", tool: "apply_patch", command: "", paths: ["/r/src/a.ts"], agent });
@@ -1203,7 +1203,7 @@ extraCases += agentCases.length;
 // The same through the guard, against the lists `pnpm agents:sync` wrote for this repository.
 const syncedAgents = (() => {
   try {
-    return JSON.parse(readFileSync(join(HOOKS_DIR, "..", "..", ".agents", "agents-sync.json"), "utf8")).agents;
+    return JSON.parse(readFileSync(join(HOOKS_DIR, "..", "..", ".agents-sync.json"), "utf8")).agents;
   } catch {
     return null;
   }
@@ -1233,6 +1233,11 @@ for (const c of [
   { label: "generated config: opencode.json", file: "/r/opencode.json", expect: "block", says: "pnpm agents:sync" },
   { label: "generated config: Codex rules", file: "/r/.codex/rules/project.rules", expect: "block", says: "pnpm agents:sync" },
   { label: "generated copy: a neighbouring file", file: "/r/.codex/notes.md", expect: "allow" },
+  { label: "generated file: the sync manifest", file: "/r/.agents-sync.json", expect: "block", says: "pnpm agents:sync" },
+  { label: "generated file: Codex hooks.json", file: "/r/.codex/hooks.json", expect: "block", says: "pnpm agents:sync" },
+  { label: "generated file: the OpenCode plugin", file: "/r/.opencode/plugins/efn-guards.js", expect: "block", says: "pnpm agents:sync" },
+  { label: "generated file: another OpenCode plugin", file: "/r/.opencode/plugins/mine.js", expect: "allow" },
+  { label: "generated file: the Codex hooks' source", file: "/r/scripts/agents/harness-files/codex/hooks.json", expect: "allow" },
   { label: "generated config: a lookalike name", file: "/r/docs/opencode.json.md", expect: "allow" },
 ]) {
   const res = spawnSync("node", [PATHS_GUARD], { input: JSON.stringify({ tool_input: { file_path: c.file } }), encoding: "utf8" });

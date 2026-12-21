@@ -8,6 +8,9 @@ import {
   codexCommandRefs,
   diffAgainstDisk,
   isReadOnly,
+  HARNESS_FILES,
+  harnessFileSource,
+  LEGACY_MANIFEST,
   MANIFEST,
   openCodePermissions,
   overlayMirrors,
@@ -172,6 +175,78 @@ test("plan: skills byte for byte, both copies of each agent and command, and the
   assert.deepEqual(JSON.parse(files.get(MANIFEST)), manifest);
 });
 
+test("plan: the manifest sits at the root, and the hand-written harness files are copied byte for byte", () => {
+  assert.equal(MANIFEST, ".agents-sync.json");
+  assert.deepEqual(HARNESS_FILES, [".codex/hooks.json", ".opencode/plugins/efn-guards.js"]);
+  assert.equal(harnessFileSource(".codex/hooks.json"), "scripts/agents/harness-files/codex/hooks.json");
+  assert.equal(harnessFileSource(".opencode/plugins/efn-guards.js"), "scripts/agents/harness-files/opencode/plugins/efn-guards.js");
+  const plugin = Buffer.from("export default async () => ({});\r\n\u00e9");
+  const { files, manifest, problems } = plan({
+    skills: new Map(),
+    agents: new Map(),
+    commands: new Map(),
+    harnessFiles: new Map([[".codex/hooks.json", "{ \"hooks\": {} }\n"], [".opencode/plugins/efn-guards.js", plugin]]),
+  });
+  assert.deepEqual(problems, []);
+  assert.equal(files.get(".codex/hooks.json"), "{ \"hooks\": {} }\n");
+  assert.equal(files.get(".opencode/plugins/efn-guards.js"), plugin);
+  for (const p of [MANIFEST, ...HARNESS_FILES]) assert.ok(manifest.files.includes(p), p);
+  assert.ok(!manifest.files.includes(LEGACY_MANIFEST));
+});
+
+test("diff: an identical harness file already in place is adopted, a different one is foreign", () => {
+  const wanted = new Map([[".codex/hooks.json", "ours\n"], [".opencode/plugins/efn-guards.js", "ours\n"]]);
+  const disk = new Map([[".codex/hooks.json", Buffer.from("ours\n")], [".opencode/plugins/efn-guards.js", Buffer.from("a hand edit\n")]]);
+  const { write, foreign } = diffAgainstDisk(wanted, [], (p) => disk.get(p) ?? null);
+  assert.deepEqual(write, []);
+  assert.deepEqual(foreign, [".opencode/plugins/efn-guards.js"]);
+});
+
+test("the old .agents/agents-sync.json is read once as the previous manifest, then removed", () => {
+  const run = (root, ...args) => spawnSync("node", [join(root, "scripts", "agents-sync.mjs"), ...args], { encoding: "utf8" });
+  const copy = mkdtempSync(join(tmpdir(), "agents-sync-legacy-"));
+  try {
+    for (const dir of ["scripts", ".claude", ".agents", ".codex", ".opencode"]) {
+      cpSync(join(REPO_ROOT, dir), join(copy, dir), { recursive: true, filter: (src) => !/node_modules/.test(src) });
+    }
+    for (const file of ["agentic.config.json", ".mcp.json", "opencode.json"]) cpSync(join(REPO_ROOT, file), join(copy, file));
+    // the manifest as an older sync left it, listing a copy no longer wanted
+    const old = JSON.parse(readFileSync(join(REPO_ROOT, MANIFEST), "utf8"));
+    old.files = [...old.files.filter((f) => f !== MANIFEST), LEGACY_MANIFEST, ".codex/agents/retired.toml"].sort();
+    writeFileSync(join(copy, ...LEGACY_MANIFEST.split("/")), `${JSON.stringify(old, null, 2)}\n`);
+    writeFileSync(join(copy, ".codex", "agents", "retired.toml"), "x\n");
+
+    const check = run(copy, "--check");
+    assert.equal(check.status, 1);
+    assert.match(check.stderr, /stale {4}\.agents\/agents-sync\.json/);
+    assert.match(check.stderr, /stale {4}\.codex\/agents\/retired\.toml/);
+
+    assert.equal(run(copy).status, 0);
+    assert.ok(!existsSync(join(copy, ...LEGACY_MANIFEST.split("/"))), "the old manifest is gone");
+    assert.ok(!existsSync(join(copy, ".codex", "agents", "retired.toml")), "what it listed is still the sync's own");
+    assert.equal(readFileSync(join(copy, MANIFEST), "utf8"), readFileSync(join(REPO_ROOT, MANIFEST), "utf8"));
+    assert.equal(run(copy, "--check").status, 0);
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+});
+
+test("a missing harness-file source stops the sync, naming it", () => {
+  const copy = mkdtempSync(join(tmpdir(), "agents-sync-source-"));
+  try {
+    for (const dir of ["scripts", ".claude", ".agents", ".codex", ".opencode"]) {
+      cpSync(join(REPO_ROOT, dir), join(copy, dir), { recursive: true, filter: (src) => !/node_modules/.test(src) });
+    }
+    for (const file of ["agentic.config.json", ".mcp.json", "opencode.json", MANIFEST]) cpSync(join(REPO_ROOT, file), join(copy, file));
+    rmSync(join(copy, ...harnessFileSource(".codex/hooks.json").split("/")));
+    const res = spawnSync("node", [join(copy, "scripts", "agents-sync.mjs"), "--check"], { encoding: "utf8" });
+    assert.equal(res.status, 1);
+    assert.match(res.stderr, /scripts\/agents\/harness-files\/codex\/hooks\.json is missing/);
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+});
+
 test("overlay: carries the mirrors of the files it replaces, and nothing it leaves alone", () => {
   const base = {
     skills: new Map([["commit", new Map([["SKILL.md", "root skill"], ["notes.md", "root notes"]])], ["seo", new Map([["SKILL.md", "seo"]])]]),
@@ -272,7 +347,7 @@ test("--check passes on the committed mirrors and fails on a stale or hand-edite
     for (const dir of ["scripts", ".claude", ".agents", ".codex", ".opencode"]) {
       cpSync(join(REPO_ROOT, dir), join(copy, dir), { recursive: true, filter: (src) => !/node_modules/.test(src) });
     }
-    for (const file of ["agentic.config.json", ".mcp.json", "opencode.json"]) cpSync(join(REPO_ROOT, file), join(copy, file));
+    for (const file of ["agentic.config.json", ".mcp.json", "opencode.json", ".agents-sync.json"]) cpSync(join(REPO_ROOT, file), join(copy, file));
     assert.equal(run(copy).status, 0);
 
     const skill = join(copy, ".claude", "skills", "commit", "SKILL.md");

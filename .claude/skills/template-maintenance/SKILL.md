@@ -102,7 +102,7 @@ would want. The templates share no code, so a fix that applies to both is made i
 - the template's `overlay/`, applied over the copied root files, and `apps` in `agentic.config.json`
   rewritten to the single generated entry (`WriteAppsAsync`); the template's `ExcludedSkills` are also
   dropped from `agentic.config.json`, and every file left out of the agentic layer from the sync
-  manifest `.agents/agents-sync.json` (`PruneSyncManifestAsync`), so the project's own
+  manifest `.agents-sync.json` (`PruneSyncManifestAsync`), so the project's own
   `pnpm agents:sync --check` passes as generated
 - **`specs/` as an empty skeleton** (`CopySpecsSkeleton`): `specs/README.md` and `specs/TEMPLATE.md`,
   with no `.gitkeep` anywhere. `/spec-plan` creates the git-ignored `.tasks/` (`doing/`, `done/`,
@@ -131,7 +131,7 @@ name no shipped directory uses) or put it outside `.claude`.
 `.claude/` is the one place skills, agents and commands are edited. `pnpm agents:sync` writes their
 Codex and OpenCode copies (`.agents/skills/`, `.codex/agents/`, `.opencode/agents/`,
 `.opencode/commands/`), the two harnesses' configuration (`.codex/config.toml`,
-`.codex/rules/project.rules`, `opencode.json`) and the manifest `.agents/agents-sync.json`, all
+`.codex/rules/project.rules`, `opencode.json`), the two hand-written harness files and the manifest `.agents-sync.json` at the root, all
 committed; `pnpm agents:sync --check` is a gate step, and the path guard refuses a hand edit of a
 copy. The generator runs no Node: it copies the committed copies with the same exclusions as
 `.claude`, prunes the manifest, and rewrites their markdown and TOML as it rewrites `.claude`'s.
@@ -144,7 +144,10 @@ After editing an overlay's `.claude` file, run `pnpm agents:sync` and commit bot
 `AgentLayerTests` lays out each template's agentic layer as the generator does and runs the sync's
 `--check` in it, so a copy that would not match fails the tool tests.
 
-`.codex/hooks.json` and `.opencode/plugins/efn-guards.js` are hand-written and ship as they are.
+`.codex/hooks.json` and `.opencode/plugins/efn-guards.js` are hand-written, but not in place: their
+sources are `scripts/agents/harness-files/codex/hooks.json` and
+`scripts/agents/harness-files/opencode/plugins/efn-guards.js`, which the sync copies byte for byte.
+Edit the source, then run `pnpm agents:sync`.
 
 ## What gets rewritten
 

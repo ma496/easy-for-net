@@ -491,7 +491,7 @@
     },
     {
       "action": "edit",
-      "resource": ".agents/agents-sync.json",
+      "resource": ".agents-sync.json",
       "effect": "deny"
     },
     {
@@ -522,6 +522,16 @@
     {
       "action": "edit",
       "resource": "opencode.json",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": ".codex/hooks.json",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": ".opencode/plugins/efn-guards.js",
       "effect": "deny"
     },
     {

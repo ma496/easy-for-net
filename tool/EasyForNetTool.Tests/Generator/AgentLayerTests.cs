@@ -19,7 +19,7 @@ public class AgentLayerTests
     [Fact]
     public async Task ToNodeJson_Writes_The_Committed_Manifest_Byte_For_Byte()
     {
-        var path = CustomizeAppSettingsTests.FindTemplateFile(".agents", "agents-sync.json");
+        var path = CustomizeAppSettingsTests.FindTemplateFile(CreateProjectGenerator.SyncManifest);
         var text = await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken);
 
         Assert.Equal(text, CreateProjectGenerator.ToNodeJson(JsonNode.Parse(text)!));
@@ -35,8 +35,7 @@ public class AgentLayerTests
         var dir = CreateTempDir();
         try
         {
-            Directory.CreateDirectory(Path.Combine(dir, ".agents"));
-            var manifest = Path.Combine(dir, ".agents", "agents-sync.json");
+            var manifest = Path.Combine(dir, CreateProjectGenerator.SyncManifest);
             await File.WriteAllTextAsync(manifest, """
                 {
                   "commandSkills": [],
@@ -129,7 +128,7 @@ public class AgentLayerTests
             var excluded = CreateProjectGenerator.AgentLayerExclusions(template);
             foreach (var skills in new[] { Path.Combine(dir, ".claude", "skills"), Path.Combine(dir, ".agents", "skills") })
                 Assert.DoesNotContain(Directory.GetDirectories(skills).Select(Path.GetFileName), excluded.Contains);
-            var manifest = await File.ReadAllTextAsync(Path.Combine(dir, ".agents", "agents-sync.json"), TestContext.Current.CancellationToken);
+            var manifest = await File.ReadAllTextAsync(Path.Combine(dir, CreateProjectGenerator.SyncManifest), TestContext.Current.CancellationToken);
             Assert.DoesNotContain(excluded, name => manifest.Contains($"/{name}/"));
 
             // the copies name the project's namespace, as their rewritten sources do

@@ -70,7 +70,7 @@
     "verify"
   ],
   "files": [
-    ".agents/agents-sync.json",
+    ".agents-sync.json",
     ".agents/skills/api-error-handling/SKILL.md",
     ".agents/skills/backend-endpoint/SKILL.md",
     ".agents/skills/backend-entity/SKILL.md",
@@ -115,6 +115,7 @@
     ".codex/agents/security-reviewer.toml",
     ".codex/agents/ui-ux-reviewer.toml",
     ".codex/config.toml",
+    ".codex/hooks.json",
     ".codex/rules/project.rules",
     ".opencode/agents/backend-engineer.md",
     ".opencode/agents/code-reviewer.md",
@@ -135,6 +136,7 @@
     ".opencode/commands/spec.md",
     ".opencode/commands/trace.md",
     ".opencode/commands/verify.md",
+    ".opencode/plugins/efn-guards.js",
     "opencode.json"
   ]
 }

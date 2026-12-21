@@ -11,7 +11,7 @@
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, relative, sep } from "node:path";
-import { diffAgainstDisk, MANIFEST, MIRROR_ROOTS, overlayMirrors, plan } from "./lib/agents-sync.mjs";
+import { diffAgainstDisk, HARNESS_FILES, harnessFileSource, LEGACY_MANIFEST, MANIFEST, MIRROR_ROOTS, overlayMirrors, plan } from "./lib/agents-sync.mjs";
 import { APPS, assertValidConfig, config, REPO_ROOT } from "./lib/project-config.mjs";
 import { scriptArgs } from "./lib/proc.mjs";
 
@@ -71,13 +71,25 @@ if (existsSync(at(".mcp.json"))) {
 const SETTINGS = ".claude/settings.json";
 const settingsText = existsSync(at(SETTINGS)) ? readFileSync(at(SETTINGS), "utf8") : null;
 
+// The hand-written harness files (.codex/hooks.json, the OpenCode plugin) are copied from their
+// sources under scripts/agents/harness-files/, byte for byte.
+const harnessFiles = new Map();
+const missingSources = [];
+for (const target of HARNESS_FILES) {
+  const source = harnessFileSource(target);
+  if (existsSync(at(source))) harnessFiles.set(target, readFileSync(at(source)));
+  else missingSources.push(`${source} is missing; it is the source of ${target}.`);
+}
+
 const rest = {
+  harnessFiles,
   mcpJson,
   settingsText,
   deniedMcpTools: config.hooks?.deniedMcpTools ?? {},
   projectDocMaxBytes: config.harnesses?.codex?.projectDocMaxBytes ?? 131072,
 };
 const { files, problems, settings, skipped } = plan({ ...sources, ...rest });
+problems.push(...missingSources);
 
 /** Whether a forward-slash path is relative, never climbs, and (where it exists) resolves inside the repository. */
 function insideRepo(p) {
@@ -115,13 +127,17 @@ if (problems.length > 0) {
   process.exit(1);
 }
 
+// The manifest moved from .agents/agents-sync.json to the root: where only the old one exists, it is
+// what the last sync wrote, and it is removed once the new one is in place.
+const legacyManifest = existsSync(at(LEGACY_MANIFEST));
+const manifestPath = existsSync(at(MANIFEST)) ? MANIFEST : legacyManifest ? LEGACY_MANIFEST : null;
 let previous = [];
-if (existsSync(at(MANIFEST))) {
+if (manifestPath) {
   try {
-    const files = JSON.parse(readFileSync(at(MANIFEST), "utf8")).files;
+    const files = JSON.parse(readFileSync(at(manifestPath), "utf8")).files;
     previous = Array.isArray(files) ? files.filter((f) => typeof f === "string") : [];
   } catch {
-    console.error(`agents:sync: ${MANIFEST} does not parse; treating every existing file as not the sync's own.`);
+    console.error(`agents:sync: ${manifestPath} does not parse; treating every existing file as not the sync's own.`);
   }
 }
 
@@ -131,6 +147,7 @@ const overlayOwned = overlays.flatMap(({ dir }) => MIRROR_ROOTS.flatMap((root) =
 const read = (p) => (existsSync(at(p)) && statSync(at(p)).isFile() ? readFileSync(at(p)) : null);
 const { write, remove, foreign } = diffAgainstDisk(files, [...previous, ...overlayOwned], read);
 for (const p of overlayOwned) if (!files.has(p)) remove.push(p);
+if (legacyManifest) remove.push(LEGACY_MANIFEST);
 
 if (foreign.length > 0) {
   console.error("agents:sync: these files are in the way and were not written by the sync, so it will not overwrite them:");

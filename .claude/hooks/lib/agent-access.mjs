@@ -4,7 +4,7 @@
  * Claude Code narrows a subagent to the tools its `.claude/agents/<name>.md` lists. OpenCode's
  * copy carries the same limits as permission rules. Codex cannot narrow a subagent from its agent
  * file (its sandbox setting there is not honoured), so the limits are enforced here, from the
- * list `pnpm agents:sync` writes into `.agents/agents-sync.json`:
+ * list `pnpm agents:sync` writes into `.agents-sync.json` at the repository root:
  *
  * - a read-only subagent (one listing no tool that edits) may not make a call that names a file
  *   to change: an edit or patch tool, a patch applied through the shell, or any other tool but a
@@ -24,7 +24,7 @@ const strings = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string"
 /** The subagent lists in the sync's manifest, or empty lists when there is none or it does not parse. */
 export function loadAgentAccess(repoRoot) {
   const empty = { subagents: [], readOnly: [], playwright: {} };
-  const file = join(repoRoot, ".agents", "agents-sync.json");
+  const file = join(repoRoot, ".agents-sync.json");
   if (!existsSync(file)) return empty;
   try {
     const agents = JSON.parse(readFileSync(file, "utf8"))?.agents ?? {};

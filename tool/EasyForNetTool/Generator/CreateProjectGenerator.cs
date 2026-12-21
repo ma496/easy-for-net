@@ -718,7 +718,8 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
 
     /// <summary>
     /// Copies the agentic layer - <c>.claude</c>, its committed Codex and OpenCode copies
-    /// (<c>.agents</c>, <c>.codex</c>, <c>.opencode</c>, <c>opencode.json</c>) - with
+    /// (<c>.agents</c>, <c>.codex</c>, <c>.opencode</c>, <c>opencode.json</c>) and the sync manifest
+    /// <c>.agents-sync.json</c> - with
     /// <see cref="AgentLayerExclusions"/> left out of each. No Node runs here: the copies are the
     /// committed ones, and a template's overlay carries the copies of the files it replaces.
     /// </summary>
@@ -730,11 +731,14 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
         var excluded = AgentLayerExclusions(template);
         foreach (var dir in AgentLayerDirectories)
             CopyDirectory(Path.Combine(templateDir, dir), Path.Combine(targetPath, dir), true, excluded);
-        CopyFiles(templateDir, targetPath, "opencode.json");
+        CopyFiles(templateDir, targetPath, "opencode.json", SyncManifest);
     }
 
+    /// <summary>The sync manifest <c>pnpm agents:sync</c> writes at the repository root.</summary>
+    internal const string SyncManifest = ".agents-sync.json";
+
     /// <summary>
-    /// Drops from the sync manifest (<c>.agents/agents-sync.json</c>) every file it lists under a
+    /// Drops from the sync manifest (<c>.agents-sync.json</c>) every file it lists under a
     /// directory <paramref name="excludedNames"/> names, which <see cref="CopyAgentLayer"/> left out,
     /// so the project's own <c>pnpm agents:sync --check</c> finds the manifest it would write. The
     /// manifest is written back as <c>JSON.stringify(manifest, null, 2)</c> writes it.
@@ -743,7 +747,7 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
     /// <param name="excludedNames">The directory names left out of the agentic layer.</param>
     internal static async Task PruneSyncManifestAsync(string targetPath, IReadOnlyCollection<string> excludedNames)
     {
-        var manifestPath = Path.Combine(targetPath, ".agents", "agents-sync.json");
+        var manifestPath = Path.Combine(targetPath, SyncManifest);
         if (!File.Exists(manifestPath))
             return;
         var manifest = JsonNode.Parse(await File.ReadAllTextAsync(manifestPath))!.AsObject();

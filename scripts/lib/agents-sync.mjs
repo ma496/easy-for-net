@@ -15,7 +15,11 @@
  * `.codex/rules/project.rules`, `opencode.json` (MCP servers and permissions), and the MCP entries
  * of `.claude/settings.json`'s `permissions.deny` (the one generated block of a hand-written file).
  *
- * And `.agents/agents-sync.json`, the manifest: every file the sync wrote (so it removes only
+ * Two files of each harness are written by hand, not translated: `scripts/agents/harness-files/`
+ * holds them (`codex/hooks.json`, `opencode/plugins/efn-guards.js`), and the sync copies each byte
+ * for byte to the same path under the repository root.
+ *
+ * And `.agents-sync.json` at the root, the manifest: every file the sync wrote (so it removes only
  * its own), the subagents that may not edit and the browser tools each one may call (the path guard reads it, since
  * Codex cannot narrow a subagent's sandbox from its agent file), and the command-skill ids
  * OpenCode must hide (its config denies them, so `/command` stays the one way in there).
@@ -35,7 +39,19 @@ import {
 
 export { generatedNote };
 
-export const MANIFEST = ".agents/agents-sync.json";
+export const MANIFEST = ".agents-sync.json";
+
+/** Where the manifest lived before it moved to the root: read once as the previous manifest, then removed. */
+export const LEGACY_MANIFEST = ".agents/agents-sync.json";
+
+/** The folder under the repository root holding the hand-written harness files the sync copies. */
+export const HARNESS_FILES_DIR = "scripts/agents/harness-files";
+
+/** The hand-written harness files, by the path they are copied to. */
+export const HARNESS_FILES = [".codex/hooks.json", ".opencode/plugins/efn-guards.js"];
+
+/** Where the source of a hand-written harness file lives: `.codex/hooks.json` → `scripts/agents/harness-files/codex/hooks.json`. */
+export const harnessFileSource = (target) => `${HARNESS_FILES_DIR}/${target.replace(/^\./, "")}`;
 
 /** Where every generated file lives; the sync writes nothing outside these (`.claude/settings.json` aside). */
 export const GENERATED_ROOTS = [
@@ -46,6 +62,7 @@ export const GENERATED_ROOTS = [
   ".opencode/agents/",
   ".opencode/commands/",
   "opencode.json",
+  ...HARNESS_FILES,
 ];
 
 /** The same, as OpenCode edit rules (project-relative, `*` crossing folders). */
@@ -58,6 +75,7 @@ const GENERATED_GLOBS = [
   ".opencode/agents/*",
   ".opencode/commands/*",
   "opencode.json",
+  ...HARNESS_FILES,
 ];
 
 /** Claude Code tools that change files: an agent with none of them is read-only. */
@@ -216,12 +234,15 @@ export function codexCommandRefs(text, commandNames) {
  * @param {string} [sources.settingsText]           `.claude/settings.json`, as text
  * @param {Record<string, string[]>} [sources.deniedMcpTools]  server → tools no agent may call
  * @param {number} [sources.projectDocMaxBytes]     Codex's guide size cap
+ * @param {Map<string, Buffer|string>} [sources.harnessFiles]  target path (one of HARNESS_FILES) → bytes of its hand-written source
  * @returns {{ files: Map<string, Buffer|string>, manifest: object, problems: string[], settings: string|null, skipped: object[] }}
  *   settings: `.claude/settings.json` as it should read, or null when there is none.
  */
-export function plan({ skills, agents, commands, mcpJson = {}, settingsText = null, deniedMcpTools = {}, projectDocMaxBytes = 131072 }) {
+export function plan({ skills, agents, commands, mcpJson = {}, settingsText = null, deniedMcpTools = {}, projectDocMaxBytes = 131072, harnessFiles = new Map() }) {
   const files = new Map();
   const problems = [];
+
+  for (const target of HARNESS_FILES) if (harnessFiles.has(target)) files.set(target, harnessFiles.get(target));
 
   for (const name of [...commands.keys()]) {
     if (skills.has(name)) problems.push(`.claude/commands/${name}.md and .claude/skills/${name}/ would both become .agents/skills/${name}/; rename one.`);
