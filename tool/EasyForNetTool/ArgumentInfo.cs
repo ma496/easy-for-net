@@ -70,6 +70,16 @@ public class ArgumentInfo
                         Required = false,
                         Default = "multi-tenant",
                     },
+                    new ArgumentOption
+                    {
+                        Name = "--harness",
+                        // -h is the help flag
+                        ShortName = "-H",
+                        PropertyName = nameof(CreateProjectArgument.Harness),
+                        Description = "Coding-agent harnesses, comma-separated: claude (default, always included), codex, opencode or all.",
+                        Required = false,
+                        Default = "claude",
+                    },
                 ]
             },
         ];

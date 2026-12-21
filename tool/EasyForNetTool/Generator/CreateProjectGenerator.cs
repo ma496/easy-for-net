@@ -373,8 +373,10 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
             CopyDirectory($"{versionedTemplateDir}/docker", $"{targetPath}/docker", true);
             CopyDirectory($"{versionedTemplateDir}/.config", $"{targetPath}/.config", true);
             CopyDirectory($"{versionedTemplateDir}/.vscode", $"{targetPath}/.vscode", true);
-            // the agentic layer for Claude Code (.claude) and its Codex and OpenCode copies
-            CopyAgentLayer(versionedTemplateDir, targetPath, template);
+            // the agentic layer for Claude Code (.claude) and the Codex and OpenCode copies of the harnesses asked for
+            var harnesses = argument.SelectedHarnesses;
+            Console.WriteLine($"Agent harnesses: {harnesses}");
+            CopyAgentLayer(versionedTemplateDir, targetPath, template, harnesses);
             WriteEmbeddedFile(template.AgentsResource, Path.Combine(targetPath, "AGENTS.md"));
             WriteEmbeddedFile(ProjectTemplate.ClaudeResource, Path.Combine(targetPath, "CLAUDE.md"));
             WriteEmbeddedFile(template.ReadmeResource, Path.Combine(targetPath, "README.md"));
@@ -392,9 +394,10 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
             CopySpecsSkeleton(versionedTemplateDir, targetPath);
             // what the template does differently from the shared root files (its deployment, the
             // skills that describe it) replaces them, before the markdown under .claude is rewritten
-            ApplyOverlay(templateSourcePath, targetPath);
+            ApplyOverlay(templateSourcePath, targetPath, harnesses);
             await WriteAppsAsync(Path.Combine(targetPath, "agentic.config.json"), template);
-            await PruneSyncManifestAsync(targetPath, AgentLayerExclusions(template));
+            await WriteHarnessesAsync(Path.Combine(targetPath, "agentic.config.json"), harnesses);
+            await PruneSyncManifestAsync(targetPath, AgentLayerExclusions(template), harnesses);
 
             Console.WriteLine("Customizing project files...");
             var (backendProjectName, backendProjectRootNamespace) = Helpers.GetProjectInfo(backendProjectTargetPath);
@@ -717,21 +720,24 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
         ["new-project", "template-maintenance", "lessons", .. template.ExcludedSkills];
 
     /// <summary>
-    /// Copies the agentic layer - <c>.claude</c>, its committed Codex and OpenCode copies
-    /// (<c>.agents</c>, <c>.codex</c>, <c>.opencode</c>, <c>opencode.json</c>) and the sync manifest
-    /// <c>.agents-sync.json</c> - with
+    /// Copies the agentic layer - <c>.claude</c> and the sync manifest <c>.agents-sync.json</c>
+    /// always, Codex's committed copies (<c>.agents</c>, <c>.codex</c>) when Codex is on and
+    /// OpenCode's (<c>.opencode</c>, <c>opencode.json</c>) when OpenCode is - with
     /// <see cref="AgentLayerExclusions"/> left out of each. No Node runs here: the copies are the
     /// committed ones, and a template's overlay carries the copies of the files it replaces.
     /// </summary>
     /// <param name="templateDir">The template repository's root.</param>
     /// <param name="targetPath">The generated project's root.</param>
     /// <param name="template">The template the project is generated from.</param>
-    internal static void CopyAgentLayer(string templateDir, string targetPath, ProjectTemplate template)
+    /// <param name="harnesses">The harnesses the project is set up for.</param>
+    internal static void CopyAgentLayer(string templateDir, string targetPath, ProjectTemplate template, HarnessSelection harnesses)
     {
         var excluded = AgentLayerExclusions(template);
-        foreach (var dir in AgentLayerDirectories)
+        foreach (var dir in AgentLayerDirectories.Where(d => !harnesses.IsDisabledPath(d)))
             CopyDirectory(Path.Combine(templateDir, dir), Path.Combine(targetPath, dir), true, excluded);
-        CopyFiles(templateDir, targetPath, "opencode.json", SyncManifest);
+        CopyFiles(templateDir, targetPath, SyncManifest);
+        if (harnesses.OpenCode)
+            CopyFiles(templateDir, targetPath, "opencode.json");
     }
 
     /// <summary>The sync manifest <c>pnpm agents:sync</c> writes at the repository root.</summary>
@@ -739,13 +745,17 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
 
     /// <summary>
     /// Drops from the sync manifest (<c>.agents-sync.json</c>) every file it lists under a
-    /// directory <paramref name="excludedNames"/> names, which <see cref="CopyAgentLayer"/> left out,
-    /// so the project's own <c>pnpm agents:sync --check</c> finds the manifest it would write. The
-    /// manifest is written back as <c>JSON.stringify(manifest, null, 2)</c> writes it.
+    /// directory <paramref name="excludedNames"/> names, and every file of a harness that is off
+    /// (under <c>.agents</c>, <c>.codex</c> or <c>.opencode</c>, and <c>opencode.json</c>) - what
+    /// <see cref="CopyAgentLayer"/> left out - so the project's own <c>pnpm agents:sync --check</c>
+    /// finds the manifest it would write for its <c>harnesses.enabled</c>. The manifest's other keys
+    /// do not depend on the harnesses. It is written back as <c>JSON.stringify(manifest, null, 2)</c>
+    /// writes it.
     /// </summary>
     /// <param name="targetPath">The generated project's root.</param>
     /// <param name="excludedNames">The directory names left out of the agentic layer.</param>
-    internal static async Task PruneSyncManifestAsync(string targetPath, IReadOnlyCollection<string> excludedNames)
+    /// <param name="harnesses">The harnesses the project is set up for.</param>
+    internal static async Task PruneSyncManifestAsync(string targetPath, IReadOnlyCollection<string> excludedNames, HarnessSelection harnesses)
     {
         var manifestPath = Path.Combine(targetPath, SyncManifest);
         if (!File.Exists(manifestPath))
@@ -756,7 +766,7 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
         foreach (var entry in files.ToList())
         {
             var path = entry?.GetValue<string>();
-            if (path is not null && path.Split('/').SkipLast(1).Any(excludedNames.Contains))
+            if (path is not null && (path.Split('/').SkipLast(1).Any(excludedNames.Contains) || harnesses.IsDisabledPath(path)))
                 files.Remove(entry);
         }
         await File.WriteAllTextAsync(manifestPath, ToNodeJson(manifest));
@@ -796,15 +806,47 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
 
     /// <summary>
     /// Copies the template's <c>overlay</c> directory, when it has one, over the generated project's
-    /// root: each file in it replaces the shared file at the same relative path, or is added.
+    /// root: each file in it replaces the shared file at the same relative path, or is added. The
+    /// overlay's copies for a harness that is off (its <c>.agents</c>, <c>.codex</c> and
+    /// <c>.opencode</c> folders, and an <c>opencode.json</c>) are left out, as the root's are.
     /// </summary>
     /// <param name="templateSourcePath">The template's directory, <c>src/&lt;template&gt;</c> in the template repository.</param>
     /// <param name="targetPath">The generated project's root.</param>
-    internal static void ApplyOverlay(string templateSourcePath, string targetPath)
+    /// <param name="harnesses">The harnesses the project is set up for.</param>
+    internal static void ApplyOverlay(string templateSourcePath, string targetPath, HarnessSelection harnesses)
     {
-        var overlay = Path.Combine(templateSourcePath, ProjectTemplate.OverlayDirectory);
-        if (Directory.Exists(overlay))
-            CopyDirectory(overlay, targetPath, true, overwrite: true);
+        var overlay = new DirectoryInfo(Path.Combine(templateSourcePath, ProjectTemplate.OverlayDirectory));
+        if (!overlay.Exists)
+            return;
+        foreach (var file in overlay.GetFiles().Where(f => f.Name != ".gitkeep" && !harnesses.IsDisabledPath(f.Name)))
+            file.CopyTo(Path.Combine(targetPath, file.Name), overwrite: true);
+        foreach (var dir in overlay.GetDirectories().Where(d => !harnesses.IsDisabledPath(d.Name)))
+            CopyDirectory(dir.FullName, Path.Combine(targetPath, dir.Name), true, overwrite: true);
+    }
+
+    /// <summary>
+    /// Writes <c>harnesses.enabled</c> in the generated project's <c>agentic.config.json</c>: the
+    /// harnesses besides Claude Code it is set up for, Codex before OpenCode, which its own
+    /// <c>pnpm agents:sync</c> writes the copies of. The rest of <c>harnesses</c> is kept, and the file
+    /// is written as <see cref="WriteAppsAsync"/> writes it.
+    /// </summary>
+    /// <param name="configPath">The generated project's <c>agentic.config.json</c>.</param>
+    /// <param name="harnesses">The harnesses the project is set up for.</param>
+    internal static async Task WriteHarnessesAsync(string configPath, HarnessSelection harnesses)
+    {
+        if (!File.Exists(configPath))
+            return;
+        var json = JsonNode.Parse(await File.ReadAllTextAsync(configPath))!.AsObject();
+        if (json["harnesses"] is not JsonObject block)
+        {
+            block = [];
+            json["harnesses"] = block;
+        }
+        var enabled = new JsonArray();
+        foreach (var name in harnesses.Enabled)
+            enabled.Add(name);
+        block["enabled"] = enabled;
+        await File.WriteAllTextAsync(configPath, ToNodeJson(json));
     }
 
     /// <summary>

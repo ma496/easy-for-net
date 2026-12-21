@@ -43,4 +43,20 @@ public class CreateProjectArgument : Argument
 
     /// <summary>The template <see cref="Template"/> names.</summary>
     public ProjectTemplate SelectedTemplate => _template;
+
+    private HarnessSelection _harnesses = HarnessSelection.ClaudeOnly;
+
+    /// <summary>
+    /// The coding-agent harnesses the project is set up for, comma-separated: <c>claude</c> (the
+    /// default, and always included), <c>codex</c>, <c>opencode</c> or <c>all</c>. Setting an unknown
+    /// name throws; reading gives the normalized form, <c>claude</c> first (<c>claude,codex</c>).
+    /// </summary>
+    public string Harness
+    {
+        get => _harnesses.ToString();
+        set => _harnesses = HarnessSelection.Parse(value);
+    }
+
+    /// <summary>The harnesses <see cref="Harness"/> names.</summary>
+    public HarnessSelection SelectedHarnesses => _harnesses;
 }
