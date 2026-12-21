@@ -1,7 +1,6 @@
 using Backend.Features.Tenancy.Core;
 using Backend.Features.FileManagement.Core.Entities;
 using Backend.Features.Identity.Core;
-using Microsoft.AspNetCore.StaticFiles;
 
 namespace Backend.Features.FileManagement.Core;
 
@@ -185,11 +184,7 @@ public class FileService(
         {
             Status = FileAccessStatus.Granted,
             Content = content,
-            // The type the file was uploaded with is more faithful than one re-derived from the
-            // extension; the derivation stays as the fallback for a record that carries none.
-            ContentType = string.IsNullOrWhiteSpace(storedFile.ContentType)
-                ? GetContentType(storedFile.FileName)
-                : storedFile.ContentType,
+            FileName = storedFile.FileName,
             OriginalFileName = storedFile.OriginalFileName
         };
     }
@@ -252,8 +247,7 @@ public class FileService(
                     TenantId = f.TenantId,
                     OwnerUserId = f.OwnerUserId,
                     FileName = f.FileName,
-                    OriginalFileName = f.OriginalFileName,
-                    ContentType = f.ContentType
+                    OriginalFileName = f.OriginalFileName
                 })
                 .FirstOrDefaultAsync(cancellationToken);
 
@@ -340,21 +334,11 @@ public class FileService(
     /// <exception cref="UserIdNullException">The request carries no authenticated account.</exception>
     private Guid RequireCurrentUserId()
         => currentUserService.GetCurrentUserId() ?? throw new UserIdNullException();
-
-    private static string GetContentType(string path)
-    {
-        var provider = new FileExtensionContentTypeProvider();
-        if (!provider.TryGetContentType(path, out var contentType))
-        {
-            contentType = "application/octet-stream";
-        }
-        return contentType;
-    }
 }
 
 /// <summary>
-/// Result of a download attempt, bundling the verdict with the file's content stream and its MIME
-/// type. Content is present only when <see cref="Status"/> is
+/// Result of a download attempt, bundling the verdict with the file's content stream and its
+/// names. Content is present only when <see cref="Status"/> is
 /// <see cref="FileAccessStatus.Granted"/>; every other status carries the reason and nothing else,
 /// so a refused download has nothing to stream by construction.
 /// </summary>
@@ -363,7 +347,12 @@ public sealed class FileDownloadResult
 {
     public FileAccessStatus Status { get; init; }
     public Stream Content { get; init; } = Stream.Null;
-    public string ContentType { get; init; } = string.Empty;
+    /// <summary>
+    /// The unique stored name, whose extension decides the type and disposition the file is served
+    /// with (<see cref="FileServingPolicy.ApplyTo"/>). No content type is carried: the one recorded at
+    /// upload came from the client and is never served.
+    /// </summary>
+    public string FileName { get; init; } = string.Empty;
     public string OriginalFileName { get; init; } = string.Empty;
 }
 

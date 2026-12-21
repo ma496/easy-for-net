@@ -33,7 +33,9 @@ sealed class FileGetEndpoint(IFileService fileService) : Endpoint<FileGetRequest
             this.ThrowError(ErrorCodes.PermissionDenied, StatusCodes.Status403Forbidden);
         }
 
-        await Send.StreamAsync(result.Content, contentType: result.ContentType, cancellation: ct);
+        // type and disposition from the stored name, with nosniff and a sandbox, so no file runs as a page
+        var contentType = FileServingPolicy.ApplyTo(HttpContext.Response, result.FileName, result.OriginalFileName);
+        await Send.StreamAsync(result.Content, contentType: contentType, cancellation: ct);
     }
 }
 

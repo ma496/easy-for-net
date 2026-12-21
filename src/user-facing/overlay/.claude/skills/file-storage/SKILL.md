@@ -60,6 +60,14 @@ Under the `file-management` prefix (`FileGroup`):
 
 `{fileName}` must be a bare file name (validator: no `/` or `\` on any OS, and `fileName == Path.GetFileName(fileName)`).
 
+**Serving.** A file response is typed and disposed of from the **stored name's extension** through
+`FileServingPolicy` (`[AllowOutside]`), never from the stored `ContentType`: only png, jpeg/jpg, gif and
+webp are `inline`, everything else is `attachment` under its `OriginalFileName` (RFC 6266/5987), and
+every response carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox;
+default-src 'none'`. A new endpoint that streams a stored file calls
+`FileServingPolicy.ApplyTo(HttpContext.Response, result.FileName, result.OriginalFileName)` and streams
+with the type it returns.
+
 ### Serving a file to anonymous visitors
 
 The file endpoints need a session, so a crawler or an anonymous visitor cannot read through them.

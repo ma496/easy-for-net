@@ -21,7 +21,26 @@ public class SeoImageTests(App app) : SeoTestsBase(app)
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         response.Headers.CacheControl!.Public.Should().BeTrue();
+        response.Content.Headers.ContentType!.MediaType.Should().Be("image/png");
+        response.Content.Headers.ContentDisposition!.DispositionType.Should().Be("inline");
+        response.Headers.GetValues("X-Content-Type-Options").Should().Equal("nosniff");
+        response.Headers.GetValues("Content-Security-Policy").Should().Equal("sandbox; default-src 'none'");
         (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Should().Be("image bytes");
+    }
+
+    [Fact]
+    public async Task Serves_A_Named_Non_Image_As_An_Attachment()
+    {
+        var fileId = await UploadAsync("preview.html", "text/html");
+        await CreatePageAsync(new() { Path = NewPath(), OgImageFileId = fileId });
+
+        var response = await AnonymousClient().GetAsync($"api/seo/images/{fileId:D}", TestContext.Current.CancellationToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Content.Headers.ContentDisposition!.DispositionType.Should().Be("attachment",
+            "an anonymous address on the application's origin never renders a stored page");
+        response.Headers.GetValues("X-Content-Type-Options").Should().Equal("nosniff");
+        response.Headers.GetValues("Content-Security-Policy").Should().Equal("sandbox; default-src 'none'");
     }
 
     [Fact]
@@ -72,15 +91,17 @@ public class SeoImageTests(App app) : SeoTestsBase(app)
     }
 
     /// <summary>Uploads an application file as the administrator and returns its identifier.</summary>
-    private async Task<Guid> UploadAsync()
+    /// <param name="fileName">The original filename to submit.</param>
+    /// <param name="contentType">The content type the client claims.</param>
+    private async Task<Guid> UploadAsync(string fileName = "preview.png", string contentType = "image/png")
     {
         var bytes = "image bytes"u8.ToArray();
         var request = new FileUploadRequest
         {
-            File = new FormFile(new MemoryStream(bytes), 0, bytes.Length, "file", "preview.png")
+            File = new FormFile(new MemoryStream(bytes), 0, bytes.Length, "file", fileName)
             {
                 Headers = new HeaderDictionary(),
-                ContentType = "image/png"
+                ContentType = contentType
             }
         };
 

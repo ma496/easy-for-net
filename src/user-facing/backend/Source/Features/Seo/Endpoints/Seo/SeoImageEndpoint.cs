@@ -43,7 +43,10 @@ sealed class SeoImageEndpoint(AppDbContext dbContext,
         }
 
         HttpContext.Response.Headers.CacheControl = "public, max-age=3600";
-        await Send.StreamAsync(file.Content, contentType: file.ContentType, cancellation: cancellationToken);
+        // served anonymously on the application's origin: type and disposition from the stored name,
+        // with nosniff and a sandbox, so a stored file named as an image never runs as a page
+        var contentType = FileServingPolicy.ApplyTo(HttpContext.Response, file.FileName, file.OriginalFileName);
+        await Send.StreamAsync(file.Content, contentType: contentType, cancellation: cancellationToken);
     }
 }
 

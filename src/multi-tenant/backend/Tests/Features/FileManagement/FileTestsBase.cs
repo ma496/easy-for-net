@@ -75,9 +75,22 @@ public abstract class FileTestsBase(App app) : TenancyTestsBase(app)
                                                      string fileName = NotesFileName,
                                                      string contentType = NotesContentType,
                                                      bool accountOwned = false)
-    {
-        var bytes = Encoding.UTF8.GetBytes(content);
+        => UploadRequest(Encoding.UTF8.GetBytes(content), fileName, contentType, accountOwned);
 
+    /// <summary>
+    /// Builds a multipart upload of the given bytes as a small in-memory file - for content whose
+    /// leading bytes matter, a real file signature above all.
+    /// </summary>
+    /// <param name="bytes">The bytes the file is to hold.</param>
+    /// <param name="fileName">The original filename to submit.</param>
+    /// <param name="contentType">The content type to submit.</param>
+    /// <param name="accountOwned">Whether the upload is to belong to the calling account.</param>
+    /// <returns>The request, ready to be posted as form data.</returns>
+    protected static FileUploadRequest UploadRequest(byte[] bytes,
+                                                     string fileName,
+                                                     string contentType,
+                                                     bool accountOwned = false)
+    {
         return new FileUploadRequest
         {
             File = new FormFile(new MemoryStream(bytes), 0, bytes.Length, "file", fileName)
@@ -106,6 +119,28 @@ public abstract class FileTestsBase(App app) : TenancyTestsBase(app)
         var (response, uploaded) = await client
             .POSTAsync<FileUploadEndpoint, FileUploadRequest, FileUploadResponse>(
                 UploadRequest(content, fileName, accountOwned: accountOwned),
+                sendAsFormData: true);
+        DeleteAfterTest(uploaded);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, "a test that cannot upload cannot arrange what it asserts on");
+
+        return uploaded.FileName;
+    }
+
+    /// <summary>
+    /// Uploads the given bytes as a file, claiming the given content type, and returns the stored name.
+    /// </summary>
+    /// <param name="client">The client to upload as.</param>
+    /// <param name="bytes">The bytes the file is to hold.</param>
+    /// <param name="fileName">The original filename to submit.</param>
+    /// <param name="contentType">The content type the client claims.</param>
+    /// <returns>The stored name of the uploaded file.</returns>
+    /// <remarks>The file is removed from storage when the test tears down (<see cref="AppTestsBase.DeleteAfterTest"/>).</remarks>
+    protected async Task<string> UploadAsync(HttpClient client, byte[] bytes, string fileName, string contentType)
+    {
+        var (response, uploaded) = await client
+            .POSTAsync<FileUploadEndpoint, FileUploadRequest, FileUploadResponse>(
+                UploadRequest(bytes, fileName, contentType),
                 sendAsFormData: true);
         DeleteAfterTest(uploaded);
 
