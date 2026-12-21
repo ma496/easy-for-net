@@ -19,6 +19,8 @@ public class LocalStorageProviderTests : IDisposable
     [InlineData("../outside.txt")]
     [InlineData("..\\outside.txt")]
     [InlineData("folder/file.txt")]
+    [InlineData("folder\\file.txt")]
+    [InlineData("..")]
     public async Task StorageOperations_RejectPathsOutsideUploads(string fileName)
     {
         var save = () => _provider.SaveAsync(Stream.Null, fileName, "text/plain");

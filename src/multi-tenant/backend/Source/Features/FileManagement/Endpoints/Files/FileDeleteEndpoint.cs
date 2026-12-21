@@ -87,7 +87,8 @@ sealed class FileDeleteValidator : Validator<FileDeleteRequest>
     {
         RuleFor(x => x.FileName)
             .NotEmpty()
-            .Must(fileName => fileName == Path.GetFileName(fileName))
+            // a separator of either kind is refused on every OS, so a name means the same here as in storage
+            .Must(fileName => fileName.IndexOfAny(['/', '\\']) < 0 && fileName == Path.GetFileName(fileName))
             .WithMessage("The file name is invalid.");
     }
 }

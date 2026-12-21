@@ -75,6 +75,27 @@ public class FileService(
     ICurrentUserService currentUserService) : IFileService
 {
     /// <summary>
+    /// The extension of an uploaded file's original name, read the same on every OS: only what follows
+    /// the last <c>/</c> or <c>\</c> counts as the name, since a browser may send a Windows path that
+    /// Linux and macOS would otherwise read as one name, and the stored name built from it must hold
+    /// no separator. Only a dot and up to <see cref="MaxExtensionLength"/> ASCII letters or digits is
+    /// kept; any other extension is dropped.
+    /// </summary>
+    internal static string ExtensionOf(string fileName)
+    {
+        var extension = Path.GetExtension(fileName[(fileName.LastIndexOfAny(['/', '\\']) + 1)..]);
+        // a plain extension only: a character one OS refuses in a file name (Windows: ':' opens an
+        // alternate data stream, '?', '*', '|', ...) or a very long one would make the same upload
+        // work on one OS and fail on another, so anything else stores the file with no extension
+        return extension.Length is > 1 and <= MaxExtensionLength + 1 && extension[1..].All(char.IsAsciiLetterOrDigit)
+            ? extension
+            : string.Empty;
+    }
+
+    /// <summary>The longest extension, after its dot, a stored file name keeps.</summary>
+    internal const int MaxExtensionLength = 16;
+
+    /// <summary>
     /// Generates a unique filename from the record's identifier plus the original extension, records
     /// the file, and delegates persistence of the content to the storage provider.
     /// </summary>
@@ -87,7 +108,7 @@ public class FileService(
         {
             Id = id,
             OwnerUserId = accountOwned ? RequireCurrentUserId() : null,
-            FileName = $"{id}{Path.GetExtension(fileName)}",
+            FileName = $"{id}{ExtensionOf(fileName)}",
             OriginalFileName = fileName,
             ContentType = contentType
         };

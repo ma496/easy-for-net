@@ -11,9 +11,18 @@ public class LocalStorageProvider(IWebHostEnvironment webHostEnvironment) : ISto
 {
     private readonly string _storagePath = Path.GetFullPath(Path.Combine(webHostEnvironment.ContentRootPath, "uploads"));
 
+    /// <summary>
+    /// The full path of <paramref name="fileName"/> inside the uploads folder. A name must be a single
+    /// file name: one holding either separator is refused on every OS, since Linux and macOS read
+    /// <c>\</c> as part of a name where Windows reads it as a folder, and the same name must mean the
+    /// same file wherever the API runs.
+    /// </summary>
+    /// <exception cref="ArgumentException">The name is empty, holds a separator, or resolves outside the uploads folder.</exception>
     private string GetSafePath(string fileName)
     {
-        if (string.IsNullOrWhiteSpace(fileName) || fileName != Path.GetFileName(fileName))
+        if (string.IsNullOrWhiteSpace(fileName)
+            || fileName.IndexOfAny(['/', '\\']) >= 0
+            || fileName != Path.GetFileName(fileName))
         {
             throw new ArgumentException("The file name is invalid.", nameof(fileName));
         }
