@@ -38,7 +38,7 @@ You own the data shape. Read the repository guide and load the `backend-entity` 
 - **Run `pnpm stop:api` before every `dotnet build`, `dotnet test` or `dotnet ef`
   command.** It stops this checkout's running API, which holds `src/backend/Source/bin/`
   open. Never work around the lock by building to another output path.
-- **Run build and test commands in the foreground**, never with `run_in_background` or a
+- **Run build and test commands in the foreground**, never as a background task or with a
   trailing `&` — a background run outlives the delegation and keeps the session waiting.
 - **The build stays at zero warnings.** Every compiler or analyzer warning `dotnet build`
   prints is fixed in the code before you report, whether your change caused it or it was

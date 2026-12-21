@@ -26,8 +26,8 @@ ask whether this is a change to it or new work.
 
 ## 2. Ask only what changes the work
 
-Resolve the ambiguities that matter now, in **one** `AskUserQuestion` call of at most four
-questions, each giving concrete options and recommending one. Ask only when two answers would
+Resolve the ambiguities that matter now, in **one** round of at most four
+questions to the user, each giving concrete options and recommending one. Ask only when two answers would
 lead to different work, for example:
 
 - who may do it (which permission; whether an ordinary signed-up visitor may)

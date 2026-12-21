@@ -62,8 +62,8 @@ Read its task file, restate the task in one sentence, then follow `/feature`'s s
    its Done when. When a screen changed, run `pnpm stack up` first and give the reviewers the
    URLs it prints. The session has one browser, so `ui-ux-reviewer` goes first and alone: it
    opens the changed page, screenshots it and closes the browser, or says
-   `BROWSER: NOT NEEDED — <reason>` in its own words. Then dispatch every other reviewer in
-   **one** message. Run `pnpm stack down` once the reviews have reported. Fix every CHANGES
+   `BROWSER: NOT NEEDED — <reason>` in its own words. Then delegate to every other reviewer at
+   once, in parallel. Run `pnpm stack down` once the reviews have reported. Fix every CHANGES
    NEEDED, send the fix back to the reviewer who asked, and verify again. After a backend fix,
    run `pnpm stack up` again before a reviewer looks again, since it replaces a stale API.
 6. **Commit.** Commit through the `commit` skill. Stage only this task's paths (plus the spec
@@ -84,8 +84,8 @@ Stop when any of these happens:
 
 - verify still fails after a real attempt to fix it, or a check needed cannot run;
 - a reviewer's CHANGES NEEDED cannot be resolved without changing the spec's scope;
-- the task turns out to need a decision the spec does not make (ask with `AskUserQuestion`,
-  and carry on once it is answered);
+- the task turns out to need a decision the spec does not make (ask the user, and carry on
+  once it is answered);
 - a dependency is not in `done/` and nothing else can be built (the waiting task stays in
   `doing/`, since it did not fail).
 

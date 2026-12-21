@@ -14,8 +14,8 @@ part of any commit (`specs/README.md` → Tasks).
 ## 1. Read it and the code
 
 Read the spec, `specs/README.md`, and the places in the code it names. If it still has
-`## Open questions`, or its scope leaves two readings that lead to different work, ask in
-**one** `AskUserQuestion` call and fold the answers into the spec before planning.
+`## Open questions`, or its scope leaves two readings that lead to different work, ask the
+user in **one** round of questions and fold the answers into the spec before planning.
 
 If the spec already has tasks: leave every file in `.tasks/done/<spec>/` exactly as it is (it
 is built), rewrite or delete the files in `.tasks/doing/<spec>/` and `.tasks/failed/<spec>/`,

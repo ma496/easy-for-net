@@ -50,7 +50,7 @@ actual output. A passing typecheck alone does not prove behaviour.
 ## 6. Review
 
 `pnpm owes` lists the reviewers the diff owes, by the `departments` map in `agentic.config.json`.
-Dispatch each tier it names in a single message. Fix CHANGES NEEDED, and send the fix back to
+Delegate to every reviewer of a tier at once, in parallel. Fix CHANGES NEEDED, and send the fix back to
 the reviewer that asked for it, before committing.
 
 When it owes `ui-ux-reviewer` (something on screen changed), run `pnpm stack up` just before
