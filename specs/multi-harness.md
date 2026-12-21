@@ -50,7 +50,9 @@ config schema and was not exercised by a probe; everything else was observed in 
   Codex's default cap. `.codex/config.toml` raises `project_doc_max_bytes` (to 128 KiB), and the
   guide is trimmed where it repeats what a skill already says (the long Auth/Localization sections
   move behind the `multi-tenancy`/`localization` skills with a one-paragraph pointer left behind).
-  A gate test fails when a shipped `AGENTS.md` passes the configured cap.
+  A gate test fails when a shipped `AGENTS.md` passes the configured cap. (Built: at 128 KiB the
+  67 KB root guide and its longest chain, about 78 KB with `scripts/AGENTS.md`, fit, so nothing was
+  trimmed; trimming is for when the test says a guide no longer fits.)
 
 ### 2. Generated harness files: `pnpm agents:sync`
 

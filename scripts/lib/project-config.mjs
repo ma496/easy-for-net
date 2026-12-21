@@ -126,6 +126,16 @@ const DEFAULTS = {
      */
     conventions: [],
   },
+  /** What the other agent harnesses need configured for this project. */
+  harnesses: {
+    codex: {
+      /**
+       * Codex reads at most this many bytes of the AGENTS.md files it combines (the root's down to
+       * the directory it starts in) and silently drops the rest: its own default is 32 KiB.
+       */
+      projectDocMaxBytes: 131072,
+    },
+  },
 };
 
 function isPlainObject(value) {
@@ -294,6 +304,10 @@ export function validateConfig(cfg) {
     problems.push(...regexProblems(rule?.except, `hooks.conventions[${i}].except`));
     problems.push(...regexProblems([rule?.forbid], `hooks.conventions[${i}].forbid`, rule?.flags ?? "g"));
   }
+  const docMax = cfg.harnesses?.codex?.projectDocMaxBytes;
+  if (!Number.isInteger(docMax) || docMax <= 0) {
+    problems.push(`harnesses.codex.projectDocMaxBytes must be a positive integer (got ${JSON.stringify(docMax)})`);
+  }
   if (!Array.isArray(cfg.tests?.roots)) problems.push("tests.roots must be an array");
   problems.push(...regexProblems([cfg.tests?.pattern], "tests.pattern"));
   return problems;
@@ -405,6 +419,13 @@ export const GITHUB_ACCOUNT = config.project.githubAccount ?? null;
 
 /** `solo` or `team` — how this project shares its base branch (`project.workflow`). */
 export const WORKFLOW = config.project.workflow;
+
+/**
+ * The bytes of combined AGENTS.md Codex is configured to read (`harnesses.codex.projectDocMaxBytes`).
+ * Read defensively: the guards import this module, and a `harnesses` key hand-edited to null must
+ * not throw here, because a guard that crashes lets the call through. `validateConfig` reports it.
+ */
+export const CODEX_DOC_MAX_BYTES = config.harnesses?.codex?.projectDocMaxBytes ?? DEFAULTS.harnesses.codex.projectDocMaxBytes;
 
 /**
  * Why work may not be built on `branch`, or null when it may.

@@ -34,6 +34,37 @@ test("a department with neither match nor always is refused", () => {
   assert.match(validateConfig(cfg).join("\n"), /orphan.*needs `match` paths or `always: true`/);
 });
 
+test("Codex's guide size is a positive whole number of bytes", () => {
+  for (const bad of [0, -1, 1.5, "131072", null]) {
+    const cfg = valid();
+    cfg.harnesses.codex.projectDocMaxBytes = bad;
+    assert.match(validateConfig(cfg).join("\n"), /harnesses\.codex\.projectDocMaxBytes/, JSON.stringify(bad));
+  }
+});
+
+test("a harnesses key hand-edited to null still leaves the guards guarding", async () => {
+  // The guards import project-config.mjs; a value read at import time that throws would crash
+  // them, and a crashed hook lets the call through. Run the real shell guard on a broken copy.
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const { spawnSync } = await import("node:child_process");
+  const { REPO_ROOT } = await import("../lib/project-config.mjs");
+  for (const harnesses of [null, { codex: null }, "x"]) {
+    const cfg = valid();
+    cfg.harnesses = harnesses;
+    const file = join(mkdtempSync(join(tmpdir(), "harnesses-null-")), "agentic.config.json");
+    writeFileSync(file, JSON.stringify(cfg));
+    const run = spawnSync(process.execPath, [join(REPO_ROOT, ".claude", "hooks", "guard-bash.mjs")], {
+      input: JSON.stringify({ tool_name: "Bash", tool_input: { command: "git reset --hard" } }),
+      env: { ...process.env, AGENTIC_CONFIG: file },
+      encoding: "utf8",
+    });
+    assert.equal(run.status, 2, `harnesses = ${JSON.stringify(harnesses)}: ${run.stderr}`);
+    assert.match(validateConfig(cfg).join("\n"), /harnesses\.codex\.projectDocMaxBytes/);
+  }
+});
+
 // --- apps ----------------------------------------------------------------------------
 const TWO_APPS = [
   { name: "multi-tenant", backend: "src/multi-tenant/backend", web: "src/multi-tenant/frontend/web" },

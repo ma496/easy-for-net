@@ -222,6 +222,9 @@
       ]
     }
   },
+  "harnesses": {
+    "codex": { "projectDocMaxBytes": 131072 }
+  },
   "hooks": {
     "deniedCommands": [
       {

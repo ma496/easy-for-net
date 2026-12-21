@@ -1,0 +1,115 @@
+# .claude — Agent Guide
+
+The agentic layer: what agents are available, what they are allowed to do, and what stops
+them. Configuration for Claude Code, checked in so the whole team gets the same behaviour.
+
+| Path | Role | Is |
+|------|------|-----|
+| `settings.json` | Policy | Permissions, hooks, statusline — shared by everyone |
+| `agents/` | **Workforce** | Specialised subagents, one per area of the codebase |
+| `commands/` | **Shortcuts** | Slash commands: `/spec` → `/spec-plan` → `/spec-build`, and the other repeatable loops |
+| `skills/` | **Procedures** | Loaded on demand, one per fiddly job |
+| `hooks/` | **Guards** | What refuses, on every matching tool call |
+| `memory/` | **Learning** | Lessons earlier work learned the hard way, read before an unfamiliar change |
+| `statusline.mjs` | Display | Branch, tree state, and how many specs are open, in the prompt |
+
+These four directory names are a contract, not a preference: Claude Code finds the agents
+because they sit in `agents/`, the skills because they sit in `skills/`. Renaming them does
+not rename the framework, it removes it.
+
+`settings.local.json` is gitignored — put personal overrides there, never in `settings.json`.
+
+## The hooks are the real safety net
+
+Documentation asks; hooks enforce. These run regardless of permission mode, which is what
+makes a session in any permission mode safe.
+
+| Hook | Blocks |
+|------|--------|
+| `guard-protected-paths.mjs` | Writes to any `.env*` but a template, to the per-environment `appsettings.*.json`, to build output (`bin/`, `obj/`, `.next/`, `node_modules/`, …), and to anything in `hooks.protectedPaths` |
+| `guard-secret-reads.mjs` | The Read and Grep tools opening those same secret files — `secret-paths.mjs` is the one list both guards read |
+| `guard-bash.mjs` | For **both** the Bash and PowerShell tools: reading `.env` or the per-environment appsettings through the shell, `dotnet ef database drop`, dropping a Docker volume, `DROP`/`TRUNCATE`/`DELETE`, `git reset --hard`, `git clean -f`, `git checkout -- .` / `git restore .`, `git stash clear`, `git branch -D`, `dotnet ef database update 0`, `find` that deletes or runs a non-read command, `sed -n -i`, force-push (`-f` bundled or a `+` refspec included), blind `git add -A`, **pushing to the protected branch by any refspec — quoted, wrapped in `sh -c`, or by none, from a checkout of it**, **merging any pull request** (`git merge`, `gh pr merge`, the hosting APIs, `gh api`), in `team` a commit on the base branch, plus every pattern in `hooks.deniedCommands`. git's global options (`-C`, `-c`, `--no-pager`, …) are stripped before the git rules look, and an existence check (`ls`, `test`) excuses only its own segment of a compound command |
+| `project-conventions.mjs` | Nothing — reports the conventions in `hooks.conventions` back to the model after every edit |
+| `session-start.mjs` | Nothing — orients a fresh session |
+| `gh-account.mjs` | Nothing — exports the token of the developer's chosen account (`git config agentic.githubAccount`, else `project.githubAccount`) as `GH_TOKEN` through `$CLAUDE_ENV_FILE`, so `gh` acts as that account for the session |
+
+Every hook is a Node script, so it behaves the same under Git Bash, PowerShell and a POSIX
+shell, and paths are normalised to forward slashes before a rule sees them — a Windows path
+like `D:\repo\.env` is caught exactly as `/repo/.env` is.
+
+`hook-tests.mjs` covers the guards — every rule, both directions — and the gate runs it, so
+a hook that throws or has been quietly broadened fails the gate instead of failing silently.
+
+**Every rule carries a block case and a neighbouring allow case.** `cat .env` is blocked and
+`cat .env.example` is not; `git push origin HEAD:main` is blocked and
+`git push -u origin feat/main-nav` is not. A guard that blocks everything is as useless as
+one that blocks nothing, and over-broad regular expressions are how these rules actually
+rot. Add both cases when you add a rule.
+
+**Naming a command is not running it.** `guard-bash.mjs` matches the command as text, so three
+kinds of text are removed before the rules see it: heredoc bodies, the search pattern given
+to `grep`, `rg`, and friends, and the quoted `-m` message of `git commit` or `git tag`.
+Writing a document about `docker compose down -v`, grepping for `git merge` and a commit
+message that mentions it are all ordinary work. Only that value is dropped — the paths and
+flags beside it stay — and only when nothing downstream could run what it prints. A message
+holding `$(…)`, a backtick or an escaped quote is kept, and under PowerShell, whose quoting
+differs, no message is dropped at all.
+
+## Delegation is the command's duty
+
+`/spec-build`, `/feature` and `/ship` route each change to the agents that own its area: every
+department that owns part of the finished diff must see it. The map lives in
+`agentic.config.json` under `departments`, `scripts/lib/departments.mjs` reads it, and
+`pnpm owes` prints what the working tree's diff owes — the reviewers and the skills.
+
+A green gate proves a change builds and its tests pass; it cannot see a missing permission
+check, a prompt that invites the model to invent, or an assertion deleted to make the gate go
+green. That is what the reviewers are for.
+
+The set is derived from the **diff**, not the task text — a task that promised not to touch
+the schema and did must still answer to the data engineer.
+
+**Design comes before code.** A department with `"phase": "design"` is delegated to *first*,
+and returns a brief the engineer builds from. It appears again in the review tier, checking
+the built page against what it specified — that repeat is the design closing its own loop,
+not a duplicate.
+
+**A page is reviewed by looking at it.** The UI reviewer's review is `"browser": "required"`,
+so its last pass opens the changed screen through the Playwright MCP, screenshots it and closes
+the browser, or its verdict says `BROWSER: NOT NEEDED — <reason>` in its own words. The app
+exists only for that tier: `pnpm stack up` before it, `pnpm stack down` after it. The stack runs
+one fixed build, so after a backend fix made while it runs, `pnpm stack up` again: it replaces a
+stack whose API no longer matches the source (`scripts/api-fresh.mjs`) rather than reusing it.
+The session has one browser, so the UI reviewer goes first and alone. QA has the same tools for
+a flow a person clicks through, and uses them only when the change has one.
+
+**Then the order.** Everything that writes finishes before anything that judges; reviewers
+sharing a tier run together, at once and in parallel, because they ask unrelated questions. A reviewer
+returning CHANGES NEEDED means fix and send it back to that reviewer. A department marked
+`always` may name `exceptWhenOnly` paths it has nothing to add to (the code reviewer and
+markdown).
+
+## Memory is the only part that changes
+
+Everything else here is static: the agents, the commands, the skills and the guides say the
+same thing every time. `memory/lessons/` is written when a change finds a trap the guides do
+not mention, and read before an unrelated change in the same area, which is what stops the
+same trap being rediscovered. See [`memory/README.md`](memory/README.md) for the contract,
+and keep the bar high — a memory full of the obvious buries what is real.
+
+## Rules
+
+- **Adding a guard is cheap; removing one needs a reason.** If a hook blocks something
+  legitimate, narrow its rule — do not delete the hook.
+- **Keep agent and command files short and specific.** They are read on every invocation;
+  prose costs tokens on every task.
+- **Every agent definition ends with how to verify its own work.** An agent that cannot say
+  what it checked has not finished.
+- **Permissions in `settings.json` are for read-only and gate commands, plus `git add` and
+  `git commit`.** A local commit is undone with one command, and `guard-bash.mjs` still refuses
+  a blind `git add -A` and, in `team`, a commit on the base branch. Anything else that writes,
+  pushes, or spawns agents belongs in `ask`, not `allow`.
+- **The allow-list is not a safety boundary; the hooks are.** `Bash(cat *)` is allowed
+  because prompting for every file read is unusable — which is exactly why `cat .env` has to
+  be stopped by `guard-bash.mjs` rather than by a permission entry. When you widen the
+  allow-list, ask what the widest command matching it could do, and put the answer in a hook.
