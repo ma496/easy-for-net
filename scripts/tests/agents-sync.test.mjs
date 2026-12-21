@@ -10,6 +10,7 @@ import {
   isReadOnly,
   HARNESS_FILES,
   harnessFileSource,
+  harnessOf,
   LEGACY_MANIFEST,
   MANIFEST,
   openCodePermissions,
@@ -178,6 +179,7 @@ test("plan: skills byte for byte, both copies of each agent and command, and the
 test("plan: the manifest sits at the root, and the hand-written harness files are copied byte for byte", () => {
   assert.equal(MANIFEST, ".agents-sync.json");
   assert.deepEqual(HARNESS_FILES, [".codex/hooks.json", ".opencode/plugins/efn-guards.js"]);
+  assert.deepEqual(HARNESS_FILES.map(harnessOf), ["codex", "opencode"]);
   assert.equal(harnessFileSource(".codex/hooks.json"), "scripts/agents/harness-files/codex/hooks.json");
   assert.equal(harnessFileSource(".opencode/plugins/efn-guards.js"), "scripts/agents/harness-files/opencode/plugins/efn-guards.js");
   const plugin = Buffer.from("export default async () => ({});\r\n\u00e9");
@@ -242,6 +244,95 @@ test("a missing harness-file source stops the sync, naming it", () => {
     const res = spawnSync("node", [join(copy, "scripts", "agents-sync.mjs"), "--check"], { encoding: "utf8" });
     assert.equal(res.status, 1);
     assert.match(res.stderr, /scripts\/agents\/harness-files\/codex\/hooks\.json is missing/);
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+});
+
+test("plan: each harness's files only while it is enabled, command skills for Codex alone", () => {
+  const sources = {
+    skills: new Map([["commit", new Map([["SKILL.md", "skill text"]])]]),
+    agents: new Map([["code-reviewer", REVIEWER], ["qa-engineer", BROWSER]]),
+    commands: new Map([["spec-build", COMMAND]]),
+    mcpJson: { mcpServers: { redis: { command: "node", args: ["scripts/mcp/redis.mjs"] } } },
+    deniedMcpTools: { redis: ["set"] },
+    harnessFiles: new Map([[".codex/hooks.json", "{}\n"], [".opencode/plugins/efn-guards.js", "export default {};\n"]]),
+  };
+  const run = (harnesses) => plan({ ...sources, harnesses });
+  const under = (files, prefix) => [...files.keys()].filter((p) => p.startsWith(prefix));
+
+  const none = run([]);
+  assert.deepEqual(none.problems, []);
+  assert.deepEqual([...none.files.keys()], [MANIFEST]);
+  assert.deepEqual(none.manifest.files, [MANIFEST]);
+  // the path guard's lists and the hidden command skills are recorded whatever is enabled
+  assert.deepEqual(none.manifest.agents.readOnly, ["code-reviewer", "qa-engineer"]);
+  assert.deepEqual(none.manifest.commandSkills, ["spec-build"]);
+  assert.deepEqual(none.skipped, []);
+
+  const codex = run(["codex"]);
+  assert.ok(codex.files.has(".agents/skills/spec-build/SKILL.md"), "a command is a skill for Codex");
+  assert.ok(codex.files.has(".agents/skills/commit/SKILL.md"));
+  for (const p of [".codex/agents/code-reviewer.toml", ".codex/config.toml", ".codex/rules/project.rules", ".codex/hooks.json"]) assert.ok(codex.files.has(p), p);
+  assert.deepEqual([...under(codex.files, ".opencode/"), ...under(codex.files, "opencode.json")], []);
+
+  const opencode = run(["opencode"]);
+  assert.deepEqual(under(opencode.files, ".agents/"), [], "OpenCode reads .claude/skills itself: no command skills, no copies");
+  assert.deepEqual(under(opencode.files, ".codex/"), []);
+  for (const p of [".opencode/agents/qa-engineer.md", ".opencode/commands/spec-build.md", ".opencode/plugins/efn-guards.js", "opencode.json"]) assert.ok(opencode.files.has(p), p);
+  assert.ok(opencode.skipped.every((x) => x.harness === "opencode"));
+
+  const both = run(["codex", "opencode"]);
+  assert.equal(both.files.get("opencode.json"), opencode.files.get("opencode.json"), "opencode.json does not depend on Codex");
+  assert.equal(both.files.get(".codex/config.toml"), codex.files.get(".codex/config.toml"));
+  assert.deepEqual([...both.files.keys()].sort(), [...new Set([...codex.files.keys(), ...opencode.files.keys()])].sort());
+  // the default is both, as this repository enables
+  assert.deepEqual([...plan(sources).files.keys()].sort(), [...both.files.keys()].sort());
+});
+
+test("turning a harness off removes its files and the folders left empty, and keeps anything not the sync's own", () => {
+  const run = (root, ...args) => spawnSync("node", [join(root, "scripts", "agents-sync.mjs"), ...args], { encoding: "utf8" });
+  const copy = mkdtempSync(join(tmpdir(), "agents-sync-off-"));
+  const setEnabled = (enabled) => {
+    const cfgPath = join(copy, "agentic.config.json");
+    const cfg = JSON.parse(readFileSync(cfgPath, "utf8"));
+    cfg.harnesses.enabled = enabled;
+    writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
+  };
+  try {
+    for (const dir of ["scripts", ".claude", ".agents", ".codex", ".opencode"]) {
+      cpSync(join(REPO_ROOT, dir), join(copy, dir), { recursive: true, filter: (src) => !/node_modules/.test(src) });
+    }
+    for (const file of ["agentic.config.json", ".mcp.json", "opencode.json", MANIFEST]) cpSync(join(REPO_ROOT, file), join(copy, file));
+    writeFileSync(join(copy, ".opencode", "plugins", "mine.js"), "export default {};\n");
+
+    setEnabled(["codex"]);
+    const check = run(copy, "--check");
+    assert.equal(check.status, 1);
+    assert.match(check.stderr, /stale {4}\.opencode\/plugins\/efn-guards\.js/);
+    assert.match(check.stderr, /stale {4}opencode\.json/);
+    assert.equal(run(copy).status, 0);
+    assert.ok(!existsSync(join(copy, "opencode.json")));
+    assert.ok(!existsSync(join(copy, ".opencode", "plugins", "efn-guards.js")), "the plugin goes with OpenCode");
+    assert.ok(!existsSync(join(copy, ".opencode", "agents")) && !existsSync(join(copy, ".opencode", "commands")), "its emptied folders go too");
+    assert.ok(existsSync(join(copy, ".opencode", "plugins", "mine.js")), "a plugin the sync did not write stays");
+    assert.ok(existsSync(join(copy, ".agents", "skills", "spec-build", "SKILL.md")));
+    assert.equal(run(copy, "--check").status, 0);
+
+    setEnabled([]);
+    assert.equal(run(copy).status, 0);
+    for (const gone of [".agents", ".codex", join(".opencode", "agents")]) assert.ok(!existsSync(join(copy, gone)), `${gone} is gone`);
+    assert.ok(existsSync(join(copy, MANIFEST)), "the manifest is written with no harness enabled");
+    assert.deepEqual(JSON.parse(readFileSync(join(copy, MANIFEST), "utf8")).files, [MANIFEST]);
+    assert.ok(readFileSync(join(copy, ".claude", "settings.json"), "utf8").includes("mcp__redis__"), "Claude's denied MCP tools stay");
+    assert.equal(run(copy, "--check").status, 0);
+
+    // and back on: everything returns as the repository has it
+    setEnabled(["codex", "opencode"]);
+    assert.equal(run(copy).status, 0);
+    for (const p of [".codex/hooks.json", ".opencode/plugins/efn-guards.js", "opencode.json", ".agents/skills/commit/SKILL.md", MANIFEST]) {
+      assert.equal(readFileSync(join(copy, p), "utf8"), readFileSync(join(REPO_ROOT, p), "utf8"), p);
+    }
   } finally {
     rmSync(copy, { recursive: true, force: true });
   }

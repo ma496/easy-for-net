@@ -11,8 +11,8 @@
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, relative, sep } from "node:path";
-import { diffAgainstDisk, HARNESS_FILES, harnessFileSource, LEGACY_MANIFEST, MANIFEST, MIRROR_ROOTS, overlayMirrors, plan } from "./lib/agents-sync.mjs";
-import { APPS, assertValidConfig, config, REPO_ROOT } from "./lib/project-config.mjs";
+import { diffAgainstDisk, HARNESS_FILES, harnessFileSource, harnessOf, LEGACY_MANIFEST, MANIFEST, MIRROR_ROOTS, overlayMirrors, plan } from "./lib/agents-sync.mjs";
+import { APPS, assertValidConfig, config, ENABLED_HARNESSES, REPO_ROOT } from "./lib/project-config.mjs";
 import { scriptArgs } from "./lib/proc.mjs";
 
 assertValidConfig(config);
@@ -76,12 +76,14 @@ const settingsText = existsSync(at(SETTINGS)) ? readFileSync(at(SETTINGS), "utf8
 const harnessFiles = new Map();
 const missingSources = [];
 for (const target of HARNESS_FILES) {
+  if (!ENABLED_HARNESSES.includes(harnessOf(target))) continue;
   const source = harnessFileSource(target);
   if (existsSync(at(source))) harnessFiles.set(target, readFileSync(at(source)));
   else missingSources.push(`${source} is missing; it is the source of ${target}.`);
 }
 
 const rest = {
+  harnesses: ENABLED_HARNESSES,
   harnessFiles,
   mcpJson,
   settingsText,
@@ -179,12 +181,15 @@ for (const p of write) {
 }
 for (const p of remove) {
   rmSync(at(p), { force: true });
-  // Drop directories the removal left empty, below the top-level folder (`.agents`, `.codex`, `.opencode`,
-  // or the same folder in an overlay).
+  // Drop directories the removal left empty, up to and including the top-level folder (`.agents`,
+  // `.codex`, `.opencode`, or the same folder in an overlay), so a harness turned off leaves no
+  // empty folder behind. A folder holding anything else stays.
   const overlay = overlays.find((o) => p.startsWith(`${o.dir}/`));
-  const top = at(overlay ? `${overlay.dir}/${p.slice(overlay.dir.length + 1).split("/")[0]}` : p.split("/")[0]);
+  const inside = overlay ? p.slice(overlay.dir.length + 1) : p;
+  if (!inside.includes("/")) continue;
+  const top = at(overlay ? `${overlay.dir}/${inside.split("/")[0]}` : inside.split("/")[0]);
   let dir = dirname(at(p));
-  while (dir.startsWith(top) && dir !== top && existsSync(dir) && readdirSync(dir).length === 0) {
+  while ((dir === top || dir.startsWith(top + sep)) && existsSync(dir) && readdirSync(dir).length === 0) {
     rmdirSync(dir);
     dir = dirname(dir);
   }

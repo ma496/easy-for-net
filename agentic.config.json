@@ -230,6 +230,7 @@
     }
   },
   "harnesses": {
+    "enabled": ["codex", "opencode"],
     "codex": { "projectDocMaxBytes": 131072 }
   },
   "hooks": {

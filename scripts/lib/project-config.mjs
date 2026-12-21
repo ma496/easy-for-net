@@ -133,6 +133,12 @@ const DEFAULTS = {
   },
   /** What the other agent harnesses need configured for this project. */
   harnesses: {
+    /**
+     * The harnesses besides Claude Code this project uses: any of `codex` and `opencode`. Claude
+     * Code is always on, since `.claude/` is the source the others are copied from; `pnpm agents:sync`
+     * writes only the enabled harnesses' copies.
+     */
+    enabled: [],
     codex: {
       /**
        * Codex reads at most this many bytes of the AGENTS.md files it combines (the root's down to
@@ -208,6 +214,9 @@ export function appArg(argv) {
   const at = argv.indexOf("--app");
   return at >= 0 ? argv[at + 1] : undefined;
 }
+
+/** The harnesses besides Claude Code a project may enable (`harnesses.enabled`). */
+export const HARNESSES = ["codex", "opencode"];
 
 /** The ways a project may share its base branch — see `project.workflow` in DEFAULTS. */
 export const WORKFLOWS = ["solo", "team"];
@@ -329,6 +338,17 @@ export function validateConfig(cfg) {
       }
     }
   }
+  const enabled = cfg.harnesses?.enabled;
+  if (!Array.isArray(enabled)) {
+    problems.push(`harnesses.enabled must be an array of ${HARNESSES.join(" and ")} (got ${JSON.stringify(enabled)})`);
+  } else {
+    for (const name of enabled) {
+      if (name === "claude") problems.push("harnesses.enabled: Claude Code is always on; list only the other harnesses");
+      else if (!HARNESSES.includes(name)) problems.push(`harnesses.enabled: unknown harness ${JSON.stringify(name)} (known: ${HARNESSES.join(", ")})`);
+    }
+    const repeated = enabled.filter((n, i) => enabled.indexOf(n) !== i);
+    if (repeated.length > 0) problems.push(`harnesses.enabled lists ${[...new Set(repeated)].join(", ")} more than once`);
+  }
   const docMax = cfg.harnesses?.codex?.projectDocMaxBytes;
   if (!Number.isInteger(docMax) || docMax <= 0) {
     problems.push(`harnesses.codex.projectDocMaxBytes must be a positive integer (got ${JSON.stringify(docMax)})`);
@@ -444,6 +464,19 @@ export const GITHUB_ACCOUNT = config.project.githubAccount ?? null;
 
 /** `solo` or `team` — how this project shares its base branch (`project.workflow`). */
 export const WORKFLOW = config.project.workflow;
+
+/**
+ * The harnesses besides Claude Code this project enables (`harnesses.enabled`), known names only, in
+ * `HARNESSES` order. Read defensively, like `CODEX_DOC_MAX_BYTES`: a key hand-edited to anything but an
+ * array reads as none enabled rather than throwing. `validateConfig` reports it.
+ */
+export const ENABLED_HARNESSES = enabledHarnesses(config);
+
+/** `harnesses.enabled` of a config, known names only, in `HARNESSES` order. */
+export function enabledHarnesses(cfg) {
+  const enabled = cfg?.harnesses?.enabled;
+  return Array.isArray(enabled) ? HARNESSES.filter((h) => enabled.includes(h)) : [];
+}
 
 /**
  * The bytes of combined AGENTS.md Codex is configured to read (`harnesses.codex.projectDocMaxBytes`).

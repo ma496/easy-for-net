@@ -21,6 +21,17 @@ test("an unknown or missing harness is refused with the usage", () => {
   }
 });
 
+test("a harness this project does not enable is refused, saying how to enable it, before any token is read", () => {
+  let asked = false;
+  const token = () => ((asked = true), signedIn());
+  for (const [harness, enabled] of [["codex", ["opencode"]], ["opencode", ["codex"]], ["codex", []]]) {
+    const plan = agentLaunch([harness], { env: {}, account: chosen, token, enabled });
+    assert.match(plan.error, new RegExp(`${harness} is not enabled.*pnpm agents:enable ${harness}`));
+  }
+  assert.equal(asked, false);
+  assert.equal(agentLaunch(["opencode"], { env: {}, account: chosen, token: signedIn, enabled: ["opencode"] }).harness, "opencode");
+});
+
 test("the chosen account's token goes in the child's environment only, never in argv or the notice", () => {
   const env = { PATH: "/bin", GITHUB_TOKEN: "ghp_other" };
   const plan = agentLaunch(["opencode", "--model", "m"], { env, account: chosen, token: signedIn });

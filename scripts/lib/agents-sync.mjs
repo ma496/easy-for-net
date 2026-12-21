@@ -5,7 +5,7 @@
  *
  * `.claude/` is the one place a person edits. From it:
  *
- *   .claude/skills/<s>/**        → .agents/skills/<s>/**            byte for byte (Codex; OpenCode reads it too)
+ *   .claude/skills/<s>/**        → .agents/skills/<s>/**            byte for byte (Codex; OpenCode reads .claude/skills itself)
  *   .claude/agents/<a>.md        → .codex/agents/<a>.toml           name, description, developer_instructions
  *                                → .opencode/agents/<a>.md          description, mode: subagent, permissions
  *   .claude/commands/<c>.md      → .opencode/commands/<c>.md        description, the same body
@@ -23,6 +23,9 @@
  * its own), the subagents that may not edit and the browser tools each one may call (the path guard reads it, since
  * Codex cannot narrow a subagent's sandbox from its agent file), and the command-skill ids
  * OpenCode must hide (its config denies them, so `/command` stays the one way in there).
+ *
+ * Each harness's files are written only while it is enabled (`harnesses.enabled` in
+ * agentic.config.json): with neither, the sync writes the manifest and Claude's settings alone.
  *
  * No model is written: each harness's subagents run on its own default.
  */
@@ -49,6 +52,9 @@ export const HARNESS_FILES_DIR = "scripts/agents/harness-files";
 
 /** The hand-written harness files, by the path they are copied to. */
 export const HARNESS_FILES = [".codex/hooks.json", ".opencode/plugins/efn-guards.js"];
+
+/** The harness a hand-written harness file belongs to: `.codex/hooks.json` → `codex`. */
+export const harnessOf = (target) => target.split("/")[0].replace(/^\./, "");
 
 /** Where the source of a hand-written harness file lives: `.codex/hooks.json` → `scripts/agents/harness-files/codex/hooks.json`. */
 export const harnessFileSource = (target) => `${HARNESS_FILES_DIR}/${target.replace(/^\./, "")}`;
@@ -235,28 +241,39 @@ export function codexCommandRefs(text, commandNames) {
  * @param {Record<string, string[]>} [sources.deniedMcpTools]  server → tools no agent may call
  * @param {number} [sources.projectDocMaxBytes]     Codex's guide size cap
  * @param {Map<string, Buffer|string>} [sources.harnessFiles]  target path (one of HARNESS_FILES) → bytes of its hand-written source
+ * @param {string[]} [sources.harnesses]            the harnesses written (`harnesses.enabled`); the default, both
  * @returns {{ files: Map<string, Buffer|string>, manifest: object, problems: string[], settings: string|null, skipped: object[] }}
  *   settings: `.claude/settings.json` as it should read, or null when there is none.
  */
-export function plan({ skills, agents, commands, mcpJson = {}, settingsText = null, deniedMcpTools = {}, projectDocMaxBytes = 131072, harnessFiles = new Map() }) {
+export function plan({ skills, agents, commands, mcpJson = {}, settingsText = null, deniedMcpTools = {}, projectDocMaxBytes = 131072, harnessFiles = new Map(), harnesses = ["codex", "opencode"] }) {
   const files = new Map();
   const problems = [];
+  // Claude Code reads .claude/ itself; only the harnesses enabled get a copy. The manifest and
+  // Claude's denied MCP tools are written whichever are.
+  const codex = harnesses.includes("codex");
+  const opencode = harnesses.includes("opencode");
 
-  for (const target of HARNESS_FILES) if (harnessFiles.has(target)) files.set(target, harnessFiles.get(target));
+  for (const target of HARNESS_FILES) {
+    if (harnesses.includes(harnessOf(target)) && harnessFiles.has(target)) files.set(target, harnessFiles.get(target));
+  }
 
   for (const name of [...commands.keys()]) {
     if (skills.has(name)) problems.push(`.claude/commands/${name}.md and .claude/skills/${name}/ would both become .agents/skills/${name}/; rename one.`);
   }
 
-  for (const [skill, entries] of [...skills].sort(([a], [b]) => a.localeCompare(b))) {
-    for (const [rel, bytes] of entries) files.set(`.agents/skills/${skill}/${rel}`, bytes);
+  // .agents/skills/ is Codex's: OpenCode reads .claude/skills/ itself and has its own commands.
+  if (codex) {
+    for (const [skill, entries] of [...skills].sort(([a], [b]) => a.localeCompare(b))) {
+      for (const [rel, bytes] of entries) files.set(`.agents/skills/${skill}/${rel}`, bytes);
+    }
   }
 
   const commandNames = [...commands.keys()].sort();
   for (const name of commandNames) {
     const text = commands.get(name);
-    files.set(`.opencode/commands/${name}.md`, toOpenCodeCommand(name, text));
-    if (!skills.has(name)) files.set(`.agents/skills/${name}/SKILL.md`, toCodexCommandSkill(name, text, commandNames));
+    if (opencode) files.set(`.opencode/commands/${name}.md`, toOpenCodeCommand(name, text));
+    // Codex has no project commands, so each becomes a skill there; no other harness gets one.
+    if (codex && !skills.has(name)) files.set(`.agents/skills/${name}/SKILL.md`, toCodexCommandSkill(name, text, commandNames));
   }
 
   const subagents = [...agents.keys()].sort();
@@ -268,8 +285,8 @@ export function plan({ skills, agents, commands, mcpJson = {}, settingsText = nu
     if (data.name && data.name !== name) problems.push(`.claude/agents/${name}.md names itself '${data.name}'; the file name is what every harness calls it.`);
     if (isReadOnly(data.tools)) readOnly.push(name);
     if (usesPlaywright(data.tools)) playwright[name] = playwrightTools(data.tools);
-    files.set(`.codex/agents/${name}.toml`, toCodexAgent(name, text));
-    files.set(`.opencode/agents/${name}.md`, toOpenCodeAgent(name, text));
+    if (codex) files.set(`.codex/agents/${name}.toml`, toCodexAgent(name, text));
+    if (opencode) files.set(`.opencode/agents/${name}.md`, toOpenCodeAgent(name, text));
   }
 
   let permissions = {};
@@ -290,9 +307,13 @@ export function plan({ skills, agents, commands, mcpJson = {}, settingsText = nu
   }
   const translated = translatePermissions(permissions);
   const commandSkills = commandNames.filter((n) => !skills.has(n));
-  files.set(".codex/config.toml", toCodexConfig({ servers, deniedMcpTools, projectDocMaxBytes }));
-  files.set(".codex/rules/project.rules", toCodexRules(translated));
-  files.set("opencode.json", toOpenCodeConfig({ servers, deniedMcpTools, translated, commandSkills, generatedGlobs: GENERATED_GLOBS }));
+  if (codex) {
+    files.set(".codex/config.toml", toCodexConfig({ servers, deniedMcpTools, projectDocMaxBytes }));
+    files.set(".codex/rules/project.rules", toCodexRules(translated));
+  }
+  // OpenCode hides the command skills whether or not Codex is on (a rule for a skill that is not
+  // there denies nothing), so its file never depends on which other harnesses are enabled.
+  if (opencode) files.set("opencode.json", toOpenCodeConfig({ servers, deniedMcpTools, translated, commandSkills, generatedGlobs: GENERATED_GLOBS }));
   const settings = settingsText !== null && problems.length === 0 ? claudeSettingsText(settingsText, deniedMcpTools) : null;
 
   const manifest = {
@@ -302,7 +323,7 @@ export function plan({ skills, agents, commands, mcpJson = {}, settingsText = nu
     files: [...files.keys(), MANIFEST].sort(),
   };
   files.set(MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`);
-  return { files, manifest, problems, settings, skipped: translated.skipped };
+  return { files, manifest, problems, settings, skipped: translated.skipped.filter((x) => harnesses.includes(x.harness)) };
 }
 
 /**

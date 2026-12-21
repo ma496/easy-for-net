@@ -444,8 +444,35 @@ const codexPatch = (file) => ({
  * throw is a refusal; one saying a guard could not run is a crash. So a plugin that no longer
  * loads, routes or reads its config fails here, not silently in OpenCode.
  */
-const { afterEditHooks } = await import("./lib/opencode-route.mjs");
-const { default: efnGuards } = await import(pathToFileURL(join(HOOKS_DIR, "..", "..", ".opencode", "plugins", "efn-guards.js")).href);
+const { afterEditHooks, routeToolCall } = await import("./lib/opencode-route.mjs");
+// The harnesses this checkout enables (`harnesses.enabled`): the real .codex/hooks.json and
+// OpenCode plugin exist only for those, so only those are run. Every case still goes through the
+// Codex and OpenCode payload shapes, which is what tests the guards themselves.
+const { config: projectConfig, ENABLED_HARNESSES } = await import(pathToFileURL(join(HOOKS_DIR, "..", "..", "scripts", "lib", "project-config.mjs")).href);
+const CODEX_ENABLED = ENABLED_HARNESSES.includes("codex");
+const OPENCODE_ENABLED = ENABLED_HARNESSES.includes("opencode");
+/**
+ * With OpenCode off there is no plugin to load, so its routing stands in for it: the guards
+ * `routeToolCall` names run with the call on stdin, exit 2 refusing, any other failure a crash.
+ */
+const routingOnly = {
+  setup: async (ctx) => {
+    const cwd = ctx.location?.directory;
+    await ctx.tool.hook("execute.before", (event) => {
+      const { payload, guards, refusal } = routeToolCall(event, { cwd, deniedMcpTools: projectConfig.hooks?.deniedMcpTools ?? {} });
+      if (refusal) throw new Error(refusal);
+      for (const guard of guards) {
+        const res = spawnSync("node", [join(HOOKS_DIR, guard)], { input: JSON.stringify(payload), encoding: "utf8" });
+        if (res.status === 0) continue;
+        throw new Error(res.status === 2 ? res.stderr || `Blocked by ${guard}.` : `the guard ${guard} could not run (exit ${res.status})`);
+      }
+    });
+  },
+};
+const { default: efnGuards } = OPENCODE_ENABLED
+  ? await import(pathToFileURL(join(HOOKS_DIR, "..", "..", ".opencode", "plugins", "efn-guards.js")).href)
+  : { default: routingOnly };
+if (!OPENCODE_ENABLED) console.log("SKIP  the OpenCode plugin: OpenCode is not enabled (harnesses.enabled), so its cases run through its routing alone");
 const pluginHooks = new Map();
 async function openCodePlugin(directory) {
   if (!pluginHooks.has(directory)) {
@@ -820,7 +847,7 @@ for (const c of [
 
 // The plugin's other two hooks: the conventions after an edit (a break is thrown back, the edit
 // stands), and the session-start text, added once per session.
-{
+if (OPENCODE_ENABLED) {
   const hooks = await openCodePlugin(scratch);
   const broken = join(scratch, "src", "plugin-after.ts");
   mkdirSync(dirname(broken), { recursive: true });
@@ -1264,7 +1291,8 @@ for (const c of [
 // Every PreToolUse hook whose matcher takes the tool runs, through a shell, in the session's
 // folder; any exit 2 refuses the call. So the wiring is tested, not only each guard on its own.
 // Its commands are POSIX shell (`$(git rev-parse …)`), so this part runs where `sh` is the shell.
-if (process.platform !== "win32") {
+if (!CODEX_ENABLED) console.log("SKIP  .codex/hooks.json: Codex is not enabled (harnesses.enabled)");
+if (process.platform !== "win32" && CODEX_ENABLED) {
   const REPO_ROOT = join(HOOKS_DIR, "..", "..");
   const codexHooks = JSON.parse(readFileSync(join(REPO_ROOT, ".codex", "hooks.json"), "utf8")).hooks;
   const runCodexHooks = (payload, cwd = REPO_ROOT) => {

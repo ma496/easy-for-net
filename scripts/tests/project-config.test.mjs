@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { appArg, config, selectApp, validateConfig } from "../lib/project-config.mjs";
+import { appArg, config, enabledHarnesses, selectApp, validateConfig } from "../lib/project-config.mjs";
 
 const valid = () => structuredClone(config);
 
@@ -32,6 +32,30 @@ test("a department with neither match nor always is refused", () => {
   const cfg = valid();
   cfg.departments.push({ agent: "orphan", phase: "review" });
   assert.match(validateConfig(cfg).join("\n"), /orphan.*needs `match` paths or `always: true`/);
+});
+
+test("harnesses.enabled lists only Codex and OpenCode, each once", () => {
+  for (const ok of [[], ["codex"], ["opencode"], ["codex", "opencode"], ["opencode", "codex"]]) {
+    const cfg = valid();
+    cfg.harnesses.enabled = ok;
+    assert.deepEqual(validateConfig(cfg), [], JSON.stringify(ok));
+  }
+  for (const [bad, says] of [
+    [["claude"], /Claude Code is always on/],
+    [["codex", "cursor"], /unknown harness "cursor"/],
+    [["codex", "codex"], /lists codex more than once/],
+    ["codex", /harnesses\.enabled must be an array/],
+    [null, /harnesses\.enabled must be an array/],
+  ]) {
+    const cfg = valid();
+    cfg.harnesses.enabled = bad;
+    assert.match(validateConfig(cfg).join("\n"), says, JSON.stringify(bad));
+  }
+});
+
+test("the enabled harnesses read defensively: known names only, in a fixed order, none for a broken value", () => {
+  assert.deepEqual(enabledHarnesses({ harnesses: { enabled: ["opencode", "codex", "claude", "x"] } }), ["codex", "opencode"]);
+  for (const broken of [{}, { harnesses: null }, { harnesses: { enabled: "codex" } }, null]) assert.deepEqual(enabledHarnesses(broken), []);
 });
 
 test("Codex's guide size is a positive whole number of bytes", () => {
