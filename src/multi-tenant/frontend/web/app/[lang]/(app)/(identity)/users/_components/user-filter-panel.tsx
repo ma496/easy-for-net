@@ -3,6 +3,7 @@
 import { useTranslation } from '@/i18n'
 import { Select } from '@/components/ui/form'
 import { useRoleListQuery } from '@/store/api/identity'
+import { SortDirection } from '@/store/api'
 import { Search, X } from 'lucide-react'
 import { Button, Loader, ApiErrorMessages } from '@/components/ui'
 
@@ -30,7 +31,14 @@ interface UserFilterPanelProps {
 export const UserFilterPanel = ({ filters, onChange, onSearch, onClear }: UserFilterPanelProps) => {
   const { t } = useTranslation()
 
-  const { data: rolesData, isLoading: isRolesLoading, error: rolesError } = useRoleListQuery({ all: true })
+  // One page of the largest size the API pages at, by name, rather than `all`: a request for
+  // everything counts against the per-user export limit, and loading this panel is not an export.
+  const { data: rolesData, isLoading: isRolesLoading, error: rolesError } = useRoleListQuery({
+    page: 1,
+    pageSize: 100,
+    sortField: 'Name',
+    sortDirection: SortDirection.Asc,
+  })
 
   const activeFilterOptions = [
     { label: t('table.filter.all') || 'All', value: '' },

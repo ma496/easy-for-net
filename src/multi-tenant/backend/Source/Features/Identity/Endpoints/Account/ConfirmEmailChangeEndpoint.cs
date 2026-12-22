@@ -2,6 +2,7 @@ using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Entities;
 using Backend.Features.Identity.Core.Sessions;
 using Npgsql;
+using Backend.Middleware;
 
 namespace Backend.Features.Identity.Endpoints.Account;
 
@@ -36,6 +37,7 @@ sealed class ConfirmEmailChangeEndpoint(ITokenService tokenService,
     {
         Post("confirm-email-change");
         Group<AccountGroup>();
+        Options(x => x.RequireRateLimiting(RateLimitPolicies.AuthStrict));
         AllowAnonymous();
     }
 

@@ -1,5 +1,6 @@
 using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Entities;
+using Backend.Middleware;
 
 namespace Backend.Features.Identity.Endpoints.Account;
 
@@ -14,6 +15,7 @@ sealed class VerifyEmailEndpoint(ITokenService tokenService, IUserService userSe
     {
         Post("verify-email");
         Group<AccountGroup>();
+        Options(x => x.RequireRateLimiting(RateLimitPolicies.AuthStrict));
         AllowAnonymous();
     }
 

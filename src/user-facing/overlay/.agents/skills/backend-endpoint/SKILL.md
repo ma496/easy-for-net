@@ -154,11 +154,42 @@ Notes that matter:
 | Signed-in but no specific permission | omit `Permissions(...)` (auth is on by default) |
 | Public endpoint | `AllowAnonymous()` (signin, signup, forget/reset password, verify email, `/localization/resources`, the `/seo` resolve, sitemap, robots and image endpoints) |
 | Multipart upload | `AllowFileUploads()` |
+| Rate-limit policy | `Options(x => x.RequireRateLimiting(RateLimitPolicies.AuthStrict))` (`using Backend.Middleware;`) — see below |
 
 Permissions are the only authorization input. An administration endpoint declares the permission
 of the thing it changes (`Permissions(Allow.Seo_Update)`); `Admin.Access` is the web app's gate
 on the `/admin` area and is not repeated on endpoints. Adding a permission touches several
 files — use the `permissions` skill.
+
+
+### Rate limits
+
+Every request already counts against the global limit (300 a minute per caller). An endpoint that
+needs a stricter one opts into **one** named policy from `Middleware/RateLimitPolicies.cs` in
+`Configure()`:
+
+```csharp
+Post("token");
+Group<AccountGroup>();
+Options(x => x.RequireRateLimiting(RateLimitPolicies.AuthStrict));
+AllowAnonymous();
+```
+
+- `AuthStrict` — sign-in and anything that redeems a one-time secret (reset, verify, confirm,
+  refresh), per address (an IPv6 address by its `/64`). The refresh endpoint is configured in `TokenService`'s
+  `o.Endpoint(..., ep => ep.Options(...))`.
+- `EmailSend` — anything that mails an address the caller names, per address.
+- `Upload` — a token bucket per caller, on file uploads.
+- `Public` — an anonymous read the web server makes for every page (`localization/*`, `seo/resolve`, `seo/robots`, `account/signup-status`); it is
+  exempt from the global limit, so use it only for such reads, and only when they are cheap (a file
+  download or an uncached full-table read stays under the global limit).
+- The `export` limit is not a policy and is never opted into: `ExportRateLimitProcessor` counts every
+  `ListRequestDto` request with `All = true` (its limiter is the keyed service
+  `RateLimitPolicies.ExportLimiterKey`), so a new list endpoint is covered by itself.
+
+A new policy is a constant and an `AddPolicy` in `RateLimitPolicies.AddAppRateLimiter`, its figures
+read from `RateLimit:<Policy>:*` with the default in code (effectively no limit under `Testing`), a
+low figure in `Tests/RateLimitedApp.cs` and a test on `RateLimitedAppTestsBase` showing the 429.
 
 ## Anonymous endpoints
 

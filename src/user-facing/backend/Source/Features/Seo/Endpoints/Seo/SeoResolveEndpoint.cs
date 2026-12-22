@@ -1,6 +1,7 @@
 using Backend.Features.Localization.Core;
 using Backend.Features.Seo.Core;
 using Backend.Features.Seo.Core.Entities;
+using Backend.Middleware;
 
 namespace Backend.Features.Seo.Endpoints.Seo;
 
@@ -25,6 +26,7 @@ sealed class SeoResolveEndpoint(AppDbContext dbContext,
     {
         Get("resolve");
         Group<SeoGroup>();
+        Options(x => x.RequireRateLimiting(RateLimitPolicies.Public));
         AllowAnonymous();
     }
 

@@ -2,6 +2,7 @@ using Backend.Features.FileManagement.Core;
 using Backend.Features.Identity.Core;
 using Backend.Features.Tenancy.Core;
 using Backend.Features.Tenancy.Core.FeatureManagement;
+using Backend.Middleware;
 
 namespace Backend.Features.FileManagement.Endpoints.Files;
 
@@ -59,6 +60,7 @@ sealed class FileUploadEndpoint(IFileService fileService,
     {
         Post("upload");
         Group<FileGroup>();
+        Options(x => x.RequireRateLimiting(RateLimitPolicies.Upload));
         AllowFileUploads();
     }
 

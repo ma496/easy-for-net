@@ -2,6 +2,7 @@ using Backend.External.Email;
 using Backend.Features.Identity.Core;
 using Backend.Features.Settings.Core;
 using Backend.Features.Tenancy.Core.Hosting;
+using Backend.Middleware;
 
 namespace Backend.Features.Identity.Endpoints.Account;
 
@@ -30,6 +31,7 @@ sealed class ResendVerifyEmailEndpoint(IUserService userService,
     {
         Post("resend-verify-email");
         Group<AccountGroup>();
+        Options(x => x.RequireRateLimiting(RateLimitPolicies.EmailSend));
         AllowAnonymous();
     }
 

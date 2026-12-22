@@ -3,6 +3,7 @@ using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Entities;
 using Backend.Features.Identity.Core.Sessions;
 using Backend.Features.Settings.Core;
+using Backend.Middleware;
 using Microsoft.Extensions.Options;
 using System.Security.Claims;
 
@@ -109,6 +110,8 @@ public class TokenService : RefreshTokenService<FastEndpoints.Security.TokenRequ
             {
                 // Register the pre-processor to handle cookie-based tokens
                 ep.PreProcessors(Order.Before, new RefreshTokenPreProcessor());
+                // A refresh redeems a secret, so it is counted per address as sign-in is.
+                ep.Options(x => x.RequireRateLimiting(RateLimitPolicies.AuthStrict));
             });
         });
     }

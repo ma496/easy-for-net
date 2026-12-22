@@ -101,7 +101,6 @@ export const TenantMemberRolesModal = ({ tenantId, member, isOpen, onClose }: Te
                 page,
                 pageSize,
                 search: search || undefined,
-                all: true,
                 tenantId,
               })}
             />

@@ -32,7 +32,8 @@ namespace Backend.Tests;
 /// enough never to roll over in the middle of one. Named policies set their low figures here too, in
 /// <see cref="ConfigureApp"/>, through <c>UseSetting</c> (configuration a test host sets in code, since
 /// <c>appsettings.Testing.json</c> is not in source control); each stays at or below the global figure
-/// it shares a request with, or the global limit would refuse first.
+/// it shares a request with, or the global limit would refuse first - except <c>public</c>, which the
+/// global limit never counts, set above it to show exactly that.
 /// </para>
 /// <para>
 /// <b>Partitions.</b> Every test exhausts a bucket of its own, so no test depends on another's requests:
@@ -54,6 +55,24 @@ public sealed class RateLimitedApp : App
     /// <summary>The length of every window this host counts in, in minutes.</summary>
     public const int WindowMinutes = 60;
 
+    /// <summary>The <c>auth-strict</c> limit, per address and window, this host runs with.</summary>
+    public const int AuthStrictPermitLimit = 3;
+
+    /// <summary>The <c>email-send</c> limit, per address and window, this host runs with.</summary>
+    public const int EmailSendPermitLimit = 3;
+
+    /// <summary>The <c>export</c> limit, per caller and window, this host runs with.</summary>
+    public const int ExportPermitLimit = 3;
+
+    /// <summary>The <c>upload</c> bucket, per caller, this host runs with; it refills once an hour, so never during a test.</summary>
+    public const int UploadTokenLimit = 3;
+
+    /// <summary>
+    /// The <c>public</c> limit, per address and window, this host runs with: above the global figure on
+    /// purpose, since the public routes are counted by their policy alone and never by the global limit.
+    /// </summary>
+    public const int PublicPermitLimit = GlobalPermitLimit + 5;
+
     /// <summary>Nothing to restore: the database is the one <see cref="App"/> prepared.</summary>
     protected override ValueTask PreSetupAsync() => ValueTask.CompletedTask;
 
@@ -64,8 +83,19 @@ public sealed class RateLimitedApp : App
     {
         base.ConfigureApp(a);
         a.UseSetting("Database:ApplyMigrationsOnStartup", "false");
-        a.UseSetting("RateLimit:PermitLimit", GlobalPermitLimit.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        a.UseSetting("RateLimit:WindowMinutes", WindowMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        a.UseSetting("RateLimit:PermitLimit", Invariant(GlobalPermitLimit));
+        a.UseSetting("RateLimit:WindowMinutes", Invariant(WindowMinutes));
+        a.UseSetting("RateLimit:AuthStrict:PermitLimit", Invariant(AuthStrictPermitLimit));
+        a.UseSetting("RateLimit:AuthStrict:WindowMinutes", Invariant(WindowMinutes));
+        a.UseSetting("RateLimit:EmailSend:PermitLimit", Invariant(EmailSendPermitLimit));
+        a.UseSetting("RateLimit:EmailSend:WindowMinutes", Invariant(WindowMinutes));
+        a.UseSetting("RateLimit:Export:PermitLimit", Invariant(ExportPermitLimit));
+        a.UseSetting("RateLimit:Export:WindowMinutes", Invariant(WindowMinutes));
+        a.UseSetting("RateLimit:Public:PermitLimit", Invariant(PublicPermitLimit));
+        a.UseSetting("RateLimit:Public:WindowMinutes", Invariant(WindowMinutes));
+        a.UseSetting("RateLimit:Upload:TokenLimit", Invariant(UploadTokenLimit));
+        a.UseSetting("RateLimit:Upload:TokensPerPeriod", Invariant(1));
+        a.UseSetting("RateLimit:Upload:ReplenishmentPeriodSeconds", Invariant(WindowMinutes * 60));
     }
 
     /// <summary>
@@ -79,6 +109,8 @@ public sealed class RateLimitedApp : App
         s.AddSingleton<DbCommandCounter>();
         s.AddSingleton<IInterceptor>(provider => provider.GetRequiredService<DbCommandCounter>());
     }
+
+    private static string Invariant(int value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>Nothing to seed: <see cref="App"/> seeded the database this host shares.</summary>
     protected override ValueTask SetupAsync() => ValueTask.CompletedTask;

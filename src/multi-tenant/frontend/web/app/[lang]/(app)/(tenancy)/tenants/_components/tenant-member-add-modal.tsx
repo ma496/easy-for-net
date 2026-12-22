@@ -112,7 +112,6 @@ export const TenantMemberAddModal = ({ tenantId, isOpen, onClose }: TenantMember
                 page,
                 pageSize,
                 search: search || undefined,
-                all: true,
                 tenantId,
               })}
             />

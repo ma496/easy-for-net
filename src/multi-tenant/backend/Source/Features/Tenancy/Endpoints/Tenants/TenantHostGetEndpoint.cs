@@ -1,6 +1,7 @@
 using Backend.Features.Settings.Core;
 using Backend.Features.Tenancy.Core;
 using Backend.Features.Tenancy.Core.Hosting;
+using Backend.Middleware;
 
 namespace Backend.Features.Tenancy.Endpoints.Tenants;
 
@@ -30,6 +31,7 @@ sealed class TenantHostGetEndpoint(ITenantHostResolver tenantHostResolver, ITena
     {
         Get("host");
         Group<TenantsGroup>();
+        Options(x => x.RequireRateLimiting(RateLimitPolicies.Public));
         AllowAnonymous();
     }
 

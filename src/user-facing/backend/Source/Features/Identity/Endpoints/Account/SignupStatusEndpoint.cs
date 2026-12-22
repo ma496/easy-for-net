@@ -1,4 +1,5 @@
 using Backend.Features.Settings.Core;
+using Backend.Middleware;
 
 namespace Backend.Features.Identity.Endpoints.Account;
 
@@ -13,6 +14,7 @@ sealed class SignupStatusEndpoint(ISettingProvider settingProvider) : EndpointWi
     {
         Get("signup-status");
         Group<AccountGroup>();
+        Options(x => x.RequireRateLimiting(RateLimitPolicies.Public));
         AllowAnonymous();
     }
 

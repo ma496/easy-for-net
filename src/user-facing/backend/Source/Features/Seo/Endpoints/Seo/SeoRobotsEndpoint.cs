@@ -1,4 +1,5 @@
 using Backend.Features.Seo.Core;
+using Backend.Middleware;
 
 namespace Backend.Features.Seo.Endpoints.Seo;
 
@@ -13,6 +14,7 @@ sealed class SeoRobotsEndpoint(ISeoSiteService seoSiteService) : EndpointWithout
     {
         Get("robots");
         Group<SeoGroup>();
+        Options(x => x.RequireRateLimiting(RateLimitPolicies.Public));
         AllowAnonymous();
     }
 

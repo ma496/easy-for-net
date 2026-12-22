@@ -4,7 +4,7 @@ namespace Backend.Base.Dto;
 /// Standard request DTO carrying pagination, sorting, search, and inclusion
 /// criteria for list endpoints.
 /// </summary>
-public class ListRequestDto<TId>
+public class ListRequestDto<TId> : IListRequestDto
 {
     public int Page { get; set; } = 1;
     public int PageSize { get; set; } = 10;

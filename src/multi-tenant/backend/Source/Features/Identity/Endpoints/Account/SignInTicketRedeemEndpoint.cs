@@ -4,6 +4,7 @@ using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Sessions;
 using Backend.Features.Settings.Core;
 using Microsoft.Net.Http.Headers;
+using Backend.Middleware;
 
 namespace Backend.Features.Identity.Endpoints.Account;
 
@@ -34,6 +35,7 @@ sealed class SignInTicketRedeemEndpoint(IUserService userService,
     {
         Post("sign-in-ticket/redeem");
         Group<AccountGroup>();
+        Options(x => x.RequireRateLimiting(RateLimitPolicies.AuthStrict));
         AllowAnonymous();
     }
 

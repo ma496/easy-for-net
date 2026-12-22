@@ -7,6 +7,7 @@ using Backend.Features.Tenancy.Core;
 using Backend.Features.Tenancy.Core.Hosting;
 using Backend.Settings;
 using Microsoft.Extensions.Options;
+using Backend.Middleware;
 
 namespace Backend.Features.Identity.Endpoints.Account;
 
@@ -46,6 +47,7 @@ sealed class SignupEndpoint(IUserService userService,
     {
         Post("signup");
         Group<AccountGroup>();
+        Options(x => x.RequireRateLimiting(RateLimitPolicies.EmailSend));
         AllowAnonymous();
     }
 

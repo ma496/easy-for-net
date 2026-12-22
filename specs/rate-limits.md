@@ -46,8 +46,8 @@ those, in both templates, as Phase 2 of `docs/plans/hardening-and-platform-plan.
 - **`public`**: a generous per-IP limit on anonymous reads.
   - Both templates: `localization/*`.
   - Multi-tenant: `tenants/host` and `tenants/tls-allowed`.
-  - User-facing: `seo/*` and `account/signup-status`.
-- Every limit and window is read from configuration, under `RateLimit:<policy>:*`.
+  - User-facing: `seo/resolve`, `seo/robots` and `account/signup-status`. The SEO image and sitemap routes are expensive and stay under the global limit.
+- Every limit and window is read from configuration, under `RateLimit:<Policy>:*` (PascalCase, e.g. `RateLimit:AuthStrict:PermitLimit`).
   - The defaults live in code.
   - Under `Testing`, every policy is effectively unlimited unless configuration sets it, as the global
     limit is today. The reason is already written beside it in `Program.cs`.

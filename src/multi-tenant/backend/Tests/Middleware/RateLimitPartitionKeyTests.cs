@@ -95,6 +95,60 @@ public class RateLimitPartitionKeyTests
         RateLimitPartitionKey.For(new DefaultHttpContext()).Should().Be("ip:unknown");
     }
 
+    /// <summary>
+    /// Verifies that an IPv6 visitor is keyed on the <c>/64</c> its address is in, by <see cref="RateLimitPartitionKey.For"/>
+    /// and <see cref="RateLimitPartitionKey.ForAddress"/> alike, so every address of one subscriber's
+    /// <c>/64</c> shares one bucket.
+    /// </summary>
+    [Theory]
+    [InlineData("2001:db8:1:2::1")]
+    [InlineData("2001:db8:1:2:ffff:ffff:ffff:ffff")]
+    [InlineData("2001:db8:1:2:abcd:12:3:4")]
+    public void Keys_An_IPv6_Address_On_Its_64_Prefix(string address)
+    {
+        var context = new DefaultHttpContext();
+        context.Connection.RemoteIpAddress = IPAddress.Parse(address);
+
+        RateLimitPartitionKey.For(context).Should().Be("ip:2001:db8:1:2::/64");
+        RateLimitPartitionKey.ForAddress(context).Should().Be("ip:2001:db8:1:2::/64");
+    }
+
+    /// <summary>
+    /// Verifies that IPv6 addresses in different <c>/64</c> prefixes are counted apart.
+    /// </summary>
+    [Fact]
+    public void Keys_Different_IPv6_Prefixes_Apart()
+    {
+        RateLimitPartitionKey.AddressKey(IPAddress.Parse("2001:db8:1:2::1"))
+            .Should().NotBe(RateLimitPartitionKey.AddressKey(IPAddress.Parse("2001:db8:1:3::1")));
+    }
+
+    /// <summary>
+    /// Verifies that an IPv4 address is keyed as written, and an IPv4-mapped IPv6 one as the IPv4 address
+    /// it maps rather than as a <c>/64</c> every IPv4 visitor would share.
+    /// </summary>
+    [Theory]
+    [InlineData(Visitor, $"ip:{Visitor}")]
+    [InlineData($"::ffff:{Visitor}", $"ip:{Visitor}")]
+    public void Keys_An_IPv4_Address_As_Written(string address, string expected)
+    {
+        var context = new DefaultHttpContext();
+        context.Connection.RemoteIpAddress = IPAddress.Parse(address);
+
+        RateLimitPartitionKey.ForAddress(context).Should().Be(expected);
+    }
+
+    /// <summary>
+    /// Verifies that an IPv6 visitor behind the trusted proxies is keyed on its <c>/64</c>.
+    /// </summary>
+    [Fact]
+    public async Task Keys_An_IPv6_Visitor_Behind_Proxies_On_Its_64_Prefix()
+    {
+        var context = await ForwardAsync(trustPrivateNetworks: true, Caddy, $"2001:db8:aa:bb:1:2:3:4, {Traefik}");
+
+        RateLimitPartitionKey.For(context).Should().Be("ip:2001:db8:aa:bb::/64");
+    }
+
     private static async Task<DefaultHttpContext> ForwardAsync(bool trustPrivateNetworks, string remoteAddress, string forwardedFor)
     {
         var options = new ForwardedHeadersOptions();

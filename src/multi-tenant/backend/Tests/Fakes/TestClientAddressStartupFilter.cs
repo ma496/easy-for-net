@@ -16,7 +16,9 @@ namespace Backend.Tests.Fakes;
 /// that names no address gets a bucket nobody else can reach, and a test that means to exhaust a bucket
 /// names the address it shares between its own requests. Addresses are drawn from the IPv6
 /// documentation range (<c>2001:db8::/32</c>), which is public as far as the forwarded-headers setup is
-/// concerned, so they are never mistaken for a trusted proxy. It runs ahead of the application's own
+/// concerned, so they are never mistaken for a trusted proxy. The limiter counts an IPv6 address by its
+/// <c>/64</c>, so the 32 bits after the documentation prefix - inside that <c>/64</c> - are random too:
+/// each address drawn is in a <c>/64</c> of its own, and so a bucket of its own. It runs ahead of the application's own
 /// pipeline, as a startup filter, so the forwarded-headers middleware and the limiter both see it.
 /// </remarks>
 internal sealed class TestClientAddressStartupFilter : IStartupFilter
@@ -40,7 +42,8 @@ internal sealed class TestClientAddressStartupFilter : IStartupFilter
         };
 
     /// <summary>
-    /// A random address in the IPv6 documentation range, distinct from every other one a run draws.
+    /// A random address in the IPv6 documentation range, in a <c>/64</c> distinct from every other one a
+    /// run draws (bits 32 to 63 are random), so its rate-limit bucket is its own.
     /// </summary>
     public static IPAddress NewAddress()
     {

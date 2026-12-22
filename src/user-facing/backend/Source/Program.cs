@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json.Serialization;
-using System.Threading.RateLimiting;
 using Backend.External.Email;
 using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Sessions;
@@ -187,33 +186,9 @@ bld.Services.AddHealthChecks();
 // proxies, never one exposed directly.
 bld.Services.Configure<ForwardedHeadersOptions>(options =>
     ForwardedHeadersSetup.Configure(options, bld.Configuration.GetValue<bool>(ForwardedHeadersSetup.TrustPrivateNetworksKey)));
-// `RateLimit:PermitLimit` and `RateLimit:WindowMinutes` override these, and the Testing default is
-// effectively no limit on purpose: permits are counted per identity, and a test suite is one
-// identity making every request it can as fast as it can. Held at the production figure, a suite
-// fast enough to be worth having trips the limiter and reports it as unrelated tests failing with
-// 429. The default lives here rather than in appsettings.Testing.json because that file is not in
-// source control - it is written per machine and per generated project - so a default set there
-// would not be inherited by anybody.
-var rateLimitPermits = bld.Configuration.GetValue<int?>("RateLimit:PermitLimit")
-                       ?? (bld.Environment.IsEnvironment("Testing") ? int.MaxValue : 300);
-var rateLimitWindow = TimeSpan.FromMinutes(bld.Configuration.GetValue<double?>("RateLimit:WindowMinutes") ?? 1);
-bld.Services.AddRateLimiter(options =>
-{
-    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    // A refusal is a coded error like any other - 429 `tooManyRequests`, localized, with Retry-After
-    // when the limiter knows it - never an empty body the web app cannot explain.
-    options.OnRejected = RateLimitRejection.OnRejectedAsync;
-    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
-    {
-        return RateLimitPartition.GetFixedWindowLimiter(RateLimitPartitionKey.For(context), _ => new FixedWindowRateLimiterOptions
-        {
-            PermitLimit = rateLimitPermits,
-            Window = rateLimitWindow,
-            QueueLimit = 0,
-            AutoReplenishment = true
-        });
-    });
-});
+// The global limit, the named policies endpoints opt into and the coded 429 - figures from
+// `RateLimit:*`, effectively no limit under Testing (RateLimitPolicies says why).
+bld.Services.AddAppRateLimiter(bld.Configuration, bld.Environment);
 
 // configure Hangfire
 bld.Services.AddHangfire(config =>
@@ -345,6 +320,8 @@ app.UseFastEndpoints(
            c.Endpoints.Configurator = ep =>
            {
                ep.PreProcessor<ToLargePayloadProcessor>(Order.Before);
+               // every list request asking for every row (`all=true`) counts against the `export` limit
+               ep.PreProcessor<ExportRateLimitProcessor>(Order.Before);
                ep.PostProcessor<ExceptionProcessor>(Order.After);
                ep.PostProcessor<UnsupportedMediaTypeResponseProcessor>(Order.After);
            };

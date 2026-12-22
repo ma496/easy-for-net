@@ -1,4 +1,5 @@
 using Backend.Features.Localization.Core;
+using Backend.Middleware;
 
 namespace Backend.Features.Localization.Endpoints.Localization;
 
@@ -21,6 +22,7 @@ sealed class ResourceChangesEndpoint(ILocalizationResourceStore resourceStore, I
     {
         Get("resources/changes");
         Group<LocalizationGroup>();
+        Options(x => x.RequireRateLimiting(RateLimitPolicies.Public));
         AllowAnonymous();
         Description(builder => builder.ExcludeFromDescription());
     }

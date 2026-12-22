@@ -4,6 +4,7 @@ using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Entities;
 using Backend.Features.Identity.Core.Sessions;
 using Backend.Features.Settings.Core;
+using Backend.Middleware;
 
 namespace Backend.Features.Identity.Endpoints.Account;
 
@@ -49,6 +50,7 @@ sealed class TokenEndpoint(IUserService userService,
     {
         Post("token");
         Group<AccountGroup>();
+        Options(x => x.RequireRateLimiting(RateLimitPolicies.AuthStrict));
         AllowAnonymous();
     }
 

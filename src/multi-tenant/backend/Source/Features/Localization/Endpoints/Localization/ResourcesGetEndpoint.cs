@@ -1,6 +1,7 @@
 using Backend.Features.Localization.Core;
 using Backend.Features.Tenancy.Core;
 using Backend.Features.Tenancy.Core.Hosting;
+using Backend.Middleware;
 
 namespace Backend.Features.Localization.Endpoints.Localization;
 
@@ -29,6 +30,7 @@ sealed class ResourcesGetEndpoint(ILocalizationService localizationService,
     {
         Get("resources/{culture}");
         Group<LocalizationGroup>();
+        Options(x => x.RequireRateLimiting(RateLimitPolicies.Public));
         AllowAnonymous();
     }
 

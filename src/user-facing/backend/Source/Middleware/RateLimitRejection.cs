@@ -31,11 +31,21 @@ public static class RateLimitRejection
     /// </summary>
     /// <param name="context">What the limiter refused: the request and the lease it could not grant.</param>
     /// <param name="cancellationToken">Token used to cancel the write.</param>
-    public static async ValueTask OnRejectedAsync(OnRejectedContext context, CancellationToken cancellationToken)
+    public static ValueTask OnRejectedAsync(OnRejectedContext context, CancellationToken cancellationToken)
+        => new(WriteAsync(context.HttpContext, context.Lease, cancellationToken));
+
+    /// <summary>
+    /// Answers <paramref name="httpContext"/> with the refusal for <paramref name="lease"/>: for a limit
+    /// checked outside the limiter middleware (<c>ExportRateLimitProcessor</c>), which must answer exactly
+    /// as the middleware does.
+    /// </summary>
+    /// <param name="httpContext">The refused request.</param>
+    /// <param name="lease">The lease the limiter could not grant.</param>
+    /// <param name="cancellationToken">Token used to cancel the write.</param>
+    public static async Task WriteAsync(HttpContext httpContext, RateLimitLease lease, CancellationToken cancellationToken)
     {
-        var httpContext = context.HttpContext;
         httpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
-        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+        if (lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
         {
             httpContext.Response.Headers[HeaderNames.RetryAfter] = RetryAfterSeconds(retryAfter).ToString(CultureInfo.InvariantCulture);
         }

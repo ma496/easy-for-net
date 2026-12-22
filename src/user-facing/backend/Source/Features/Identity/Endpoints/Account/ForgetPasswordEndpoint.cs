@@ -1,6 +1,7 @@
 using Backend.External.Email;
 using Backend.Features.Identity.Core;
 using Backend.Settings;
+using Backend.Middleware;
 
 namespace Backend.Features.Identity.Endpoints.Account;
 
@@ -20,6 +21,7 @@ sealed class ForgetPasswordEndpoint(IUserService userService,
     {
         Post("forget-password");
         Group<AccountGroup>();
+        Options(x => x.RequireRateLimiting(RateLimitPolicies.EmailSend));
         AllowAnonymous();
     }
 

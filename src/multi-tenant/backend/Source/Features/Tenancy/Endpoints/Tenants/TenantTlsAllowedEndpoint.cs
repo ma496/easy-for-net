@@ -1,5 +1,6 @@
 using Backend.Features.Tenancy.Core;
 using Backend.Features.Tenancy.Core.Hosting;
+using Backend.Middleware;
 
 namespace Backend.Features.Tenancy.Endpoints.Tenants;
 
@@ -22,6 +23,7 @@ sealed class TenantTlsAllowedEndpoint(ITenantHostResolver tenantHostResolver, IT
     {
         Get("tls-allowed");
         Group<TenantsGroup>();
+        Options(x => x.RequireRateLimiting(RateLimitPolicies.Public));
         AllowAnonymous();
     }
 
