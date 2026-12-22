@@ -4,16 +4,21 @@ using Backend.Features.FileManagement.Core;
 namespace Backend.Features.Identity.Endpoints.Account;
 
 /// <summary>
-/// Authenticated POST endpoint that updates the current user's profile (email, name,
-/// and profile image) and cleans up the previously stored image when it changes.
+/// Authenticated POST endpoint that updates the current user's profile (name and profile image) and
+/// cleans up the previously stored image when it changes.
 /// </summary>
 /// <remarks>
+/// The email is not a profile field here: it changes only through <c>POST account/change-email</c> and
+/// its confirmation by the new address (<see cref="ChangeEmailEndpoint"/>). The response still reports
+/// the current email, read-only.
+/// <para>
 /// Usable with no tenant established, because editing one's own profile is account
 /// self-service. The profile image is account-owned rather than tenant data and is attributed to no
 /// tenant, so setting, replacing and clearing it works while the caller acts in any tenant or in
 /// none. A new image is accepted only when it names a file the caller uploaded as its own (no tenant,
 /// owned by the caller); anything else is refused with <c>profileImageInvalid</c> and nothing changes.
 /// The replaced image is deleted only when it too is the caller's own file.
+/// </para>
 /// </remarks>
 sealed class UpdateProfileEndpoint(AppDbContext dbContext, ICurrentUserService currentUserService,
     IFileService fileService)
@@ -55,16 +60,9 @@ sealed class UpdateProfileEndpoint(AppDbContext dbContext, ICurrentUserService c
             ? oldImage
             : null;
 
-        var emailChanged = !string.Equals(user.Email, request.Email, StringComparison.OrdinalIgnoreCase);
-
-        user.Email = request.Email;
         user.FirstName = request.FirstName;
         user.LastName = request.LastName;
         user.Image = newImage;
-        if (emailChanged)
-        {
-            user.IsEmailVerified = false;
-        }
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
@@ -85,26 +83,24 @@ sealed class UpdateProfileEndpoint(AppDbContext dbContext, ICurrentUserService c
 }
 
 /// <summary>
-/// Request payload for updating the current user's profile, including email, optional
-/// first/last name, and an optional profile image reference.
+/// Request payload for updating the current user's profile: optional first/last name and an optional
+/// profile image reference. It carries no email; an <c>email</c> sent anyway is ignored.
 /// </summary>
 sealed class UserUpdateProfileRequest
 {
-    public string Email { get; set; } = null!;
     public string? FirstName { get; set; }
     public string? LastName { get; set; }
     public string? Image { get; set; }
 }
 
 /// <summary>
-/// FluentValidation rules for <see cref="UserUpdateProfileRequest"/>, validating the
-/// email address and the optional length of the first/last name fields.
+/// FluentValidation rules for <see cref="UserUpdateProfileRequest"/>, validating the optional length of
+/// the first/last name fields and the image file name.
 /// </summary>
 sealed class UserUpdateProfileValidator : Validator<UserUpdateProfileRequest>
 {
     public UserUpdateProfileValidator()
     {
-        RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(100);
         RuleFor(x => x.FirstName).MinimumLength(3).MaximumLength(50).When(x => !string.IsNullOrWhiteSpace(x.FirstName));
         RuleFor(x => x.LastName).MinimumLength(3).MaximumLength(50).When(x => !string.IsNullOrWhiteSpace(x.LastName));
         RuleFor(x => x.Image)
@@ -114,8 +110,8 @@ sealed class UserUpdateProfileValidator : Validator<UserUpdateProfileRequest>
 }
 
 /// <summary>
-/// Response payload for the profile update endpoint, returning the freshly saved
-/// profile fields.
+/// Response payload for the profile update endpoint, returning the freshly saved profile fields and the
+/// account's current email, which this endpoint never changes.
 /// </summary>
 sealed class UserUpdateProfileResponse
 {

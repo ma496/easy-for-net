@@ -1,3 +1,4 @@
+using System.Net;
 using Backend.Attributes;
 using Backend.External.Email;
 
@@ -21,11 +22,11 @@ public class AccountMailJob(IUserService userService, ITokenService tokenService
     /// <inheritdoc/>
     public async Task SendAsync(Guid userId, AccountMailKind kind, string origin)
     {
-        // Only the address the mail goes to and whether the account is already verified.
+        // Only the addresses the mail may go to or name, and whether the account is already verified.
         var user = await userService.Users()
             .AsNoTracking()
             .Where(u => u.Id == userId)
-            .Select(u => new { u.Email, u.IsEmailVerified })
+            .Select(u => new { u.Email, u.IsEmailVerified, u.PendingEmail, u.PendingEmailNormalized })
             .FirstOrDefaultAsync();
         if (user is null)
         {
@@ -60,6 +61,46 @@ public class AccountMailJob(IUserService userService, ITokenService tokenService
             <div>
                 <p>Click the link below to verify your email:</p>
                 <a href=""{origin}/verify-email?token={token.Value}"">Verify Email</a>
+            </div>", true);
+                break;
+            }
+
+            case AccountMailKind.EmailChangeConfirmation:
+            {
+                // The change was confirmed or replaced since the mail was asked for: the address read here is
+                // the one standing now, and a link to a change no longer pending would confirm nothing.
+                if (user.PendingEmail is null || user.PendingEmailNormalized is null)
+                {
+                    return;
+                }
+
+                // The token is bound to the address it is mailed to: should a newer request replace the
+                // pending address between the read above and this insert, the token confirms nothing, rather
+                // than letting this address confirm the newer one.
+                var token = await tokenService.GenerateTokenAsync(userId, TokenPurpose.EmailChange, user.PendingEmailNormalized);
+                await emailService.SendEmailAsync(null, user.PendingEmail, "Confirm Email Change",
+                    @$"
+            <div>
+                <p>Click the link below to confirm this address as your account's new email:</p>
+                <a href=""{origin}/confirm-email-change?token={token.Value}"">Confirm Email Change</a>
+            </div>", true);
+                break;
+            }
+
+            case AccountMailKind.EmailChangeNotice:
+            {
+                if (user.PendingEmail is null)
+                {
+                    return;
+                }
+
+                // No token and no link: the notice only tells the current address what was asked. The
+                // requested address is the caller's own input, so it is encoded before it goes into HTML.
+                await emailService.SendEmailAsync(null, user.Email, "Email Change Requested",
+                    @$"
+            <div>
+                <p>A change of your account's email to {WebUtility.HtmlEncode(user.PendingEmail)} was requested.</p>
+                <p>If you did not ask for this, change your password.</p>
             </div>", true);
                 break;
             }

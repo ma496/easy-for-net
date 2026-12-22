@@ -44,6 +44,8 @@ export interface GetUserProfileResponse {
   firstName?: string
   lastName?: string
   image?: string
+  /** The address a change of email awaits confirmation on, or null when no change is pending. */
+  pendingEmail?: string | null
 }
 
 /** Request body for the refresh-token endpoint, pairing the user id with the current refresh token. */
@@ -98,9 +100,8 @@ export interface TokenResponse {
   refreshToken: string
 }
 
-/** Request body for updating the current user's profile (email, name, image). */
+/** Request body for updating the current user's profile (name, image); the email is changed through change-email instead. */
 export interface UpdateProfileRequest extends RequestBase {
-  email: string
   firstName: string | undefined
   lastName: string | undefined
   image: string | undefined
@@ -117,5 +118,16 @@ export interface UpdateProfileResponse {
 
 /** Request body for the verify-email endpoint, carrying the verification token delivered to the user. */
 export interface VerifyEmailRequest extends RequestBase {
+  token: string
+}
+
+/** Request body for the change-email endpoint: the address to move to, confirmed by the account's current password. */
+export interface ChangeEmailRequest extends RequestBase {
+  newEmail: string
+  currentPassword: string
+}
+
+/** Request body for the confirm-email-change endpoint, carrying the token mailed to the new address. */
+export interface ConfirmEmailChangeRequest extends RequestBase {
   token: string
 }

@@ -140,13 +140,16 @@ call is a security decision, because a tenant's administrator controls that tena
 
 - `EnqueueAccountMail(userId, kind, origin)` for mail carrying a **credential or an access link** —
   sign-up and resend verification (`AccountMailKind.EmailVerification`), password reset
-  (`AccountMailKind.PasswordReset`). The job arguments are the account, the kind and the origin the
+  (`AccountMailKind.PasswordReset`), and an email change (`AccountMailKind.EmailChangeConfirmation`, the
+  link mailed to the requested address, and `EmailChangeNotice`, a notice with no link to the current
+  one, both enqueued by `ChangeEmailEndpoint`). The job arguments are the account, the kind and the origin the
   link starts from (`tenantHostResolver.RequestOrigin(HttpContext)`, or the new tenant's origin for
   sign-up) — never the token or the body. `IAccountMailJob` (contract in `External/Email/AccountMail.cs`,
   implemented by Identity's `AccountMailJob`) loads the account when it runs, generates the token through
   `ITokenService`, builds the subject and body and sends them with the platform's settings,
-  `SendEmailAsync(null, …)`. A verification job for an account verified in the meantime sends nothing; a
-  retry issues a fresh token (the undelivered one expires unused). A new access-granting mail is a new
+  `SendEmailAsync(null, …)`. A verification job for an account verified in the meantime sends nothing, nor
+  does an email-change job for an account with no change pending any more (it reads `PendingEmail` when it
+  runs, so it mails the address standing then); a retry issues a fresh token (the undelivered one expires unused). A new access-granting mail is a new
   `AccountMailKind` member and a new case in `AccountMailJob`, never a body handed to an enqueue.
 - `EnqueueForPlatform` for other mail about an account, sent with the platform's settings whichever
   tenant the caller acts in (an anonymous endpoint still carries a signed-in caller's scope). Its subject

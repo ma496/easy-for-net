@@ -77,10 +77,10 @@ export const getMatchedAuthUrl = (url: string): AuthUrl | undefined => {
 
 /**
  * The screens that only make sense without a session: signing in or up, recovering a password and
- * verifying an email. Each names its whole subtree. They are public like every other page; the list
+ * verifying an email or confirming a change of one. Each names its whole subtree. They are public like every other page; the list
  * exists so a signed-in visitor can be told apart from one who is not.
  */
-export const anonymousUrls = ['/signin', '/signup', '/forget-password', '/reset-password', '/verify-email', '/unauthorized']
+export const anonymousUrls = ['/signin', '/signup', '/forget-password', '/reset-password', '/verify-email', '/confirm-email-change', '/unauthorized']
 
 /** Returns true if the given URL, with or without its locale segment, names one of the anonymous screens or a path beneath one. */
 export const isAnonymousUrl = (url: string) => {

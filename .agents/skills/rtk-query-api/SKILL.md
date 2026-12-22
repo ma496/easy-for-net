@@ -122,7 +122,8 @@ list).
 Do **not** add tags when there is nothing to invalidate:
 
 - `account-api.ts` — signin/signup/password/profile calls; session state lives in `authSlice`
-  and the reauth flow, not in the cache.
+  and the reauth flow, not in the cache. Its one tag, `'Profile'`, lets `changeEmail` refetch the
+  profile so the pending address shows from server data.
 - `permissions-api.ts` — the permission catalogue is static for the life of a deployment.
 - `files-api.ts` — uploads/downloads/deletes are addressed by file name, and nothing lists them.
 - `tenantHostGet` (`GET /tenants/host`) — what the host names, for client use; the sign-in and sign-up pages read it on the server instead, through `lib/server/host-tenant.ts`. There is no endpoint to change the acting tenant: each host keeps its own session,

@@ -15,7 +15,19 @@ public enum AccountMailKind
     PasswordReset,
 
     /// <summary>An email-verification link, sent to the account's address while it is unverified.</summary>
-    EmailVerification
+    EmailVerification,
+
+    /// <summary>
+    /// A link confirming a requested change of the account's email, sent to the requested address (the
+    /// account's pending email) while a change is pending.
+    /// </summary>
+    EmailChangeConfirmation,
+
+    /// <summary>
+    /// A notice that a change of the account's email was requested, naming the requested address, sent to
+    /// the account's current address while the change is pending. It carries no token and no link.
+    /// </summary>
+    EmailChangeNotice
 }
 
 /// <summary>
@@ -31,8 +43,9 @@ public enum AccountMailKind
 public interface IAccountMailJob
 {
     /// <summary>
-    /// Builds and sends one account mail. An account that no longer exists, or a verification mail for an
-    /// account verified since it was enqueued, sends nothing.
+    /// Builds and sends one account mail. An account that no longer exists, a verification mail for an
+    /// account verified since it was enqueued, or an email-change mail for an account with no change
+    /// pending any more, sends nothing.
     /// </summary>
     /// <param name="userId">The account the mail is about.</param>
     /// <param name="kind">Which mail to send.</param>

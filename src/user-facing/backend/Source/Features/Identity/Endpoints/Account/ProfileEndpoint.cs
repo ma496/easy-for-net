@@ -4,7 +4,7 @@ namespace Backend.Features.Identity.Endpoints.Account;
 
 /// <summary>
 /// Authenticated GET endpoint that returns the current user's basic profile data
-/// (id, username, email, name, and profile image).
+/// (id, username, email, pending email, name, and profile image).
 /// </summary>
 sealed class ProfileEndpoint(AppDbContext dbContext, ICurrentUserService currentUserService)
     : EndpointWithoutRequest<UserProfileResponse>
@@ -26,6 +26,7 @@ sealed class ProfileEndpoint(AppDbContext dbContext, ICurrentUserService current
                     Id = x.Id,
                     Username = x.Username,
                     Email = x.Email,
+                    PendingEmail = x.PendingEmail,
                     FirstName = x.FirstName,
                     LastName = x.LastName,
                     Image = x.Image,
@@ -49,6 +50,12 @@ sealed class UserProfileResponse
     public Guid Id { get; set; }
     public string Username { get; set; } = null!;
     public string Email { get; set; } = null!;
+
+    /// <summary>
+    /// The address a requested email change is waiting to be confirmed by, or <c>null</c> when no change
+    /// is pending.
+    /// </summary>
+    public string? PendingEmail { get; set; }
     public string? FirstName { get; set; }
     public string? LastName { get; set; }
     public string? Image { get; set; }

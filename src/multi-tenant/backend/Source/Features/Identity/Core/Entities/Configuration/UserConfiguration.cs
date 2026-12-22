@@ -36,6 +36,10 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         builder.HasIndex(u => u.LastName)
             .IsUnique(false);
 
+        // PendingEmail and PendingEmailNormalized carry no index: a pending address reserves nothing
+        // (two accounts may ask for the same one, or one could squat it), the "address taken" check
+        // reads EmailNormalized, and a confirmation finds its account through the token.
+
         builder.Property(u => u.IsPlatform)
             .HasDefaultValue(false);
     }

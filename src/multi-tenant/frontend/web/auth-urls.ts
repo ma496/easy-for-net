@@ -145,9 +145,9 @@ export const getMatchedAuthUrl = (url: string): AuthUrl | undefined => {
 
 /**
  * The screens a visitor with no session may open: signing in or up, recovering a password, verifying
- * an email, redeeming a sign-in ticket, and the refusal screen. Each names its whole subtree.
+ * an email or a change of email (opened signed in too, since confirming revokes every session), redeeming a sign-in ticket, and the refusal screen. Each names its whole subtree.
  */
-export const anonymousUrls = ['/signin', '/signup', '/forget-password', '/reset-password', '/verify-email', '/ticket-signin', '/unauthorized']
+export const anonymousUrls = ['/signin', '/signup', '/forget-password', '/reset-password', '/verify-email', '/confirm-email-change', '/ticket-signin', '/unauthorized']
 
 /** Returns true if the given URL, with or without its locale segment, names one of the anonymous screens or a path beneath one. */
 export const isAnonymousUrl = (url: string) => {

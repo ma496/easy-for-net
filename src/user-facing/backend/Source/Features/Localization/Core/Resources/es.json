@@ -122,7 +122,8 @@
       "isActive": "Activo",
       "name": "Nombre",
       "user": "Usuario",
-      "defaultLanguage": "Idioma predeterminado"
+      "defaultLanguage": "Idioma predeterminado",
+      "newEmail": "Nuevo correo electrónico"
     },
     "placeholder": {
       "username": "Ingrese nombre de usuario",
@@ -136,7 +137,8 @@
       "roleName": "Ingrese nombre del rol",
       "roleDescription": "Ingrese descripción del rol",
       "roles": "Seleccione roles",
-      "user": "Seleccione un usuario"
+      "user": "Seleccione un usuario",
+      "newEmail": "Introduce el nuevo correo electrónico"
     }
   },
   "validation": {
@@ -207,6 +209,7 @@
       "userNotActive": "Usuario no activo",
       "userNotFound": "Usuario no encontrado",
       "emailAlreadyExists": "El correo ya existe",
+      "newEmailSameAsCurrent": "El nuevo correo es igual a tu correo actual",
       "usernameAlreadyExists": "El nombre de usuario ya existe",
       "emailNotVerified": "Correo no verificado",
       "roleNameAlreadyExists": "El nombre del rol ya existe",
@@ -373,7 +376,16 @@
       "deleteAvatarTitle": "Eliminar Foto de Perfil",
       "deleteAvatarConfirm": "¿Está seguro de que desea eliminar su foto de perfil?",
       "altImage": "Imagen de Perfil",
-      "changePasswordSuccess": "Contraseña cambiada exitosamente"
+      "changePasswordSuccess": "Contraseña cambiada exitosamente",
+      "changeEmail": {
+        "title": "Dirección de correo electrónico",
+        "current": "Actual: ${email}",
+        "pending": "Se envió una confirmación a ${email}. Abre el enlace en esa bandeja de entrada para completar el cambio. Hasta entonces, sigue iniciando sesión con tu dirección actual.",
+        "resendHint": "¿No lo recibiste? Envía el formulario de nuevo para reenviarlo.",
+        "submit": "Enviar enlace de confirmación",
+        "sameAsCurrent": "Esta ya es tu dirección de correo electrónico.",
+        "sent": "Revisa ${email} para encontrar el enlace de confirmación."
+      }
     },
     "verifyEmail": {
       "verifying": "Verificando su correo...",
@@ -662,6 +674,17 @@
       },
       "noIndexBadge": "noindex",
       "empty": "Ninguna página tiene todavía su propia configuración SEO: todas usan los valores predeterminados del sitio."
+    },
+    "confirmEmailChange": {
+      "title": "Confirmar cambio de correo",
+      "confirming": "Confirmando tu nuevo correo electrónico...",
+      "successTitle": "Correo electrónico cambiado",
+      "successMessage": "Tu dirección de correo electrónico se ha actualizado. Por tu seguridad, se ha cerrado tu sesión en todos los dispositivos. Inicia sesión con tu nueva dirección.",
+      "buttonSignin": "Iniciar sesión",
+      "failedTitle": "No se pudo cambiar tu correo electrónico",
+      "failedMessage": "Este enlace no es válido, ha caducado o ya se ha utilizado. Solicita uno nuevo desde tu perfil.",
+      "emailTaken": "Esa dirección ya la usa otra cuenta. Elige una dirección diferente desde tu perfil.",
+      "buttonProfile": "Ir al perfil"
     }
   },
   "notifications": {

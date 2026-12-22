@@ -12,6 +12,15 @@ public class User : AuditableEntity<Guid>, IHasNormalizedProperties, ISystemCrea
     public string UsernameNormalized { get; private set; } = null!;
     public string Email { get; set; } = null!;
     public string EmailNormalized { get; private set; } = null!;
+
+    /// <summary>
+    /// The address the account asked to change its email to, waiting for confirmation through a
+    /// <see cref="TokenPurpose.EmailChange"/> token sent there. It reserves nothing: the address is
+    /// checked against other accounts' <see cref="Email"/> when it is requested and again when it is
+    /// confirmed. <c>null</c> when no change is pending.
+    /// </summary>
+    public string? PendingEmail { get; set; }
+    public string? PendingEmailNormalized { get; private set; }
     public string PasswordHash { get; set; } = null!;
     public string? FirstName { get; set; }
     public string? LastName { get; set; }
@@ -43,5 +52,6 @@ public class User : AuditableEntity<Guid>, IHasNormalizedProperties, ISystemCrea
     {
         UsernameNormalized = Username.Trim().ToLowerInvariant();
         EmailNormalized = Email.Trim().ToLowerInvariant();
+        PendingEmailNormalized = PendingEmail?.Trim().ToLowerInvariant();
     }
 }

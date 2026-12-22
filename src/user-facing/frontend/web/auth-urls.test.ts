@@ -59,7 +59,7 @@ describe('isAuthRequired', () => {
     },
   )
 
-  it.each(['/', '/about', '/contact', '/some-new-page', '/administrators', '/signin', '/signin?redirect=%2Fadmin', '/signup', '/forget-password', '/reset-password', '/verify-email', '/unauthorized'])(
+  it.each(['/', '/about', '/contact', '/some-new-page', '/administrators', '/signin', '/signin?redirect=%2Fadmin', '/signup', '/forget-password', '/reset-password', '/verify-email', '/confirm-email-change', '/confirm-email-change?token=abc', '/unauthorized'])(
     'asks nothing of the caller for %s',
     (url) => {
       expect(isAuthRequired(url)).toBe(false)

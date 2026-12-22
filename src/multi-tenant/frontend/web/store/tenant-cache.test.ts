@@ -114,6 +114,7 @@ describe('links to another tenant', () => {
 const signedOutSites = [
   'components/custom/nav-user.tsx',
   'app/[lang]/(auth)/change-password/_components/change-password-form.tsx',
+  'app/[lang]/(auth)/confirm-email-change/_components/confirm-email-change-view.tsx',
 ]
 
 describe('the screens that end the session', () => {

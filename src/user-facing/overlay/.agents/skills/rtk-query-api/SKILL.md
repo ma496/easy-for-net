@@ -120,7 +120,8 @@ area's rows (a role change that alters a user list would declare `Users` on the 
 Do **not** add tags when there is nothing to invalidate:
 
 - `account-api.ts` — signin/signup/password/profile calls; session state lives in `authSlice`
-  and the reauth flow, not in the cache.
+  and the reauth flow, not in the cache. Its one tag, `'Profile'`, lets `changeEmail` refetch the
+  profile so the pending address shows from server data.
 - `permissions-api.ts` — the permission catalogue is static for the life of a deployment.
 - `files-api.ts` — uploads/downloads/deletes are addressed by file name, and nothing lists them.
 - The public SEO endpoints (`/seo/resolve`, `/seo/sitemap`, `/seo/robots`) and the dictionary

@@ -236,7 +236,6 @@ public class AccountSelfServiceTests(App app) : TenancyTestsBase(app)
         var (response, updated) = await client
             .POSTAsync<UpdateProfileEndpoint, UserUpdateProfileRequest, UserUpdateProfileResponse>(new()
             {
-                Email = account.Email,
                 FirstName = "Self",
                 LastName = "Service"
             });
@@ -288,7 +287,6 @@ public class AccountSelfServiceTests(App app) : TenancyTestsBase(app)
         var (setResponse, _) = await client
             .POSTAsync<UpdateProfileEndpoint, UserUpdateProfileRequest, UserUpdateProfileResponse>(new()
             {
-                Email = account.Email,
                 Image = uploaded.FileName
             });
 

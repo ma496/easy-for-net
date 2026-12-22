@@ -14,7 +14,11 @@ describe('leave-signed-out', () => {
 })
 
 /** A screen that ends the session. */
-const signedOutSites = ['components/custom/nav-user.tsx', 'app/[lang]/(account)/account/change-password/_components/change-password-form.tsx']
+const signedOutSites = [
+  'components/custom/nav-user.tsx',
+  'app/[lang]/(account)/account/change-password/_components/change-password-form.tsx',
+  'app/[lang]/(account)/confirm-email-change/_components/confirm-email-change-view.tsx',
+]
 
 describe('the screens that end the session', () => {
   it.each(signedOutSites)('%s leaves through a full page load when the session ends', (file) => {

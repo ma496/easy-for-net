@@ -6,5 +6,6 @@ namespace Backend.Features.Identity.Core;
 public enum TokenPurpose
 {
     EmailVerification,
-    PasswordReset
+    PasswordReset,
+    EmailChange
 }

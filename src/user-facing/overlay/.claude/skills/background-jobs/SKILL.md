@@ -113,13 +113,16 @@ change uses the settings standing then. Links in a message are built from the si
 (`WebSetting.SiteOrigin()`, `Web:DefaultDomain`), never from the request's host.
 
 Mail carrying a **credential or an access link** — sign-up and resend verification
-(`AccountMailKind.EmailVerification`), password reset (`AccountMailKind.PasswordReset`) — goes through
+(`AccountMailKind.EmailVerification`), password reset (`AccountMailKind.PasswordReset`), an email change
+(`AccountMailKind.EmailChangeConfirmation`, the link mailed to the requested address, and
+`EmailChangeNotice`, a notice with no link to the current one, both enqueued by `ChangeEmailEndpoint`) — goes through
 `EnqueueAccountMail(userId, kind, origin)`, never `Enqueue`: `Enqueue` stores its subject and body as job
 arguments, readable in Hangfire's tables, their backups and the dashboard. The account-mail job's
 arguments are the account, the kind and the origin only. `IAccountMailJob` (contract in
 `External/Email/AccountMail.cs`, implemented by Identity's `AccountMailJob`) loads the account when it
 runs, generates the token through `ITokenService`, and builds and sends the mail. A verification job for
-an account verified in the meantime sends nothing; a retry issues a fresh token (the undelivered one
+an account verified in the meantime sends nothing, nor does an email-change job for an account with no
+change pending any more (it reads `PendingEmail` when it runs); a retry issues a fresh token (the undelivered one
 expires unused). A new access-granting mail is a new `AccountMailKind` member and a new case in
 `AccountMailJob`, never a body handed to `Enqueue`.
 

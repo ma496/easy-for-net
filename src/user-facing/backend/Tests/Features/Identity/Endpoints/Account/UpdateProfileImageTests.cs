@@ -110,7 +110,6 @@ public class UpdateProfileImageTests(App app) : FileTestsBase(app)
     private static Task<TestResult<UserUpdateProfileResponse>> UpdateAsync(HttpClient client, User account, string? image)
         => client.POSTAsync<UpdateProfileEndpoint, UserUpdateProfileRequest, UserUpdateProfileResponse>(new()
         {
-            Email = account.Email,
             FirstName = "Profile",
             Image = image
         });
@@ -121,7 +120,6 @@ public class UpdateProfileImageTests(App app) : FileTestsBase(app)
         var (response, refusal) = await client
             .POSTAsync<UpdateProfileEndpoint, UserUpdateProfileRequest, ProblemDetails>(new()
             {
-                Email = account.Email,
                 FirstName = "Changed",
                 Image = image
             });

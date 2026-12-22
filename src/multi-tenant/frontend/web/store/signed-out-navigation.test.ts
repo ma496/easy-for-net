@@ -22,6 +22,8 @@ describe('signinRedirectAfterFailedRefresh', () => {
   it('leaves an anonymous page where it is', () => {
     expect(signinRedirectAfterFailedRefresh('/en/signin', origin)).toBeNull()
     expect(signinRedirectAfterFailedRefresh('/reset-password', origin)).toBeNull()
+    // Confirming a change of email revokes every session, this browser's included, while the page stays open.
+    expect(signinRedirectAfterFailedRefresh('/confirm-email-change', origin)).toBeNull()
     expect(signinRedirectAfterFailedRefresh(undefined, origin)).toBeNull()
   })
 

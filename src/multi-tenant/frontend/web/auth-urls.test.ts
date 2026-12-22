@@ -79,6 +79,8 @@ describe('isAuthRequired', () => {
     '/forget-password',
     '/reset-password',
     '/verify-email',
+    '/confirm-email-change',
+    '/confirm-email-change?token=abc',
     '/ticket-signin',
     '/unauthorized',
   ])('asks nothing of the caller for %s', (url) => {

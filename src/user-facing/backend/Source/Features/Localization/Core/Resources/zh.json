@@ -122,7 +122,8 @@
       "isActive": "启用",
       "name": "名称",
       "user": "用户",
-      "defaultLanguage": "默认语言"
+      "defaultLanguage": "默认语言",
+      "newEmail": "新邮箱"
     },
     "placeholder": {
       "username": "输入用户名",
@@ -136,7 +137,8 @@
       "roleName": "输入角色名称",
       "roleDescription": "输入角色描述",
       "roles": "选择角色",
-      "user": "选择用户"
+      "user": "选择用户",
+      "newEmail": "输入新邮箱"
     }
   },
   "validation": {
@@ -207,6 +209,7 @@
       "userNotActive": "用户未激活",
       "userNotFound": "用户未找到",
       "emailAlreadyExists": "电子邮件已存在",
+      "newEmailSameAsCurrent": "新电子邮件与当前电子邮件相同",
       "usernameAlreadyExists": "用户名已存在",
       "emailNotVerified": "电子邮件未验证",
       "roleNameAlreadyExists": "角色名称已存在",
@@ -373,7 +376,16 @@
       "deleteAvatarTitle": "删除头像",
       "deleteAvatarConfirm": "您确定要删除您的个人资料图片吗？",
       "altImage": "个人资料图片",
-      "changePasswordSuccess": "密码更改成功"
+      "changePasswordSuccess": "密码更改成功",
+      "changeEmail": {
+        "title": "邮箱地址",
+        "current": "当前：${email}",
+        "pending": "确认邮件已发送至 ${email}。请在该收件箱中打开链接以完成更改。在此之前，请继续使用当前地址登录。",
+        "resendHint": "没有收到？再次提交表单即可重新发送。",
+        "submit": "发送确认链接",
+        "sameAsCurrent": "这已经是你的邮箱地址。",
+        "sent": "请查看 ${email} 中的确认链接。"
+      }
     },
     "verifyEmail": {
       "verifying": "正在验证您的电子邮件...",
@@ -662,6 +674,17 @@
       },
       "noIndexBadge": "noindex",
       "empty": "还没有页面设置自己的 SEO - 所有页面都使用网站默认设置。"
+    },
+    "confirmEmailChange": {
+      "title": "确认邮箱更改",
+      "confirming": "正在确认你的新邮箱...",
+      "successTitle": "邮箱已更改",
+      "successMessage": "你的邮箱地址已更新。为了你的安全，你已在所有设备上退出登录。请使用新地址登录。",
+      "buttonSignin": "登录",
+      "failedTitle": "无法更改你的邮箱",
+      "failedMessage": "此链接无效、已过期或已被使用。请从你的个人资料中重新申请。",
+      "emailTaken": "该地址现已被其他账户使用。请从你的个人资料中选择其他地址。",
+      "buttonProfile": "前往个人资料"
     }
   },
   "notifications": {

@@ -26,6 +26,7 @@ public static class ErrorCodes
     public static readonly ErrorCode UserNotFound = new("userNotFound");
     public static readonly ErrorCode EmailNotVerified = new("emailNotVerified");
     public static readonly ErrorCode EmailAlreadyExists = new("emailAlreadyExists");
+    public static readonly ErrorCode NewEmailSameAsCurrent = new("newEmailSameAsCurrent");
     public static readonly ErrorCode UsernameAlreadyExists = new("usernameAlreadyExists");
     public static readonly ErrorCode SystemCreatedRolePermissionsCannotBeChanged = new("systemCreatedRolePermissionsCannotBeChanged");
     public static readonly ErrorCode SystemCreatedRoleCannotBeDeleted = new("systemCreatedRoleCannotBeDeleted");

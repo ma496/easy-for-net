@@ -137,7 +137,8 @@
       "editionName": "Name",
       "editionDescription": "Description",
       "editionDisplayOrder": "Display Order",
-      "defaultLanguage": "Default language"
+      "defaultLanguage": "Default language",
+      "newEmail": "New Email"
     },
     "placeholder": {
       "username": "Enter username",
@@ -156,7 +157,8 @@
       "user": "Select user",
       "editionName": "Enter edition name",
       "editionDescription": "Enter edition description",
-      "edition": "Select an edition"
+      "edition": "Select an edition",
+      "newEmail": "Enter new email"
     }
   },
   "validation": {
@@ -228,6 +230,7 @@
       "userNotActive": "User not active",
       "userNotFound": "User not found",
       "emailAlreadyExists": "Email already exists",
+      "newEmailSameAsCurrent": "The new email is the same as your current email",
       "usernameAlreadyExists": "Username already exists",
       "emailNotVerified": "Email is not verified",
       "roleNameAlreadyExists": "Role name already exists",
@@ -446,7 +449,16 @@
       "deleteAvatarTitle": "Delete Profile Picture",
       "deleteAvatarConfirm": "Are you sure you want to delete your profile picture?",
       "altImage": "Profile Image",
-      "changePasswordSuccess": "Password changed successfully"
+      "changePasswordSuccess": "Password changed successfully",
+      "changeEmail": {
+        "title": "Email address",
+        "current": "Current: ${email}",
+        "pending": "Confirmation sent to ${email}. Open the link in that inbox to finish the change. Until then, keep signing in with your current address.",
+        "resendHint": "Didn't get it? Submit the form again to resend.",
+        "submit": "Send confirmation link",
+        "sameAsCurrent": "This is already your email address.",
+        "sent": "Check ${email} for a confirmation link."
+      }
     },
     "verifyEmail": {
       "verifying": "Verifying your email...",
@@ -791,6 +803,17 @@
         "denied": "“${ext}” can never be allowed, because browsers can run it as a page or script.",
         "emptyWarning": "No file types are allowed. Every upload will be refused."
       }
+    },
+    "confirmEmailChange": {
+      "title": "Confirm Email Change",
+      "confirming": "Confirming your new email...",
+      "successTitle": "Email changed",
+      "successMessage": "Your email address has been updated. For your security you've been signed out on every device. Sign in with your new address.",
+      "buttonSignin": "Sign in",
+      "failedTitle": "Couldn't change your email",
+      "failedMessage": "This link is invalid, has expired or has already been used. Request a new one from your profile.",
+      "emailTaken": "That address is now used by another account. Choose a different address from your profile.",
+      "buttonProfile": "Go to profile"
     }
   },
   "notifications": {

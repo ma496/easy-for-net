@@ -137,7 +137,8 @@
       "editionName": "Nom",
       "editionDescription": "Description",
       "editionDisplayOrder": "Ordre d’affichage",
-      "defaultLanguage": "Langue par défaut"
+      "defaultLanguage": "Langue par défaut",
+      "newEmail": "Nouvel e-mail"
     },
     "placeholder": {
       "username": "Entrez le nom d'utilisateur",
@@ -156,7 +157,8 @@
       "user": "Sélectionnez un utilisateur",
       "editionName": "Saisissez le nom de l’édition",
       "editionDescription": "Saisissez la description de l’édition",
-      "edition": "Sélectionnez une édition"
+      "edition": "Sélectionnez une édition",
+      "newEmail": "Saisissez le nouvel e-mail"
     }
   },
   "validation": {
@@ -228,6 +230,7 @@
       "userNotActive": "Utilisateur non actif",
       "userNotFound": "Utilisateur non trouvé",
       "emailAlreadyExists": "L'email existe déjà",
+      "newEmailSameAsCurrent": "Le nouvel email est identique à votre email actuel",
       "usernameAlreadyExists": "Le nom d'utilisateur existe déjà",
       "emailNotVerified": "Email non vérifié",
       "roleNameAlreadyExists": "Le nom du rôle existe déjà",
@@ -446,7 +449,16 @@
       "deleteAvatarTitle": "Supprimer la photo de profil",
       "deleteAvatarConfirm": "Êtes-vous sûr de vouloir supprimer votre photo de profil ?",
       "altImage": "Image de profil",
-      "changePasswordSuccess": "Mot de passe changé avec succès"
+      "changePasswordSuccess": "Mot de passe changé avec succès",
+      "changeEmail": {
+        "title": "Adresse e-mail",
+        "current": "Actuelle : ${email}",
+        "pending": "Confirmation envoyée à ${email}. Ouvrez le lien dans cette boîte de réception pour terminer le changement. D'ici là, continuez à vous connecter avec votre adresse actuelle.",
+        "resendHint": "Vous ne l'avez pas reçu ? Envoyez à nouveau le formulaire pour le renvoyer.",
+        "submit": "Envoyer le lien de confirmation",
+        "sameAsCurrent": "Il s’agit déjà de votre adresse e-mail.",
+        "sent": "Consultez ${email} pour trouver le lien de confirmation."
+      }
     },
     "verifyEmail": {
       "verifying": "Vérification de votre email...",
@@ -791,6 +803,17 @@
         "denied": "« ${ext} » ne peut jamais être autorisé, car les navigateurs peuvent l’exécuter comme une page ou un script.",
         "emptyWarning": "Aucun type de fichier n’est autorisé. Tout téléversement sera refusé."
       }
+    },
+    "confirmEmailChange": {
+      "title": "Confirmer le changement d'e-mail",
+      "confirming": "Confirmation de votre nouvel e-mail...",
+      "successTitle": "E-mail modifié",
+      "successMessage": "Votre adresse e-mail a été mise à jour. Pour votre sécurité, vous avez été déconnecté sur tous vos appareils. Connectez-vous avec votre nouvelle adresse.",
+      "buttonSignin": "Se connecter",
+      "failedTitle": "Impossible de changer votre e-mail",
+      "failedMessage": "Ce lien est invalide, a expiré ou a déjà été utilisé. Demandez-en un nouveau depuis votre profil.",
+      "emailTaken": "Cette adresse est désormais utilisée par un autre compte. Choisissez une autre adresse depuis votre profil.",
+      "buttonProfile": "Aller au profil"
     }
   },
   "notifications": {

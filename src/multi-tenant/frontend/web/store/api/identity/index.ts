@@ -15,10 +15,14 @@ export {
   useGetUserProfileQuery,
   useRefreshTokenMutation,
   useUpdateProfileMutation,
+  useChangeEmailMutation,
+  useConfirmEmailChangeMutation,
   useSignoutMutation,
 } from './account/account-api'
 export type {
+  ChangeEmailRequest,
   ChangePasswordRequest,
+  ConfirmEmailChangeRequest,
   ForgetPasswordRequest,
   GetUserInfoResponse,
   GetUserInfoRole,
