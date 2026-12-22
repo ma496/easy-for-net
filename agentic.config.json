@@ -84,8 +84,8 @@
         "^\\.claude/(hooks|settings|agents|commands)",
         "^agentic\\.config\\.json$",
         "^\\.mcp\\.json$",
-        "^scripts/(verify|gate|owes|gh-token|open-pr|deploy-vps|pg-ready|redis-ready|stack)\\.mjs$",
-        "^scripts/lib/(departments|project-config|changed-paths|gate-scope|gh-account|mcp-connections|deploy-vps)\\.mjs$",
+        "^scripts/(audit|verify|gate|owes|gh-token|open-pr|deploy-vps|pg-ready|redis-ready|stack)\\.mjs$",
+        "^scripts/lib/(audit|departments|project-config|changed-paths|gate-scope|gh-account|mcp-connections|deploy-vps)\\.mjs$",
         "^scripts/mcp/",
         "^scripts/deploy/",
         "^\\.claude/skills/commit/",
@@ -232,6 +232,9 @@
   "harnesses": {
     "enabled": ["codex", "opencode"],
     "codex": { "projectDocMaxBytes": 131072 }
+  },
+  "audit": {
+    "accepted": []
   },
   "hooks": {
     "deniedCommands": [

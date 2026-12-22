@@ -90,7 +90,10 @@ pnpm gate --fast                    # the same without the production web build
 pnpm gate --changed --plan          # which steps the working tree's changes reach, without running them
 pnpm verify --autostart             # the gate steps the diff reaches, plus the live API smoke check when src/backend/Source changed
 pnpm verify --full                  # the same with every gate step
+pnpm audit:deps                     # known vulnerabilities in the npm and NuGet packages: high and critical fail (needs the network)
 ```
+
+`pnpm audit:deps` is not part of the gate or `verify`, so a new advisory never turns an unrelated change red. An advisory with no usable fix is accepted for a while in `audit.accepted` of `agentic.config.json` (`id`, `reason`, `expires`), and fails again after that date.
 
 The API that `verify` starts for the live check waits on `scripts/pg-ready.mjs` and `scripts/redis-ready.mjs` (a TCP probe of `ConnectionStrings:Redis`), both listed under `verify.service.dependsOn` in `agentic.config.json`. It never reuses a stale API: every script that starts one records it in `.agent-runs/api-<port>.json` with its pid and a fingerprint of the backend source it serves (`scripts/lib/api-freshness.mjs`), and before adopting an API already running on its port, `verify` asks `scripts/api-fresh.mjs` (`verify.service.freshness`) — one the source has moved past is stopped and replaced on the same port, and one with no record is never adopted. `pnpm stack up` checks its recorded stack the same way before reusing it.
 
@@ -371,9 +374,9 @@ pnpm pr                             # the pull-request URL for the current branc
 - **`agentic.config.json` is the one project-specific file.** It names the conventions, the
   departments (which agent owns which paths, which `pnpm owes` reads), the skills a diff owes, the gate
   and live checks, the service verify starts, and the hook rules. `scripts/lib/project-config.mjs`
-  reads it. The rest of `scripts/` is stack-agnostic, except `gate.mjs`, `serve-api.mjs`, `api-fresh.mjs`,
+  reads it. The rest of `scripts/` is stack-agnostic, except `gate.mjs`, `audit.mjs`, `serve-api.mjs`, `api-fresh.mjs`,
   `stack.mjs`, `stop-api.mjs`, `stop-app.mjs`, `pg-ready.mjs`, `redis-ready.mjs` and `smoke.mjs`, which are
-  how this stack builds and runs.
+  how this stack builds, runs and is audited.
 - **Solo or team** is `project.workflow`. `solo` (the default) builds on whatever branch is checked
   out, the base branch included. `team` builds nothing on the base branch: each spec is written and
   built on a branch of its own and reaches the base through a pull request, and the guard refuses a

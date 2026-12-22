@@ -91,7 +91,10 @@ pnpm gate --fast                    # the same without the production web build
 pnpm gate --changed --plan          # which steps the working tree's changes reach, without running them
 pnpm verify --autostart             # the gate steps the diff reaches, plus the live API smoke check when an API's Source changed
 pnpm verify --full                  # the same with every gate step
+pnpm audit:deps                     # known vulnerabilities in the npm and NuGet packages: high and critical fail (needs the network)
 ```
+
+`pnpm audit:deps` is not part of the gate or `verify`, so a new advisory never turns an unrelated change red. An advisory with no usable fix is accepted for a while in `audit.accepted` of `agentic.config.json` (`id`, `reason`, `expires`), and fails again after that date.
 
 `verify` runs `gate.mjs --changed`: each gate step names the paths that can break it, only the steps a changed path reaches run, a documentation-only diff runs none (except markdown under `.claude/commands`, `agents` and `skills`, and any `AGENTS.md`, which the engine tests read), and a changed path no step watches (and `INERT` in `gate.mjs` does not name) runs them all. A new file type or top-level directory that a suite reads belongs in that step's `watches`.
 
@@ -169,9 +172,9 @@ pnpm pr                             # the pull-request URL for the current branc
 - **`agentic.config.json` is the one project-specific file.** It names the conventions, the
   departments (which agent owns which paths, which `pnpm owes` reads), the skills a diff owes, the gate
   and live checks, the service verify starts, and the hook rules. `scripts/lib/project-config.mjs`
-  reads it. The rest of `scripts/` is stack-agnostic, except `gate.mjs`, `serve-api.mjs`, `api-fresh.mjs`,
+  reads it. The rest of `scripts/` is stack-agnostic, except `gate.mjs`, `audit.mjs`, `serve-api.mjs`, `api-fresh.mjs`,
   `stack.mjs`, `stop-api.mjs`, `stop-app.mjs`, `pg-ready.mjs`, `redis-ready.mjs` and `smoke.mjs`, which are
-  how this stack builds and runs.
+  how this stack builds, runs and is audited.
 - **Solo or team** is `project.workflow`. `solo` (the default) builds on whatever branch is checked
   out, the base branch included. `team` builds nothing on the base branch: each spec is written and
   built on a branch of its own and reaches the base through a pull request, and the guard refuses a

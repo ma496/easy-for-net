@@ -25,6 +25,7 @@ const SCRIPTS = resolve(join(dirname(fileURLToPath(import.meta.url)), ".."));
 
 /** Each entry script, and an invocation that must not do any work. */
 const ENTRIES = [
+  { file: "audit.mjs", args: ["--help"] },
   { file: "open-pr.mjs", args: [] },
   { file: "stop-api.mjs", args: ["--list"] },
   { file: "deploy-vps.mjs", args: ["--help"] },

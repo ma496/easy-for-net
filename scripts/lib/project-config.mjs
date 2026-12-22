@@ -19,6 +19,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDate } from "./audit.mjs";
 import { GITHUB_LOGIN } from "./gh-account.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -114,6 +115,13 @@ const DEFAULTS = {
     checks: [],
     /** How to start the app when a check needs it live. `null` means there is nothing to start. */
     service: null,
+  },
+  audit: {
+    /**
+     * Advisories `pnpm audit:deps` lets pass for a while because no usable fix exists:
+     * `{ id: "GHSA-…", reason, expires: "YYYY-MM-DD" }`. After `expires` the advisory fails again.
+     */
+    accepted: [],
   },
   hooks: {
     /** Extra shell patterns the Bash guard refuses, as regular expression strings. */
@@ -337,6 +345,20 @@ export function validateConfig(cfg) {
         }
       }
     }
+  }
+  const accepted = cfg.audit?.accepted;
+  if (!Array.isArray(accepted)) {
+    problems.push(`audit.accepted must be an array of { id, reason, expires } (got ${JSON.stringify(accepted)})`);
+  }
+  const advisories = new Set();
+  for (const [i, entry] of (Array.isArray(accepted) ? accepted : []).entries()) {
+    const where = `audit.accepted[${i}]`;
+    if (typeof entry?.id !== "string" || !/^GHSA(-[a-z0-9]{4}){3}$/.test(entry.id)) {
+      problems.push(`${where}.id must be a GitHub advisory id, GHSA-xxxx-xxxx-xxxx (got ${JSON.stringify(entry?.id)})`);
+    } else if (advisories.has(entry.id)) problems.push(`${where}: ${entry.id} is listed twice`);
+    else advisories.add(entry.id);
+    if (typeof entry?.reason !== "string" || !entry.reason.trim()) problems.push(`${where}.reason is required`);
+    if (!isDate(entry?.expires)) problems.push(`${where}.expires must be a date, YYYY-MM-DD (got ${JSON.stringify(entry?.expires)})`);
   }
   const enabled = cfg.harnesses?.enabled;
   if (!Array.isArray(enabled)) {

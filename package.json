@@ -17,6 +17,7 @@
     "stop": "node scripts/stop-app.mjs",
     "stop:api": "node scripts/stop-api.mjs",
     "stack": "node scripts/stack.mjs",
+    "audit:deps": "node scripts/audit.mjs",
     "owes": "node scripts/owes.mjs",
     "agents:sync": "node scripts/agents-sync.mjs",
     "agents:enable": "node scripts/agents-enable.mjs enable",

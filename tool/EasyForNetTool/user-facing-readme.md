@@ -185,6 +185,7 @@ dotnet test --project src/backend/Tests   # needs PostgreSQL (not Redis); uses i
 pnpm gate                                 # build, backend tests, web lint/typecheck/tests, next build
 pnpm gate --fast                          # the same without the production web build
 pnpm verify --autostart                   # only the gate steps your change reaches, plus a live API check
+pnpm audit:deps                           # known vulnerabilities in the npm and NuGet packages
 ```
 
 ## Build With AI Agents

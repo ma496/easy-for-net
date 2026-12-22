@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using EasyForNetTool.Generator;
 
 namespace EasyForNetTool.Tests.Generator;
@@ -181,6 +182,33 @@ public class TemplateLayoutTests
             Assert.Empty(skills.Intersect(ProjectTemplate.Find(templateName).ExcludedSkills));
             Assert.DoesNotContain("\\u", text);
             Assert.EndsWith("}\n", text);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    /// <summary>
+    /// Tests that a project starts with no accepted advisory, whatever the template repository accepts.
+    /// </summary>
+    [Theory]
+    [InlineData("multi-tenant")]
+    [InlineData("user-facing")]
+    public async Task WriteApps_Empties_The_Accepted_Advisories(string templateName)
+    {
+        var dir = CreateTempDir();
+        try
+        {
+            var path = Path.Combine(dir, "agentic.config.json");
+            var config = JsonNode.Parse(await File.ReadAllTextAsync(CustomizeAppSettingsTests.FindTemplateFile("agentic.config.json"), TestContext.Current.CancellationToken))!;
+            config["audit"]!["accepted"] = new JsonArray(new JsonObject { ["id"] = "GHSA-aaaa-bbbb-cccc", ["reason"] = "ours", ["expires"] = "2099-01-01" });
+            await File.WriteAllTextAsync(path, config.ToJsonString(), TestContext.Current.CancellationToken);
+
+            await CreateProjectGenerator.WriteAppsAsync(path, ProjectTemplate.Find(templateName));
+
+            using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
+            Assert.Equal(0, doc.RootElement.GetProperty("audit").GetProperty("accepted").GetArrayLength());
         }
         finally
         {
