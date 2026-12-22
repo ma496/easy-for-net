@@ -3,15 +3,15 @@ import * as Yup from 'yup'
 import { useTranslation } from '@/i18n'
 import { Formik, Form } from 'formik'
 import { FormInput, FormPasswordInput } from '@/components/ui/form'
-import { User, Lock, AlertCircle, AlertTriangle, Building2 } from 'lucide-react'
+import { User, Lock, AlertCircle, AlertTriangle, Building2, Clock } from 'lucide-react'
 import { useState, useEffect, ReactNode } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useTokenMutation, useLazyGetUserInfoQuery, useResendVerifyEmailMutation } from '@/store/api/identity'
 import { TenantStatus } from '@/store/api/tenancy'
 import { Button, LocalizedLink } from '@/components/ui'
 import { NODE_MARK, withNode } from '@/components/custom'
-import { useLocalizedRouter } from '@/hooks'
-import { apiErrorAlert, getErrorCode, pathOnOrigin, resolvePlatformLanding, successToast } from '@/lib/utils'
+import { useLocalizedRouter, useRetryCountdown, retryWait } from '@/hooks'
+import { apiErrorAlert, cn, getErrorCode, getErrorReason, getRetryAfterSeconds, pathOnOrigin, resolvePlatformLanding, successToast } from '@/lib/utils'
 import { enterSignedIn, isValidRedirectPath } from '@/lib/utils/redirect'
 import type { HostTenant } from '@/lib/server/host-tenant'
 
@@ -40,13 +40,42 @@ const SigninNotice = ({ title, message, action }: SigninNoticeProps) => (
 )
 
 /**
+ * A sign-in the API refused for now (429): which refusal, the message it sent, when the wait ends
+ * (`null` when it named none), and the username it was for.
+ */
+interface SigninRetry {
+  code: 'tooManyRequests' | 'accountLockedOut'
+  message: string
+  until: number | null
+  username?: string
+}
+
+/** Props for the inline notice that says a sign-in was refused for now. */
+interface SigninRetryNoticeProps {
+  title: string
+  message: string
+}
+
+/** The inline warning shown in the form while a sign-in is refused for now; the countdown is on the submit button. */
+const SigninRetryNotice = ({ title, message }: SigninRetryNoticeProps) => (
+  <div role="alert" className="flex items-start gap-3 rounded-lg border border-warning/30 bg-warning/10 p-4 text-sm">
+    <Clock className="mt-0.5 size-4 shrink-0 text-warning" />
+    <div className="min-w-0 flex-1 space-y-1">
+      <p className="font-semibold text-foreground">{title}</p>
+      <p className="text-foreground/80 wrap-break-word">{message}</p>
+    </div>
+  </div>
+)
+
+/**
  * Interactive client-side form that authenticates a user with username/password and routes them to the appropriate landing page.
  * The host decides the tenant: on a tenant's own address the heading names that tenant and a sign-in starts a session in it,
  * on the platform's address a platform account signs in with no tenant, and an ordinary account is told to use its tenant's
  * address instead. A host that names no tenant shows that, with a link to the main site, rather than a form that cannot succeed;
  * a suspended tenant keeps the form but cannot be signed in to. When the host could not be asked, the platform copy shows and
  * the form works as usual. Manages a verification-message sub-state with a resend-email countdown for accounts whose email is not
- * yet verified.
+ * yet verified, and a rate-limit refusal (429) shown inline, the submit button counting down its `Retry-After` until it may be
+ * tried again.
  */
 export const SigninForm = ({ hostTenant }: SigninFormProps) => {
   const router = useLocalizedRouter()
@@ -76,6 +105,12 @@ export const SigninForm = ({ hostTenant }: SigninFormProps) => {
   const [countdown, setCountdown] = useState(0)
   const [isHostRequired, setIsHostRequired] = useState(false)
   const [isEntering, setIsEntering] = useState(false)
+  const [retry, setRetry] = useState<SigninRetry | null>(null)
+  const [retryAnnouncement, setRetryAnnouncement] = useState('')
+  const { secondsLeft, start: startRetryCountdown, stop: stopRetryCountdown } = useRetryCountdown(() => {
+    setRetry(null)
+    setRetryAnnouncement(t('page.auth.signin.retryReady') || 'You can try signing in again.')
+  })
 
   useEffect(() => {
     let timer: NodeJS.Timeout
@@ -101,9 +136,27 @@ export const SigninForm = ({ hostTenant }: SigninFormProps) => {
   const submitForm = async (values: SigninFormValues) => {
     if (isSuspended) return
 
+    // A new attempt clears the last refusal; another refusal puts its own notice back.
+    setRetry(null)
+    stopRetryCountdown()
+    setRetryAnnouncement('')
+
     const tokenRes = await tokenApi(values)
     if (tokenRes.error) {
       const code = getErrorCode(tokenRes.error)
+      if ('status' in tokenRes.error && tokenRes.error.status === 429) {
+        // Refused for now: shown inline, in place of any other notice, with the wait on the button.
+        const seconds = getRetryAfterSeconds(tokenRes.error)
+        setShowResendLink(false)
+        setIsHostRequired(false)
+        setRetry({
+          code: code === 'accountLockedOut' ? 'accountLockedOut' : 'tooManyRequests',
+          message: getErrorReason(tokenRes.error) || t('error.429.message') || 'Too many requests. Please wait a moment and try again.',
+          until: seconds === null ? null : startRetryCountdown(seconds),
+          username: values.username,
+        })
+        return
+      }
       if (code === 'emailNotVerified') {
         setRegisteredEmail(values.username)
         setShowResendLink(true)
@@ -136,6 +189,14 @@ export const SigninForm = ({ hostTenant }: SigninFormProps) => {
       setIsEntering(true)
       enterSignedIn(router.localize(landing))
     }
+  }
+
+  /** The submit button's label while a refusal's wait runs: minutes from a minute on, seconds below. */
+  const retryLabel = (seconds: number): string => {
+    const wait = retryWait(seconds)
+    return wait.unit === 'minutes'
+      ? t('page.auth.signin.retryInMinutes', { minutes: wait.value }) || `Try again in ${wait.value} min`
+      : t('page.auth.signin.retryInSeconds', { seconds: wait.value }) || `Try again in ${wait.value}s`
   }
 
   const handleResendEmail = async () => {
@@ -248,6 +309,8 @@ export const SigninForm = ({ hostTenant }: SigninFormProps) => {
               required={true}
             />
 
+            {retry && <SigninRetryNotice title={t('page.auth.signin.tooManyRequestsTitle') || 'Too many attempts'} message={retry.message} />}
+
             {showResendLink && (
               <div role="alert" className="flex items-start gap-3 rounded-lg border border-danger/30 bg-danger/10 p-4 text-sm">
                 <AlertCircle className="mt-0.5 size-4 shrink-0 text-danger" />
@@ -269,9 +332,21 @@ export const SigninForm = ({ hostTenant }: SigninFormProps) => {
               </LocalizedLink>
             </div>
 
-            <Button type="submit" size="lg" className="w-full" isLoading={isTokenLoading || isLoadingUserInfo || isEntering} disabled={isSuspended || isEntering}>
-              {t('page.auth.signin.button') || 'Sign In'}
+            <Button
+              type="submit"
+              size="lg"
+              // While the wait runs, the label is the only place the remaining time appears: a neutral button
+              // at full opacity keeps it readable, where the default disabled fade would not.
+              variant={secondsLeft > 0 ? 'secondary' : 'default'}
+              className={cn('w-full tabular-nums', secondsLeft > 0 && 'disabled:cursor-not-allowed disabled:opacity-100')}
+              isLoading={isTokenLoading || isLoadingUserInfo || isEntering}
+              disabled={isSuspended || isEntering || secondsLeft > 0}
+            >
+              {secondsLeft > 0 ? retryLabel(secondsLeft) : t('page.auth.signin.button') || 'Sign In'}
             </Button>
+            <p className="sr-only" aria-live="polite">
+              {retryAnnouncement}
+            </p>
 
             {signupEnabled &&
               (tenantHost ? (

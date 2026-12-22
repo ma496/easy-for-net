@@ -197,6 +197,10 @@
       "title": "Tipo de Medio No Soportado",
       "message": "El tipo de medio de la solicitud no es soportado."
     },
+    "429": {
+      "title": "Demasiadas solicitudes",
+      "message": "Demasiadas solicitudes. Espere un momento e inténtelo de nuevo."
+    },
     "500": {
       "title": "Error Interno del Servidor",
       "message": "Ocurrió un error al procesar la solicitud."
@@ -269,6 +273,7 @@
       "editionNameAlreadyExists": "Ya existe una edición con este nombre.",
       "editionInUse": "Esta edición no se puede eliminar mientras haya inquilinos en ella.",
       "sessionStoreUnavailable": "El servicio de sesiones no está disponible temporalmente. Inténtalo de nuevo en un momento.",
+      "tooManyRequests": "Demasiadas solicitudes. Espere un momento e inténtelo de nuevo.",
       "settingNotFound": "Configuración no encontrada.",
       "settingPropertyUnknown": "Esta configuración no tiene esa propiedad.",
       "settingPropertyInvalid": "El valor no es válido para esta propiedad de la configuración.",
@@ -490,7 +495,11 @@
         "hostRequiredTitle": "Inicia sesión en la dirección de tu inquilino",
         "hostRequiredMessage": "Tu cuenta pertenece a un inquilino. Abre su dirección para iniciar sesión. Si no la conoces, revisa tu correo de invitación.",
         "ownTenant": "¿Quieres tu propio inquilino?",
-        "createTenant": "Crea uno"
+        "createTenant": "Crea uno",
+        "tooManyRequestsTitle": "Demasiados intentos",
+        "retryInSeconds": "Inténtelo de nuevo en ${seconds} s",
+        "retryInMinutes": "Inténtelo de nuevo en ${minutes} min",
+        "retryReady": "Ya puede intentar iniciar sesión de nuevo."
       },
       "signup": {
         "title": "Registrarse",

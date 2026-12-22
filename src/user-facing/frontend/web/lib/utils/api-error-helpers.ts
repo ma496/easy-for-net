@@ -170,3 +170,36 @@ export function getApiErrorMessages(
     messages: [msg ?? (t('error.500.message') || 'An error occurred while processing the request.')],
   }
 }
+
+/** The longest wait `getRetryAfterSeconds` reports: a longer `Retry-After` is shown as an hour. */
+const MAX_RETRY_AFTER_SECONDS = 3600
+
+/**
+ * How many seconds a refusal asked the caller to wait before trying again, read from the
+ * `Retry-After` header the base query copies into `data.retryAfter` on a 429. Only a whole number of
+ * seconds, at least one, counts - capped at an hour - and anything else (an HTTP date, `0`, a
+ * fraction, text, no header at all) is `null`: the screen then shows the refusal with no countdown.
+ */
+export function getRetryAfterSeconds(error: ApiError): number | null {
+  if (!isFetchBaseQueryError(error) || typeof error.status !== 'number') return null
+  const data = error.data
+  if (!data || typeof data !== 'object') return null
+
+  const raw = (data as Record<string, unknown>).retryAfter
+  const text = typeof raw === 'number' ? String(raw) : typeof raw === 'string' ? raw.trim() : ''
+  if (!/^\d+$/.test(text)) return null
+
+  const seconds = Number(text)
+  return seconds >= 1 ? Math.min(seconds, MAX_RETRY_AFTER_SECONDS) : null
+}
+
+/**
+ * The localized `reason` a failed response's first error carries, or `null` when it carries none -
+ * for a screen that shows one refusal inline, in its own words, rather than through `apiErrorAlert`.
+ */
+export function getErrorReason(error: ApiError): string | null {
+  if (!isFetchBaseQueryError(error) || typeof error.status !== 'number') return null
+
+  const reason = getValidationErrors(error.data)?.[0]?.reason
+  return typeof reason === 'string' && reason.length > 0 ? reason : null
+}

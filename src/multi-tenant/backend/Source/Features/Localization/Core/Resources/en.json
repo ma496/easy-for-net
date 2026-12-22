@@ -197,6 +197,10 @@
       "title": "Unsupported Media Type",
       "message": "The request media type is not supported."
     },
+    "429": {
+      "title": "Too Many Requests",
+      "message": "Too many requests. Please wait a moment and try again."
+    },
     "500": {
       "title": "Internal Server Error",
       "message": "An error occurred while processing the request."
@@ -269,6 +273,7 @@
       "editionNameAlreadyExists": "An edition with this name already exists.",
       "editionInUse": "This edition cannot be deleted while tenants are on it.",
       "sessionStoreUnavailable": "The session service is temporarily unavailable. Please try again in a moment.",
+      "tooManyRequests": "Too many requests. Please wait a moment and try again.",
       "settingNotFound": "Setting not found.",
       "settingPropertyUnknown": "This setting has no such property.",
       "settingPropertyInvalid": "The value is not valid for this setting property.",
@@ -490,7 +495,11 @@
         "hostRequiredTitle": "Sign in at your tenant's address",
         "hostRequiredMessage": "Your account belongs to a tenant. Open its address to sign in. If you don't know it, check your invitation email.",
         "ownTenant": "Want your own tenant?",
-        "createTenant": "Create one"
+        "createTenant": "Create one",
+        "tooManyRequestsTitle": "Too many attempts",
+        "retryInSeconds": "Try again in ${seconds}s",
+        "retryInMinutes": "Try again in ${minutes} min",
+        "retryReady": "You can try signing in again."
       },
       "signup": {
         "title": "Sign Up",

@@ -176,6 +176,10 @@
       "title": "Tipo de Medio No Soportado",
       "message": "El tipo de medio de la solicitud no es soportado."
     },
+    "429": {
+      "title": "Demasiadas solicitudes",
+      "message": "Demasiadas solicitudes. Espere un momento e inténtelo de nuevo."
+    },
     "500": {
       "title": "Error Interno del Servidor",
       "message": "Ocurrió un error al procesar la solicitud."
@@ -221,6 +225,7 @@
       "systemCreatedUserCannotBeUpdated": "El usuario creado por el sistema no se puede actualizar",
       "concurrentModification": "Otra persona modificó este registro. Recargue e inténtelo de nuevo.",
       "sessionStoreUnavailable": "El servicio de sesiones no está disponible temporalmente. Inténtalo de nuevo en un momento.",
+      "tooManyRequests": "Demasiadas solicitudes. Espere un momento e inténtelo de nuevo.",
       "settingNotFound": "Configuración no encontrada.",
       "settingPropertyUnknown": "Esta configuración no tiene esa propiedad.",
       "settingPropertyInvalid": "El valor no es válido para esta propiedad de la configuración.",
@@ -409,7 +414,11 @@
         "forgotPassword": "¿Olvidó su contraseña?",
         "signupLink": "Registrarse",
         "noAccount": "¿No tiene una cuenta?",
-        "backToSignin": "Volver a Iniciar Sesión"
+        "backToSignin": "Volver a Iniciar Sesión",
+        "tooManyRequestsTitle": "Demasiados intentos",
+        "retryInSeconds": "Inténtelo de nuevo en ${seconds} s",
+        "retryInMinutes": "Inténtelo de nuevo en ${minutes} min",
+        "retryReady": "Ya puede intentar iniciar sesión de nuevo."
       },
       "signup": {
         "title": "Registrarse",

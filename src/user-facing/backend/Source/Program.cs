@@ -200,6 +200,9 @@ var rateLimitWindow = TimeSpan.FromMinutes(bld.Configuration.GetValue<double?>("
 bld.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    // A refusal is a coded error like any other - 429 `tooManyRequests`, localized, with Retry-After
+    // when the limiter knows it - never an empty body the web app cannot explain.
+    options.OnRejected = RateLimitRejection.OnRejectedAsync;
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
     {
         return RateLimitPartition.GetFixedWindowLimiter(RateLimitPartitionKey.For(context), _ => new FixedWindowRateLimiterOptions

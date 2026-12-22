@@ -1,7 +1,7 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react'
 import { environment } from '@/config'
 import { Mutex } from 'async-mutex'
-import { BaseQueryFn, FetchArgs, FetchBaseQueryError } from '@reduxjs/toolkit/query'
+import { BaseQueryFn, FetchArgs, FetchBaseQueryError, FetchBaseQueryMeta } from '@reduxjs/toolkit/query'
 import { setUserInfo, signout } from '../slices/authSlice'
 import { signinRedirectAfterFailedRefresh } from '../signed-out-navigation'
 // Imported straight from the DTO file rather than through the feature barrel, and as a type alone,
@@ -22,7 +22,7 @@ const leaveSignedOut = (dispatch: (action: ReturnType<typeof signout>) => unknow
   }
 }
 
-const baseQuery = fetchBaseQuery({
+const fetchQuery = fetchBaseQuery({
   baseUrl: environment.apiUrl,
   // The server localizes every coded error (and the resource dictionary itself) into the culture
   // named here, so every request - not just the localization fetch - has to carry it. `window.location`
@@ -44,7 +44,35 @@ const baseQuery = fetchBaseQuery({
   credentials: 'include',
 })
 
-const baseQueryWithReauth: BaseQueryFn<
+/**
+ * Copies a 429's `Retry-After` header into its error body as `retryAfter`, where a screen can read it
+ * (`getRetryAfterSeconds`) - RTK Query hands a component the body, never the response's headers. A body
+ * that is not an object (no body at all, plain text) is left as it is: there is nowhere to put it.
+ */
+const withRetryAfter = <R extends { error?: FetchBaseQueryError; meta?: FetchBaseQueryMeta }>(result: R): R => {
+  const error = result.error
+  if (!error || error.status !== 429) return result
+  const retryAfter = result.meta?.response?.headers.get('Retry-After')
+  if (!retryAfter || !error.data || typeof error.data !== 'object') return result
+  return { ...result, error: { ...error, data: { ...(error.data as Record<string, unknown>), retryAfter } } }
+}
+
+/**
+ * Whether a refresh that brought back no session ends the one the browser holds. A 429 does not: the
+ * API refused to answer for now, not the session, which is still good once the wait is over - signing
+ * the user out of it would turn a busy moment into lost work.
+ */
+const refreshFailureEndsSession = (refresh: { error?: FetchBaseQueryError }): boolean => refresh.error?.status !== 429
+
+/** The plain query every request goes through: the fetch itself, with a 429's wait carried in its body. */
+const baseQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError, object, FetchBaseQueryMeta> = async (args, api, extraOptions) =>
+  withRetryAfter(await fetchQuery(args, api, extraOptions))
+
+/**
+ * The base query every endpoint uses: refreshes the access token on a 401 (or a 404 from the account
+ * info) and retries, and signs the user out when the refresh ends the session.
+ */
+export const baseQueryWithReauth: BaseQueryFn<
   string | FetchArgs,
   unknown,
   FetchBaseQueryError
@@ -107,8 +135,13 @@ const baseQueryWithReauth: BaseQueryFn<
           if (userInfo.data) {
             api.dispatch(setUserInfo(userInfo.data as GetUserInfoResponse))
           }
-        } else {
+        } else if (refreshFailureEndsSession(refreshResult)) {
           leaveSignedOut(api.dispatch)
+        } else {
+          // The refresh was rate-limited: the session stays, to be renewed by the next request once
+          // the wait is over, and the caller is shown the 429 (its wait carried in the body) rather
+          // than the 401 that led here, which would read as a refusal of the session itself.
+          result = { ...result, error: refreshResult.error, meta: refreshResult.meta }
         }
       } finally {
         release()

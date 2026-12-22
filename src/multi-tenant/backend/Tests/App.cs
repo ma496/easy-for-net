@@ -99,7 +99,7 @@ public class App : AppFixture<Program>
     /// (<see cref="AppTestsBase.DeleteAfterTest"/>), so anything found here was missed by its test, and
     /// the count is reported so the missing call can be added.
     /// </summary>
-    private async Task DeleteLeftoverUploadsAsync()
+    protected async Task DeleteLeftoverUploadsAsync()
     {
         try
         {

@@ -176,6 +176,10 @@
       "title": "Unsupported Media Type",
       "message": "The request media type is not supported."
     },
+    "429": {
+      "title": "Too Many Requests",
+      "message": "Too many requests. Please wait a moment and try again."
+    },
     "500": {
       "title": "Internal Server Error",
       "message": "An error occurred while processing the request."
@@ -221,6 +225,7 @@
       "systemCreatedUserCannotBeUpdated": "System-created user cannot be updated",
       "concurrentModification": "This record was changed by someone else. Reload and try again.",
       "sessionStoreUnavailable": "The session service is temporarily unavailable. Please try again in a moment.",
+      "tooManyRequests": "Too many requests. Please wait a moment and try again.",
       "settingNotFound": "Setting not found.",
       "settingPropertyUnknown": "This setting has no such property.",
       "settingPropertyInvalid": "The value is not valid for this setting property.",
@@ -409,7 +414,11 @@
         "forgotPassword": "Forgot Password?",
         "signupLink": "Sign Up",
         "noAccount": "Don't have an account?",
-        "backToSignin": "Back to Sign In"
+        "backToSignin": "Back to Sign In",
+        "tooManyRequestsTitle": "Too many attempts",
+        "retryInSeconds": "Try again in ${seconds}s",
+        "retryInMinutes": "Try again in ${minutes} min",
+        "retryReady": "You can try signing in again."
       },
       "signup": {
         "title": "Sign Up",

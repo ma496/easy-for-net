@@ -63,6 +63,7 @@ Refusals that are answered for you — do not re-implement them:
 | The session store cannot be reached (`SessionStoreUnavailableMiddleware`) | 503 `sessionStoreUnavailable` |
 | `DbUpdateException` from PostgreSQL | 400 `duplicateValue` / `duplicatePropertyValue` / `requiredFieldMissing` / `requiredPropertyFieldMissing` / `referencedRecordNotFound` / `invalidValueProvided` / `databaseError` |
 | Body over `Payload:MaximumSize` (`ToLargePayloadProcessor`) | 413 `payloadTooLarge` |
+| A rate limit exceeded (the limiter's `OnRejected`, `Middleware/RateLimitRejection.cs`) | 429 `tooManyRequests`, with `Retry-After` in whole seconds (rounded up, at least 1) when the limiter knows the wait — the reason is the shipped text for the request's culture (no overrides, no database work per refusal) and names no number; the client counts `Retry-After` down itself |
 | Wrong content type (`UnsupportedMediaTypeResponseProcessor`) | 415, no code |
 
 Account refusals at sign-in and sign-up (`invalidUsernamePassword`, `userNotActive`,

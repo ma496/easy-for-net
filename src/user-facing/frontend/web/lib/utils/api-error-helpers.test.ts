@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { getApiErrorMessages, getErrorCode, type ApiError } from './api-error-helpers'
+import { getApiErrorMessages, getErrorCode, getErrorReason, getRetryAfterSeconds, type ApiError } from './api-error-helpers'
 
 /** The dictionary keys the fake `t` below knows: the generic status chrome this application still owns. */
 const knownKeys = new Set([
@@ -142,5 +142,51 @@ describe('getErrorCode', () => {
 
   it('reports no code for a body with no errors', () => {
     expect(getErrorCode({ status: 500, data: { status: 500 } })).toBeNull()
+  })
+})
+
+describe('429 Too Many Requests', () => {
+  /** A 429 the way the base query hands it on: the API's body, with the `Retry-After` header copied in. */
+  const tooMany = (retryAfter?: unknown): ApiError => ({
+    status: 429,
+    data: {
+      ...refusalBody([{ code: 'tooManyRequests', reason: 'Trop de requêtes.' }], 429),
+      ...(retryAfter === undefined ? {} : { retryAfter }),
+    },
+  })
+
+  it('reads a whole number of seconds', () => {
+    expect(getRetryAfterSeconds(tooMany('30'))).toBe(30)
+    expect(getRetryAfterSeconds(tooMany(' 1 '))).toBe(1)
+    expect(getRetryAfterSeconds(tooMany(45))).toBe(45)
+  })
+
+  it('caps a long wait at an hour', () => {
+    expect(getRetryAfterSeconds(tooMany('3600'))).toBe(3600)
+    expect(getRetryAfterSeconds(tooMany('86400'))).toBe(3600)
+  })
+
+  it('reports no wait for zero, a fraction, a negative, an HTTP date or text', () => {
+    for (const value of ['0', '1.5', '-5', 'Wed, 21 Oct 2026 07:28:00 GMT', 'soon', '', 0, 2.5]) {
+      expect(getRetryAfterSeconds(tooMany(value))).toBeNull()
+    }
+  })
+
+  it('reports no wait when the header was absent or the error carries no body', () => {
+    expect(getRetryAfterSeconds(tooMany())).toBeNull()
+    expect(getRetryAfterSeconds({ status: 429, data: null })).toBeNull()
+    expect(getRetryAfterSeconds({ status: 'FETCH_ERROR', error: 'Failed to fetch' } as ApiError)).toBeNull()
+    expect(getRetryAfterSeconds(null)).toBeNull()
+  })
+
+  it('reads the reason the API localized, and nothing for a body without one', () => {
+    expect(getErrorReason(tooMany('30'))).toBe('Trop de requêtes.')
+    expect(getErrorReason({ status: 429, data: { title: 'Too Many Requests' } })).toBeNull()
+  })
+
+  it('titles a bare 429 with its own status copy', () => {
+    const result = getApiErrorMessages({ status: 429, data: undefined }, (key) => (key === 'error.429.title' ? 'Too Many Requests' : key === 'error.429.message' ? 'Wait.' : ''))
+
+    expect(result).toEqual({ title: 'Too Many Requests', messages: ['Wait.'] })
   })
 })

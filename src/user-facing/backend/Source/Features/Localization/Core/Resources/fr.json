@@ -176,6 +176,10 @@
       "title": "Type de média non supporté",
       "message": "Le type de média de la requête n'est pas supporté."
     },
+    "429": {
+      "title": "Trop de requêtes",
+      "message": "Trop de requêtes. Veuillez patienter un instant et réessayer."
+    },
     "500": {
       "title": "Erreur interne du serveur",
       "message": "Une erreur est survenue lors du traitement de la requête."
@@ -221,6 +225,7 @@
       "systemCreatedUserCannotBeUpdated": "L'utilisateur créé par le système ne peut pas être mis à jour",
       "concurrentModification": "Cet enregistrement a été modifié par quelqu'un d'autre. Rechargez et réessayez.",
       "sessionStoreUnavailable": "Le service de sessions est temporairement indisponible. Veuillez réessayer dans un instant.",
+      "tooManyRequests": "Trop de requêtes. Veuillez patienter un instant puis réessayer.",
       "settingNotFound": "Paramètre introuvable.",
       "settingPropertyUnknown": "Ce paramètre ne possède pas cette propriété.",
       "settingPropertyInvalid": "La valeur n'est pas valide pour cette propriété du paramètre.",
@@ -409,7 +414,11 @@
         "forgotPassword": "Mot de passe oublié ?",
         "signupLink": "S'inscrire",
         "noAccount": "Pas de compte ?",
-        "backToSignin": "Retour à la connexion"
+        "backToSignin": "Retour à la connexion",
+        "tooManyRequestsTitle": "Trop de tentatives",
+        "retryInSeconds": "Réessayez dans ${seconds} s",
+        "retryInMinutes": "Réessayez dans ${minutes} min",
+        "retryReady": "Vous pouvez de nouveau essayer de vous connecter."
       },
       "signup": {
         "title": "S'inscrire",

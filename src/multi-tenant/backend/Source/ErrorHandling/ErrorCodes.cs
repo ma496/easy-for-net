@@ -64,6 +64,7 @@ public static class ErrorCodes
     public static readonly ErrorCode EditionNameAlreadyExists = new("editionNameAlreadyExists");
     public static readonly ErrorCode EditionInUse = new("editionInUse");
     public static readonly ErrorCode SessionStoreUnavailable = new("sessionStoreUnavailable");
+    public static readonly ErrorCode TooManyRequests = new("tooManyRequests");
     public static readonly ErrorCode SettingNotFound = new("settingNotFound");
     public static readonly ErrorCode SettingPropertyUnknown = new("settingPropertyUnknown");
     public static readonly ErrorCode SettingPropertyInvalid = new("settingPropertyInvalid");

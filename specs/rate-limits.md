@@ -77,7 +77,8 @@ those, in both templates, as Phase 2 of `docs/plans/hardening-and-platform-plan.
 - `error.429` title and message keys are added, and `error.server.tooManyRequests` and
   `error.server.accountLockedOut` are added in every locale on both sides.
 - The base query in `store/api/_app-api.ts` never signs the user out on a 429 from the refresh.
-  It returns the original error, so the request fails and the user stays signed in.
+  It returns the refresh's 429, so the request fails with the "too many requests" message and the user
+  stays signed in.
 - The sign-in form shows the lockout message with the wait time, and the 429 message, in place of a
   generic error.
 

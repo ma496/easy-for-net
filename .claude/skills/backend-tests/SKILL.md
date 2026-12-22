@@ -218,6 +218,16 @@ Worth knowing before changing the fixtures, because each of these is load-bearin
 - No Hangfire worker runs under `Testing`, so enqueued jobs are stored but never executed — assert
   on what the endpoint wrote, not on a job's effect.
 - Under `Testing`, `Program.cs` drops the log level to `Warning` and lifts the request rate limit.
+  A test that needs the limiter to refuse derives from `RateLimitedAppTestsBase` instead: it runs on
+  `RateLimitedApp`, a second host on the same database with low limits set in code
+  (`RateLimitedApp.GlobalPermitLimit`, a 60-minute window). Its collection, `RateLimited`, disables
+  parallelization, so xUnit runs it after every parallel collection, one class at a time: starting
+  the host re-runs the platform seeder, which deletes undeclared permissions and feature values and
+  reconciles the administrator roles, and must not do that under a running test. `DbCommandCounter`
+  counts the commands it sends, for a test that a path does no database work. Each test exhausts a partition of its own — an account it created
+  (`SignInAsNewAccountAsync`) or an address of its own (`FromAddress(client, NewClientAddress())`);
+  a request naming no address gets a fresh one. A new policy's low figure goes in
+  `RateLimitedApp.ConfigureApp`.
   Both defaults are in code rather than in `appsettings.Testing.json`, because that file is not in
   source control.
 

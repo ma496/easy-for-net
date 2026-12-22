@@ -38,6 +38,29 @@ public static class ErrorLocalization
         => httpContext.TryResolveEnglish(code.Value) ?? code.Value;
 
     /// <summary>
+    /// The shipped <c>error.server.&lt;code&gt;</c> text for <paramref name="code"/> in the culture the
+    /// request was served in, read straight off <see cref="ILocalizationResourceStore"/> - no tenant or
+    /// platform override, no database - and otherwise <see cref="ResolveEnglishFallback"/>.
+    /// </summary>
+    /// <remarks>
+    /// For a refusal that must cost nothing to answer, however many times it is asked for: the rate
+    /// limiter's 429 is written for every request past a limit, a flood included, so it must never reach
+    /// the database the way <see cref="LocalizeErrorAsync"/> does to read overrides.
+    /// </remarks>
+    public static string ResolveShipped(this HttpContext httpContext, ErrorCode code)
+    {
+        var resourceStore = httpContext.RequestServices.GetRequiredService<ILocalizationResourceStore>();
+        var culture = resourceStore.TryCanonicalize(httpContext.ResolveCulture());
+
+        return culture is not null
+               && resourceStore.GetResources(culture) is { } resources
+               && resources.TryGetValue($"error.server.{code.Value}", out var message)
+               && !string.IsNullOrWhiteSpace(message)
+            ? message
+            : httpContext.ResolveEnglishFallback(code);
+    }
+
+    /// <summary>
     /// The shipped English <c>error.server.&lt;code&gt;</c> text for <paramref name="code"/>, or
     /// <see langword="null"/> when no such key is shipped - a plain FluentValidation rule code
     /// (<c>NotEmptyValidator</c>) among them.
