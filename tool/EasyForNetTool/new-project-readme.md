@@ -308,6 +308,22 @@ what is **pushed** to the branch.
 Coolify's Traefik cannot issue a certificate per tenant host on demand. Pass `--dns-provider` with an
 API token in `EFN_DNS_TOKEN` to get one `*.<domain>` wildcard certificate through DNS-01. For a domain
 on GoDaddy, `--godaddy-key` and `--godaddy-secret` also create the `*.<domain>` record for you. Without
-DNS-01, tenant hosts get Traefik's default certificate, so use `docker-compose.prod.yml` instead. The
-Coolify dashboard is at `http://<server>:8000`. Its login and the app's administrator password are saved
-on the server in `/root/.efn-deploy/`.
+DNS-01, tenant hosts get Traefik's default certificate, so use `docker-compose.prod.yml` instead.
+
+The script opens only SSH, 80 and 443 in ufw or firewalld, and closes Coolify's
+dashboard (8000, 6001 and 6002) to everything outside the server with iptables rules in Docker's
+`DOCKER-USER` chain. They are added before Coolify's installer runs, and a systemd unit
+(`efn-close-dashboard`; an OpenRC service on Alpine) adds them again at every boot before Docker
+starts, and on a Docker restart. The deploy ends by printing the SSH tunnel:
+`ssh -L 8000:localhost:8000 <user>@<server>` (`-p <port>` for another SSH port), then open
+`http://localhost:8000`; add `-L 6001:localhost:6001 -L 6002:localhost:6002` for its live logs and
+terminal. Blocking those ports in your provider's firewall too is extra defence. No password is
+printed: the Coolify login and the app's administrator password are in root-only files under
+`/root/.efn-deploy/` on the server (`sudo cat`).
+
+A new server gets the Coolify release pinned in `scripts/deploy/vps/remote.sh`. Its installer script
+is checked against a checksum there before it runs; what the installer downloads afterwards (compose
+files, settings and upgrade scripts) comes from Coolify's CDN over TLS, unchecked. Auto-update is
+turned off. To upgrade deliberately, use the dashboard's upgrade on an existing server, and bump
+`COOLIFY_VERSION` and `COOLIFY_INSTALL_SHA256` together for the next new one. A Coolify that was
+already installed is left as it is.

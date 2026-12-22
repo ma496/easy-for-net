@@ -60,7 +60,7 @@ pnpm stop:api                            # from the repository root: stop this c
 pnpm stop                                # from the repository root: stop this checkout's whole running app — `pnpm dev` (any mode), the dev proxy, `next dev`, the browser-check stack and the API with its `dotnet watch` host (scripts/stop-app.mjs)
 pnpm stack up|status|down                # from the repository root: the app for a browser check — API, next dev and dev proxy, detached on free ports (scripts/stack.mjs); `down` stops it
 docker compose up -d                     # from the repository root: PostgreSQL + Redis for development (docker-compose.yml)
-pnpm deploy:vps --host <ip> --domain <domain> --email <email>         # deploy to a VPS through Coolify: the site at <domain> (--www also serves www.<domain>, redirecting to it; DNS: an A record for each) (scripts/deploy-vps.mjs + scripts/deploy/vps/remote.sh, docker-compose.coolify.yml)
+pnpm deploy:vps --host <ip> --domain <domain> --email <email>         # deploy to a VPS through Coolify: the site at <domain> (--www also serves www.<domain>, redirecting to it; DNS: an A record for each) (scripts/deploy-vps.mjs + scripts/deploy/vps/remote.sh, docker-compose.coolify.yml); the Coolify dashboard is closed on the server and reached through the `ssh -L 8000:localhost:8000` tunnel the deploy prints, and passwords stay in root-only files under /root/.efn-deploy/ on the server
 ```
 
 Backend tests — **require a running PostgreSQL** matching `appsettings.Testing.json` (not Redis: the Testing host keeps sessions in memory); the Testing environment migrates and seeds the database on startup:

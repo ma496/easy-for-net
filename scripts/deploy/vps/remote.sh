@@ -13,28 +13,27 @@
 # step looks before it acts, so running a phase again changes only what is missing.
 #
 # Coolify's API is called from here, on http://localhost:8000. The token never leaves the
-# server, and port 8000 does not have to be reachable from the machine running the deploy.
+# server, and the dashboard's ports are dropped for everything outside this server (see
+# close_dashboard): it is reached through an SSH tunnel. No password is ever printed; each is kept
+# in a root-only file under STATE_DIR.
 # Lines starting with EFN_RESULT are JSON for deploy-vps.mjs; everything else is for the person
 # watching.
 set -eu
 
-PHASE=${1:-}
-if [ $# -gt 0 ]; then shift; fi
-# KEY=value arguments become ARG_KEY variables. deploy-vps.mjs quotes each one, so values arrive
-# intact; the key is checked before it reaches eval.
-for arg in "$@"; do
-  key=${arg%%=*}
-  case $key in
-    "$arg" | "" | *[!A-Za-z0-9_]*) printf 'error: bad argument %s\n' "$key"; exit 1 ;;
-  esac
-  eval "ARG_$key=\${arg#*=}"
-done
+# The Coolify release installed on a server that has none, and the SHA-256 of that release's
+# installer. Bump both together: download COOLIFY_INSTALL_URL for the new version and run
+# sha256sum on it.
+COOLIFY_VERSION=4.7.13
+COOLIFY_INSTALL_SHA256=e882a112d2273794fc25672737ccc1ee8a52079e6a864b503593ca7214324b3a
+COOLIFY_INSTALL_URL=https://raw.githubusercontent.com/coollabsio/coolify/v$COOLIFY_VERSION/scripts/install.sh
 
 STATE_DIR=/root/.efn-deploy
 COOLIFY=http://localhost:8000
 TOKEN_FILE=$STATE_DIR/coolify-token
-WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT INT TERM
+ADMIN_FILE=$STATE_DIR/coolify-admin
+DASHBOARD_SCRIPT=/usr/local/sbin/efn-close-dashboard
+DASHBOARD_UNIT=/etc/systemd/system/efn-close-dashboard.service
+OPENRC_SERVICE=/etc/init.d/efn-close-dashboard
 
 say() { printf '%s\n' "$*"; }
 step() { printf '\n==> %s\n' "$*"; }
@@ -48,9 +47,12 @@ arg() { eval "printf '%s' \"\${ARG_$1:-}\""; }
 # an env file without any quoting.
 rand_alnum() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c "$1"; }
 
-[ "$(id -u)" -eq 0 ] || die "this script must run as root (deploy-vps.mjs runs it through sudo)"
-umask 077
-mkdir -p "$STATE_DIR"
+# write_secret FILE: stdin into FILE, readable by its owner alone (root: the script runs as root).
+# Written beside it and renamed, so a file an earlier run left with wider permissions is replaced.
+write_secret() {
+  rm -f "$1.tmp"
+  (umask 077 && cat >"$1.tmp") && chmod 600 "$1.tmp" && mv "$1.tmp" "$1"
+}
 
 # --- the operating system ------------------------------------------------------------------
 
@@ -106,8 +108,9 @@ has_ca_bundle() {
 }
 
 # Commands the phases need. Coolify's installer needs bash and curl; the API calls need jq;
-# a private repository needs git (to tell) and ssh-keygen (to make its deploy key).
-TOOLS="curl bash git jq ssh-keygen"
+# a private repository needs git (to tell) and ssh-keygen (to make its deploy key); iptables
+# closes the dashboard's ports.
+TOOLS="curl bash git jq ssh-keygen iptables"
 
 missing_packages() {
   missing=""
@@ -243,17 +246,132 @@ add_swap() {
   grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >>/etc/fstab
 }
 
-# 80/443 for the apps, 8000 for the dashboard and 6001/6002 for its live updates and terminal.
+# SSH and 80/443 only. Coolify's dashboard (8000) and its live updates and terminal (6001/6002)
+# are reached through an SSH tunnel; the rules an earlier version of this script added for them
+# are removed. Docker publishes ports past ufw and firewalld, so close_dashboard does the
+# closing.
 open_firewall() {
   ssh_port=$(arg SSH_PORT)
   ssh_port=${ssh_port:-22}
   if has ufw && ufw status 2>/dev/null | grep -q "Status: active"; then
     step "Opening ports in ufw"
-    for rule in "$ssh_port/tcp" 80/tcp 443/tcp 443/udp 8000/tcp 6001/tcp 6002/tcp; do ufw allow "$rule" >/dev/null; done
+    for rule in "$ssh_port/tcp" 80/tcp 443/tcp 443/udp; do ufw allow "$rule" >/dev/null; done
+    for rule in 8000/tcp 6001/tcp 6002/tcp; do
+      [ "$rule" = "$ssh_port/tcp" ] || ufw delete allow "$rule" >/dev/null 2>&1 || true
+    done
   elif has firewall-cmd && firewall-cmd --state >/dev/null 2>&1; then
     step "Opening ports in firewalld"
-    for rule in "$ssh_port/tcp" 80/tcp 443/tcp 443/udp 8000/tcp 6001/tcp 6002/tcp; do firewall-cmd --quiet --permanent --add-port="$rule"; done
+    for rule in "$ssh_port/tcp" 80/tcp 443/tcp 443/udp; do firewall-cmd --quiet --permanent --add-port="$rule"; done
+    for rule in 8000/tcp 6001/tcp 6002/tcp; do
+      [ "$rule" = "$ssh_port/tcp" ] || firewall-cmd --quiet --permanent --remove-port="$rule" >/dev/null 2>&1 || true
+    done
     firewall-cmd --quiet --reload
+  fi
+}
+
+# Drop Coolify's three published ports for everything that does not come from this server. Docker
+# DNATs a published port before filtering, so its packets are forwarded, never reaching ufw's or
+# firewalld's INPUT rules; DOCKER-USER is the chain Docker leaves to its host. There the packet
+# already carries the container's port (8000 is the container's 8080), so the rule matches the port
+# the client asked for (conntrack --ctorigdstport), only on DNATed connections in their original
+# direction, which leaves containers' own traffic to those port numbers alone. INPUT gets the same
+# ports for docker-proxy, which takes the connections Docker does not DNAT (IPv6 without
+# ip6tables). Loopback (the SSH tunnel) and Docker's bridges return before the drop. The rules are
+# written as a script that a service runs again at every boot, before Docker starts, and on a
+# Docker restart; it adds only what is missing and removes nothing. So in the rare case that the SSH
+# port later moves to 6001 or 6002, the rules an earlier run added for it stay until removed by hand.
+close_dashboard() {
+  ssh_port=$(arg SSH_PORT)
+  ssh_port=${ssh_port:-22}
+  ports=""
+  for port in 8000 6001 6002; do
+    [ "$port" = "$ssh_port" ] || ports="$ports $port"
+  done
+  step "Closing Coolify's dashboard ports:$ports"
+  mkdir -p "$(dirname "$DASHBOARD_SCRIPT")"
+  cat >"$DASHBOARD_SCRIPT" <<EOF_RULES
+#!/bin/sh
+# Written by the deploy-vps script: Coolify's dashboard ports are reachable from this server only.
+set -eu
+PORTS="${ports# }"
+EOF_RULES
+  cat >>"$DASHBOARD_SCRIPT" <<'EOF_RULES'
+
+# add TABLES_COMMAND -I|-A CHAIN RULE...: unless the chain already holds the rule.
+add() {
+  t=$1 how=$2
+  shift 2
+  "$t" -w -C "$@" 2>/dev/null || "$t" -w "$how" "$@"
+}
+
+for t in iptables ip6tables; do
+  # A server without IPv6 has no ip6tables to fill.
+  command -v "$t" >/dev/null 2>&1 && "$t" -w -n -L INPUT >/dev/null 2>&1 || continue
+  "$t" -w -N EFN-DASHBOARD 2>/dev/null || true
+  for from in lo docker0 br-+; do add "$t" -A EFN-DASHBOARD -i "$from" -j RETURN; done
+  add "$t" -A EFN-DASHBOARD -j DROP
+  # Docker keeps a DOCKER-USER chain it finds, so this holds before Docker is installed too.
+  "$t" -w -N DOCKER-USER 2>/dev/null || true
+  for port in $PORTS; do
+    add "$t" -I DOCKER-USER -p tcp -m conntrack --ctstate DNAT --ctdir ORIGINAL --ctorigdstport "$port" -j EFN-DASHBOARD
+    add "$t" -I INPUT -p tcp --dport "$port" -j EFN-DASHBOARD
+  done
+done
+EOF_RULES
+  chmod 755 "$DASHBOARD_SCRIPT"
+  "$DASHBOARD_SCRIPT" || die "could not add the firewall rules that close Coolify's dashboard ($DASHBOARD_SCRIPT)"
+  persist_dashboard_rules
+  ok "Coolify's dashboard is closed to everything outside this server"
+}
+
+# Run DASHBOARD_SCRIPT again at every boot, before Docker publishes a port, and on a Docker restart:
+# a systemd unit, or an OpenRC service (Alpine). Docker keeps a DOCKER-USER chain it finds.
+persist_dashboard_rules() {
+  if has systemctl; then
+    cat >"$DASHBOARD_UNIT" <<EOF_UNIT
+# Written by the deploy-vps script.
+[Unit]
+Description=Close Coolify's dashboard ports to the outside
+After=firewalld.service ufw.service
+Before=docker.service
+PartOf=docker.service
+ReloadPropagatedFrom=firewalld.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=$DASHBOARD_SCRIPT
+ExecReload=$DASHBOARD_SCRIPT
+
+[Install]
+WantedBy=multi-user.target docker.service
+EOF_UNIT
+    chmod 644 "$DASHBOARD_UNIT"
+    systemctl daemon-reload
+    systemctl enable --quiet efn-close-dashboard.service
+    systemctl restart efn-close-dashboard.service
+  elif has rc-update; then
+    mkdir -p "$(dirname "$OPENRC_SERVICE")"
+    cat >"$OPENRC_SERVICE" <<EOF_OPENRC
+#!/sbin/openrc-run
+# Written by the deploy-vps script.
+description="Close Coolify's dashboard ports to the outside"
+
+depend() {
+  before docker
+  after firewall iptables ip6tables
+}
+
+start() {
+  ebegin "Closing Coolify's dashboard ports"
+  $DASHBOARD_SCRIPT
+  eend \$?
+}
+EOF_OPENRC
+    chmod 755 "$OPENRC_SERVICE"
+    rc-update add efn-close-dashboard default >/dev/null
+  else
+    die "neither systemd nor OpenRC here: nothing would close Coolify's dashboard again after a reboot"
   fi
 }
 
@@ -272,15 +390,25 @@ root_user_exists() {
   docker exec coolify php artisan tinker --execute='echo App\Models\User::where("id", 0)->exists() ? "EFN_YES" : "EFN_NO";' 2>/dev/null | grep -q EFN_YES
 }
 
+# verify_installer FILE: stops unless FILE is the installer pinned above, before it can run.
+verify_installer() {
+  actual=$(sha256sum "$1" | awk '{ print $1 }')
+  [ "$actual" = "$COOLIFY_INSTALL_SHA256" ] || die "Coolify's installer from $COOLIFY_INSTALL_URL does not match its pinned checksum (expected $COOLIFY_INSTALL_SHA256, got ${actual:-nothing}): it was not run. Check the release, then bump COOLIFY_VERSION and COOLIFY_INSTALL_SHA256 together in this script"
+}
+
 install_coolify() {
   if [ "$COOLIFY_INSTALLED" = 1 ]; then
     wait_for_coolify
   else
-    step "Installing Coolify"
-    curl -fsSL https://cdn.coollabs.io/coolify/install.sh -o "$WORK/coolify-install.sh"
+    step "Installing Coolify $COOLIFY_VERSION"
+    say "Its installer ends by printing http://<ip>:8000 addresses: they are closed to the outside."
+    say "The SSH tunnel to the dashboard is printed at the end of the deploy."
+    curl -fsSL "$COOLIFY_INSTALL_URL" -o "$WORK/coolify-install.sh" || die "could not download $COOLIFY_INSTALL_URL"
+    verify_installer "$WORK/coolify-install.sh"
     # The installer names the SSH user Coolify reaches this host as after $USER, which a
     # non-login root shell may not set.
-    env USER=root HOME=/root bash "$WORK/coolify-install.sh"
+    # AUTOUPDATE=false, which the installer keeps in Coolify's .env, holds the pinned version.
+    env USER=root HOME=/root AUTOUPDATE=false bash "$WORK/coolify-install.sh" "$COOLIFY_VERSION"
     wait_for_coolify
   fi
   # Someone may already have registered in the dashboard: that account is the root one.
@@ -298,30 +426,34 @@ create_root_user() {
   step "Creating Coolify's administrator account"
   # Coolify's password rules want an upper- and lower-case letter, a digit and a symbol.
   password="$(rand_alnum 20)_Aa1"
-  seeded=$(docker exec -e ROOT_USERNAME=admin -e ROOT_USER_EMAIL="$email" -e ROOT_USER_PASSWORD="$password" \
+  # The password goes by name, through the environment, so it is on no command line.
+  seeded=$(ROOT_USER_PASSWORD="$password" docker exec -e ROOT_USERNAME=admin -e ROOT_USER_EMAIL="$email" -e ROOT_USER_PASSWORD \
     coolify php artisan db:seed --class=RootUserSeeder --force 2>&1 || true)
   if ! root_user_exists; then
-    printf '%s\n' "$seeded" | grep -E 'ERROR|→' || true
+    printf '%s\n' "$seeded" | grep -E 'ERROR|→' | SECRET="$password" awk 'index($0, ENVIRON["SECRET"]) == 0' || true
     die "Coolify refused the administrator account for $email (it checks that the email's domain exists): pass a real address with --email and run again"
   fi
-  printf 'Coolify dashboard: email %s\npassword: %s\n' "$email" "$password" >"$STATE_DIR/coolify-admin"
+  printf 'Coolify dashboard: email %s\npassword: %s\n' "$email" "$password" | write_secret "$ADMIN_FILE"
   say ""
-  say "Coolify's dashboard account (also saved in $STATE_DIR/coolify-admin):"
-  say "  email    $email"
-  say "  password $password"
+  say "Coolify's dashboard account: email $email"
+  say "  its password is in $ADMIN_FILE (on the server: sudo cat $ADMIN_FILE)"
 }
 
 # --- the Coolify API -----------------------------------------------------------------------
 
-# api METHOD PATH [JSON]: sets API_STATUS and API_BODY. Never exits by itself.
+# api METHOD PATH [JSON]: sets API_STATUS and API_BODY. Never exits by itself. The token and the
+# body reach curl through files in the root-only WORK, never its arguments, which any user of the
+# server can list.
 api() {
+  printf 'Authorization: Bearer %s\n' "$TOKEN" >"$WORK/auth"
   if [ $# -ge 3 ]; then
+    printf '%s' "$3" >"$WORK/request"
     API_STATUS=$(curl -sS -o "$WORK/body" -w '%{http_code}' -X "$1" \
-      -H "Authorization: Bearer $TOKEN" -H 'Accept: application/json' -H 'Content-Type: application/json' \
-      --data "$3" "$COOLIFY/api/v1$2") || true
+      -H @"$WORK/auth" -H 'Accept: application/json' -H 'Content-Type: application/json' \
+      --data-binary @"$WORK/request" "$COOLIFY/api/v1$2") || true
   else
     API_STATUS=$(curl -sS -o "$WORK/body" -w '%{http_code}' -X "$1" \
-      -H "Authorization: Bearer $TOKEN" -H 'Accept: application/json' \
+      -H @"$WORK/auth" -H 'Accept: application/json' \
       "$COOLIFY/api/v1$2") || true
   fi
   API_STATUS=${API_STATUS:-000}
@@ -330,10 +462,15 @@ api() {
 
 api_ok() { case $API_STATUS in 2??) return 0 ;; *) return 1 ;; esac; }
 
-# api_must METHOD PATH [JSON]: as api, and stops with Coolify's own answer when it fails.
+# api_must METHOD PATH [JSON]: as api, and stops with Coolify's own answer when it fails, except
+# where that answer could repeat a secret that was sent (environment variables, a private key).
 api_must() {
   api "$@"
-  api_ok || die "Coolify API $1 $2 answered $API_STATUS: $API_BODY"
+  if api_ok; then return 0; fi
+  case $2 in
+    */envs* | /security/keys) die "Coolify API $1 $2 answered $API_STATUS" ;;
+  esac
+  die "Coolify API $1 $2 answered $API_STATUS: $API_BODY"
 }
 
 token_works() {
@@ -366,16 +503,17 @@ ensure_token() {
   TOKEN=$(create_token || true)
   if ! token_works; then
     # The tinker route depends on Coolify's internals; this is the route its documentation gives.
-    host=$(arg HOST)
+    tunnel=$(arg TUNNEL)
     say "Could not create an API token automatically. Create one by hand:"
-    say "  1. Open http://${host:-<server-ip>}:8000 and sign in (credentials in $STATE_DIR/coolify-admin if this script installed Coolify)"
+    say "  1. In another terminal on your machine run: ${tunnel:-ssh -L 8000:localhost:8000 <user>@<server>}"
+    say "     then open http://localhost:8000 and sign in (credentials in $ADMIN_FILE if this script installed Coolify)"
     say "  2. Settings > Advanced: turn on 'API Access'"
     say "  3. Keys & Tokens > API tokens: create a token with the 'root' permission"
     printf 'Paste the token here: '
     read -r TOKEN </dev/tty
     token_works || die "Coolify refused that token ($API_STATUS)"
   fi
-  printf '%s' "$TOKEN" >"$TOKEN_FILE"
+  printf '%s' "$TOKEN" | write_secret "$TOKEN_FILE"
   ok "API token saved in $TOKEN_FILE"
 }
 
@@ -539,6 +677,26 @@ dns_challenge() {
 }
 
 # --- deploy --------------------------------------------------------------------------------
+
+# save_app_password APP URL ACCOUNTS PASSWORD: the seeded administrators' password, root-only.
+save_app_password() {
+  printf 'App %s (%s)\n%s password: %s\n' "$1" "$2" "$3" "$4" | write_secret "$STATE_DIR/$1.txt"
+}
+
+# final_message APP URL SITE_MODE: what was deployed and which files hold the passwords, never a
+# password itself. deploy-vps.mjs, which knows the SSH target, prints the dashboard's tunnel.
+final_message() {
+  say ""
+  say "Deployed: $2"
+  if [ -f "$STATE_DIR/$1.txt" ]; then
+    who="admin (platform) or tenantadmin"
+    if [ "$3" = single ]; then who=admin; fi
+    say "Sign in as $who; the password is in $STATE_DIR/$1.txt (on the server: sudo cat $STATE_DIR/$1.txt)"
+  fi
+  if [ -f "$ADMIN_FILE" ]; then
+    say "Coolify's dashboard account is in $ADMIN_FILE (on the server: sudo cat $ADMIN_FILE)"
+  fi
+}
 
 deploy() {
   # The DNS token is read and its file deleted before anything can fail.
@@ -710,7 +868,8 @@ deploy() {
   printf '%s' "$API_BODY" | jq -r '.[] | select(.is_preview != true) | "\(.key)=\(.value // "")"' >"$WORK/envs"
   env_value() { sed -n "s/^$1=//p" "$WORK/envs" | head -n 1; }
   changes='[]'
-  set_env() { changes=$(printf '%s' "$changes" | jq -c --arg k "$1" --arg v "$2" '. + [{key: $k, value: $v, is_preview: false}]'); }
+  # The values, secrets among them, go to jq through its environment, not its arguments.
+  set_env() { changes=$(printf '%s' "$changes" | ENV_KEY="$1" ENV_VALUE="$2" jq -c '. + [{key: env.ENV_KEY, value: env.ENV_VALUE, is_preview: false}]'); }
   # Replaced every run: what the domain decides.
   set_env PUBLIC_URL "$url"
   if [ "$site_mode" != single ]; then
@@ -731,13 +890,13 @@ deploy() {
     seed_password="$(rand_alnum 16)_Aa1"
     set_env SEED_ADMIN_PASSWORD "$seed_password"
   fi
-  api_must PATCH "/applications/$app_uuid/envs/bulk" "$(jq -cn --argjson d "$changes" '{data: $d}')"
+  api_must PATCH "/applications/$app_uuid/envs/bulk" "$(printf '%s' "$changes" | jq -c '{data: .}')"
   ok "$(printf '%s' "$changes" | jq -r 'map(.key) | join(", ")') set"
   # The seeded accounts: one admin on a single site, the platform's and the tenant's otherwise.
   accounts="admin and tenantadmin"
   if [ "$site_mode" = single ]; then accounts=admin; fi
   if [ -n "$seed_password" ]; then
-    printf 'App %s (%s)\n%s password: %s\n' "$app" "$url" "$accounts" "$seed_password" >"$STATE_DIR/$app.txt"
+    save_app_password "$app" "$url" "$accounts" "$seed_password"
   fi
 
   step "Deploying (the first build takes several minutes)"
@@ -798,36 +957,53 @@ deploy() {
     [ "$i" -gt 6 ] || ok "tenant subdomains reach the app"
   fi
 
-  say ""
-  say "Deployed: $url"
-  if [ -f "$STATE_DIR/$app.txt" ]; then
-    if [ "$site_mode" = single ]; then
-      say "Sign in as admin; the password is in $STATE_DIR/$app.txt"
-    else
-      say "Sign in as admin (platform) or tenantadmin; the password is in $STATE_DIR/$app.txt"
-    fi
-    if [ -n "$seed_password" ]; then say "  password: $seed_password"; fi
-  fi
+  final_message "$app" "$url" "$site_mode"
   result "$(jq -cn --arg u "$url" '{url: $u}')"
 }
 
 # --- phases --------------------------------------------------------------------------------
 
-case $PHASE in
-  check) preflight ;;
-  prepare)
-    preflight
-    install_packages
-    add_swap
-    open_firewall
-    install_coolify
-    ensure_token
-    probe_source
-    ;;
-  deploy) deploy ;;
-  *) die "usage: remote.sh check|prepare|deploy [KEY=value ...]" ;;
-esac
+main() {
+  PHASE=${1:-}
+  if [ $# -gt 0 ]; then shift; fi
+  # KEY=value arguments become ARG_KEY variables. deploy-vps.mjs quotes each one, so values arrive
+  # intact; the key is checked before it reaches eval.
+  for arg in "$@"; do
+    key=${arg%%=*}
+    case $key in
+      "$arg" | "" | *[!A-Za-z0-9_]*) die "bad argument $key" ;;
+    esac
+    eval "ARG_$key=\${arg#*=}"
+  done
 
-# deploy-vps.mjs uploads this file for one run; the last phase removes it.
-if [ "$(arg CLEANUP)" = 1 ]; then rm -f "$0"; fi
-exit 0
+  [ "$(id -u)" -eq 0 ] || die "this script must run as root (deploy-vps.mjs runs it through sudo)"
+  umask 077
+  mkdir -p "$STATE_DIR"
+  WORK=$(mktemp -d)
+  trap 'rm -rf "$WORK"' EXIT INT TERM
+
+  case $PHASE in
+    check) preflight ;;
+    prepare)
+      preflight
+      install_packages
+      add_swap
+      open_firewall
+      # Before the installer, so the dashboard is never open; again after it, once Docker runs.
+      close_dashboard
+      install_coolify
+      close_dashboard
+      ensure_token
+      probe_source
+      ;;
+    deploy) deploy ;;
+    *) die "usage: remote.sh check|prepare|deploy [KEY=value ...]" ;;
+  esac
+
+  # deploy-vps.mjs uploads this file for one run; the last phase removes it.
+  if [ "$(arg CLEANUP)" = 1 ]; then rm -f "$0"; fi
+  exit 0
+}
+
+# The tests source this file for its functions, with EFN_SOURCE_ONLY=1.
+if [ "${EFN_SOURCE_ONLY:-}" != 1 ]; then main "$@"; fi

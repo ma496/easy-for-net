@@ -1,11 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   appNameFor,
   checkDomainDns,
   composeShape,
+  dashboardMessage,
+  dashboardTunnel,
   dnsChallenge,
   godaddyCredentials,
   isValidDomain,
@@ -495,4 +500,339 @@ test("a single site's missing record is reported, and never a wildcard", async (
   const { missing, elsewhere } = await checkDomainDns({ domain: "example.com", serverAddresses: ["203.0.113.10"], resolve, mode: SITE_SINGLE, www: true });
   assert.deepEqual(missing, [{ record: "www.example.com", name: "www.example.com" }]);
   assert.deepEqual(elsewhere, [{ record: "example.com", name: "example.com", addresses: ["198.51.100.7"] }]);
+});
+
+// --- the dashboard tunnel ------------------------------------------------------------------
+
+test("the tunnel names the SSH target, with the port only when it is not 22", () => {
+  assert.equal(dashboardTunnel({ user: "root", host: "203.0.113.10", port: "22" }), "ssh -L 8000:localhost:8000 root@203.0.113.10");
+  assert.equal(dashboardTunnel({ user: "deploy", host: "my-vps", port: 2222 }), "ssh -L 8000:localhost:8000 -p 2222 deploy@my-vps");
+  assert.equal(
+    dashboardTunnel({ user: "root", host: "h", port: "22", identity: "/home/a b/key" }),
+    "ssh -L 8000:localhost:8000 -i '/home/a b/key' root@h",
+  );
+});
+
+test("the final message gives the tunnel and the local URL, and no password", () => {
+  const message = dashboardMessage({ user: "root", host: "203.0.113.10", port: "22", password: "not-shown" });
+  assert.match(message, /ssh -L 8000:localhost:8000 root@203\.0\.113\.10/);
+  assert.match(message, /http:\/\/localhost:8000/);
+  assert.match(message, /closed to the outside/);
+  assert.doesNotMatch(message, /203\.0\.113\.10:8000|not-shown/);
+});
+
+// --- remote.sh, sourced with the server's commands stubbed -----------------------------------
+
+const REMOTE_SH = join(REPO_ROOT, "scripts", "deploy", "vps", "remote.sh");
+const posix = { skip: process.platform === "win32" && "needs a POSIX shell" };
+
+/**
+ * Source remote.sh and run `body`, its STATE_DIR and WORK in a scratch folder. Each stub is an
+ * executable first on PATH that records its arguments in `calls`, then runs the given shell.
+ */
+function remoteSh(body, stubs = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "efn-remote-"));
+  try {
+    const bin = join(dir, "bin");
+    const state = join(dir, "state");
+    const calls = join(dir, "calls");
+    for (const d of [bin, state, join(dir, "work")]) mkdirSync(d);
+    writeFileSync(calls, "");
+    for (const [name, script] of Object.entries(stubs)) {
+      writeFileSync(join(bin, name), `#!/bin/sh\nprintf '%s %s\\n' ${name} "$*" >>"${calls}"\n${script}\n`);
+      chmodSync(join(bin, name), 0o755);
+    }
+    const setup = `. "${REMOTE_SH}"; STATE_DIR="${state}"; ADMIN_FILE="${state}/coolify-admin"; WORK="${join(dir, "work")}"`;
+    const run = spawnSync("sh", ["-c", `${setup}\n${body}`], {
+      encoding: "utf8",
+      env: { ...process.env, EFN_SOURCE_ONLY: "1", PATH: `${bin}:${process.env.PATH}` },
+    });
+    const file = (name) => {
+      const path = join(state, name);
+      return existsSync(path) ? { text: readFileSync(path, "utf8"), mode: statSync(path).mode & 0o777 } : null;
+    };
+    return {
+      status: run.status,
+      output: `${run.stdout}${run.stderr}`,
+      calls: readFileSync(calls, "utf8").split("\n").filter(Boolean),
+      admin: file("coolify-admin"),
+      app: file("shop.txt"),
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const DASHBOARD_PORTS = ["8000/tcp", "6001/tcp", "6002/tcp"];
+const ACTIVE_UFW = '[ "$1" != status ] || echo "Status: active"';
+
+test("ufw gets no dashboard port, and loses the ones an earlier run opened", posix, () => {
+  const { status, calls } = remoteSh("ARG_SSH_PORT=2222; open_firewall", { ufw: ACTIVE_UFW });
+  assert.equal(status, 0);
+  assert.deepEqual(
+    calls.filter((c) => c.startsWith("ufw allow")),
+    ["2222/tcp", "80/tcp", "443/tcp", "443/udp"].map((p) => `ufw allow ${p}`),
+  );
+  assert.deepEqual(
+    calls.filter((c) => c.startsWith("ufw delete")),
+    DASHBOARD_PORTS.map((p) => `ufw delete allow ${p}`),
+  );
+});
+
+test("firewalld gets no dashboard port, loses the earlier ones, then reloads", posix, () => {
+  // A removal of a port that is not open must not stop the run.
+  const { status, calls } = remoteSh("open_firewall", {
+    ufw: "exit 0",
+    "firewall-cmd": 'case "$*" in *--remove-port*) exit 1 ;; esac',
+  });
+  assert.equal(status, 0);
+  assert.deepEqual(
+    calls.filter((c) => c.includes("--add-port")).map((c) => c.split("=")[1]),
+    ["22/tcp", "80/tcp", "443/tcp", "443/udp"],
+  );
+  assert.deepEqual(calls.filter((c) => c.includes("--remove-port")).map((c) => c.split("=")[1]), DASHBOARD_PORTS);
+  assert.equal(calls.at(-1), "firewall-cmd --quiet --reload");
+});
+
+test("an SSH port that is one of the dashboard's stays open", posix, () => {
+  const { calls } = remoteSh("ARG_SSH_PORT=8000; open_firewall", { ufw: ACTIVE_UFW });
+  assert.ok(calls.includes("ufw allow 8000/tcp"));
+  assert.ok(!calls.includes("ufw delete allow 8000/tcp"));
+});
+
+test("Coolify's password goes to a mode 600 file, never to the output or a command line", posix, () => {
+  const { status, output, admin, calls } = remoteSh('ARG_EMAIL=a@example.com; printf old >"$ADMIN_FILE"; chmod 644 "$ADMIN_FILE"; create_root_user', {
+    docker: 'case "$*" in *tinker*) echo EFN_YES ;; esac',
+  });
+  assert.equal(status, 0, output);
+  const password = /^password: (\S+)$/m.exec(admin.text)[1];
+  assert.equal(admin.mode, 0o600);
+  assert.ok(!output.includes(password));
+  assert.ok(!calls.join("\n").includes(password));
+  assert.match(output, /sudo cat \S+coolify-admin/);
+});
+
+test("a refused Coolify account does not echo the password", posix, () => {
+  const { status, output } = remoteSh("ARG_EMAIL=a@example.com; create_root_user", {
+    docker: 'case "$*" in *db:seed*) echo "ERROR bad $ROOT_USER_PASSWORD"; echo "ERROR bad email" ;; esac',
+  });
+  assert.equal(status, 1);
+  assert.match(output, /ERROR bad email/);
+  assert.doesNotMatch(output, /_Aa1/);
+});
+
+test("the app's password is kept in a mode 600 file and the message only names the files", posix, () => {
+  const { status, output, app, admin } = remoteSh(
+    'save_app_password shop https://app.example.com admin Sup3rSecret_Aa1; echo "password: hunter2" | write_secret "$ADMIN_FILE"\n' +
+      "final_message shop https://app.example.com tenants",
+  );
+  assert.equal(status, 0, output);
+  assert.equal(app.mode, 0o600);
+  assert.equal(admin.mode, 0o600);
+  assert.match(app.text, /Sup3rSecret_Aa1/);
+  assert.match(output, /shop\.txt/);
+  assert.match(output, /coolify-admin/);
+  assert.doesNotMatch(output, /Sup3rSecret|hunter2/);
+});
+
+test("no line of the server script prints a password variable", () => {
+  const printing = readFileSync(REMOTE_SH, "utf8")
+    .split("\n")
+    .filter((line) => /^\s*(say|warn|die|ok|step|note|fail)\b.*\$\{?(seed_)?password/.test(line));
+  assert.deepEqual(printing, []);
+});
+
+const found = (command) => process.platform !== "win32" && spawnSync("sh", ["-c", `command -v ${command}`]).status === 0;
+// macOS has no sha256sum; a server always does.
+const needsSha256 = { skip: !found("sha256sum") && "needs sha256sum" };
+
+const INSTALL_STUBS = {
+  // $4 is the -o file: curl -fsSL <url> -o <file>.
+  curl: 'echo "installer body" >"$4"',
+  bash: 'echo "AUTOUPDATE=$AUTOUPDATE"',
+};
+const INSTALL = "COOLIFY_INSTALLED=0; wait_for_coolify() { :; }; root_user_exists() { :; }; install_coolify";
+
+test("an installer that does not match the pinned checksum is refused and never run", needsSha256, () => {
+  const { status, output, calls } = remoteSh(INSTALL, INSTALL_STUBS);
+  assert.equal(status, 1);
+  assert.match(output, /does not match its pinned checksum.*it was not run/);
+  assert.ok(!calls.some((c) => c.startsWith("bash ")));
+});
+
+test("the pinned release's installer runs, told which version to install", needsSha256, () => {
+  const sha = createHash("sha256").update("installer body\n").digest("hex");
+  const { status, output, calls } = remoteSh(`COOLIFY_INSTALL_SHA256=${sha}; ${INSTALL}`, INSTALL_STUBS);
+  assert.equal(status, 0, output);
+  const version = /^COOLIFY_VERSION=(\S+)$/m.exec(readFileSync(REMOTE_SH, "utf8"))[1].replaceAll(".", "\\.");
+  assert.match(calls.find((c) => c.startsWith("curl ")), new RegExp(`/coolify/v${version}/scripts/install\\.sh`));
+  assert.match(calls.find((c) => c.startsWith("bash ")), new RegExp(`coolify-install\\.sh ${version}$`));
+  assert.match(output, /^AUTOUPDATE=false$/m);
+  assert.match(output, /http:\/\/<ip>:8000 addresses: they are closed/);
+});
+
+// --- the closed dashboard ports --------------------------------------------------------------
+
+/** iptables as far as the rules script uses it: a file of chains and rules under $FAKE. */
+const fakeTables = (name) => `
+f="$FAKE/${name}"; touch "$f"
+[ "$1" = -w ] && shift
+op=$1; shift
+case $op in
+  -n) exit 0 ;;
+  -N) ! grep -qxF -- "chain $1" "$f" || exit 1; echo "chain $1" >>"$f" ;;
+  -C) grep -qxF -- "$*" "$f" ;;
+  -A | -I) echo "$*" >>"$f" ;;
+  *) exit 2 ;;
+esac`;
+
+/** Run close_dashboard with its files under the scratch state folder, then print them. */
+function closeDashboard(times, before = "") {
+  const run = remoteSh(
+    'export FAKE="$STATE_DIR"; DASHBOARD_SCRIPT="$STATE_DIR/rules.sh"; DASHBOARD_UNIT="$STATE_DIR/unit"\n' +
+      `${before}\n${"close_dashboard\n".repeat(times)}` +
+      'for f in iptables ip6tables unit; do echo "== $f"; cat "$STATE_DIR/$f"; done',
+    { iptables: fakeTables("iptables"), ip6tables: fakeTables("ip6tables"), systemctl: "exit 0" },
+  );
+  assert.equal(run.status, 0, run.output);
+  const [, v4, v6, unit] = run.output.split(/^== \w+\n/m);
+  return { ...run, v4: v4.split("\n").filter(Boolean), v6: v6.split("\n").filter(Boolean), unit };
+}
+
+const dockerUserRule = (port) =>
+  `DOCKER-USER -p tcp -m conntrack --ctstate DNAT --ctdir ORIGINAL --ctorigdstport ${port} -j EFN-DASHBOARD`;
+
+test("the three dashboard ports are dropped from outside, with loopback and Docker's bridges exempt", posix, () => {
+  const { v4, v6 } = closeDashboard(1);
+  for (const rules of [v4, v6]) {
+    for (const port of [8000, 6001, 6002]) {
+      assert.ok(rules.includes(dockerUserRule(port)), `DOCKER-USER ${port}`);
+      assert.ok(rules.includes(`INPUT -p tcp --dport ${port} -j EFN-DASHBOARD`), `INPUT ${port}`);
+    }
+    // Every exemption comes before the drop.
+    assert.deepEqual(rules.filter((r) => r.startsWith("EFN-DASHBOARD ")), [
+      "EFN-DASHBOARD -i lo -j RETURN",
+      "EFN-DASHBOARD -i docker0 -j RETURN",
+      "EFN-DASHBOARD -i br-+ -j RETURN",
+      "EFN-DASHBOARD -j DROP",
+    ]);
+  }
+});
+
+test("running it again adds no rule twice and removes none", posix, () => {
+  const once = closeDashboard(1);
+  const twice = closeDashboard(2);
+  assert.deepEqual(twice.v4, once.v4);
+  assert.equal(new Set(twice.v4).size, twice.v4.length);
+  assert.ok(!twice.calls.some((c) => /^ip6?tables -w -[DFX]/.test(c)));
+});
+
+test("a unit is written and enabled to apply the rules after boot and Docker restarts", posix, () => {
+  const { unit, calls } = closeDashboard(1);
+  assert.match(unit, /^Type=oneshot$/m);
+  assert.match(unit, /^Before=docker\.service$/m);
+  assert.doesNotMatch(unit, /^After=.*docker/m);
+  assert.match(unit, /^PartOf=docker\.service$/m);
+  assert.match(unit, /^WantedBy=.*docker\.service/m);
+  assert.match(unit, /^ExecStart=\S+rules\.sh$/m);
+  assert.ok(calls.includes("systemctl daemon-reload"));
+  assert.ok(calls.includes("systemctl enable --quiet efn-close-dashboard.service"));
+});
+
+test("an SSH port among the three is never dropped", posix, () => {
+  const { v4 } = closeDashboard(1, "ARG_SSH_PORT=6001");
+  assert.ok(!v4.some((r) => r.includes("6001")));
+  assert.ok(v4.includes(dockerUserRule(8000)));
+});
+
+test("the ports are closed before Coolify's installer runs, and again after it", () => {
+  assert.match(readFileSync(REMOTE_SH, "utf8"), /^ +close_dashboard\n +install_coolify\n +close_dashboard$/m);
+});
+
+// --- secrets stay off command lines ----------------------------------------------------------
+
+/** A tool that records its arguments, then does the real work. */
+const passThrough = (name) => `PATH="\${PATH#*:}"; exec ${name} "$@"`;
+
+/** curl as the deploy phase uses it: canned Coolify answers, what was sent kept in $FAKE/sent. */
+const FAKE_COOLIFY = `
+out=/dev/null method=GET url=
+while [ $# -gt 0 ]; do
+  case $1 in
+    -o) out=$2; shift ;;
+    -X) method=$2; shift ;;
+    -H | --data-binary) case $2 in @*) cat "\${2#@}" >>"$FAKE/sent"; echo >>"$FAKE/sent" ;; esac; shift ;;
+    http*) url=$1 ;;
+  esac
+  shift
+done
+status=200 body='{}'
+case "$method $url" in
+  *"/api/v1/servers") body='[{"name":"localhost","uuid":"s"}]' ;;
+  *"/api/v1/servers/s") body='{"settings":{"is_reachable":true,"is_usable":true}}' ;;
+  *"/api/v1/projects") body='[{"name":"shop","uuid":"p"}]' ;;
+  *"/api/v1/applications") body='[{"name":"shop","uuid":"a"}]' ;;
+  "GET "*/envs) body='[]' ;;
+  "PATCH "*/envs/bulk) if [ -n "\${REFUSE_ENVS:-}" ]; then status=422 body='{"echo":"RANDSECRET"}'; fi ;;
+  *"/api/v1/deploy?"*) body='{"deployments":[{"deployment_uuid":"d"}]}' ;;
+  *"/api/v1/deployments/d") body='{"status":"finished"}' ;;
+esac
+printf '%s' "$body" >"$out"
+printf '%s' "$status"`;
+
+const needsJq = { skip: !found("jq") && "needs jq" };
+
+/** The deploy phase of a single site against the fake Coolify. */
+function deployPhase(before = "") {
+  return remoteSh(
+    'export FAKE="$STATE_DIR"; TOKEN_FILE="$STATE_DIR/token"; PROXY_DIR="$STATE_DIR/proxy"; echo "7|TOKENSECRET" >"$TOKEN_FILE"\n' +
+      "rand_alnum() { printf 'RANDSECRET%s' \"$1\"; }\n" +
+      "ARG_APP_NAME=shop ARG_DOMAIN=example.com ARG_REPO=https://example.com/r.git ARG_BRANCH=main ARG_SITE_MODE=single\n" +
+      `${before}\ntrap 'echo "== sent"; cat "$STATE_DIR/sent"' EXIT\ndeploy`,
+    { curl: FAKE_COOLIFY, jq: passThrough("jq") },
+  );
+}
+
+test("the deploy sends the token and the passwords without putting one in curl's or jq's arguments", needsJq, () => {
+  const { status, output, calls, app } = deployPhase();
+  assert.equal(status, 0, output);
+  const [printed, sent] = output.split("== sent\n");
+  assert.match(sent, /Bearer 7\|TOKENSECRET/);
+  assert.match(sent, /"key":"SEED_ADMIN_PASSWORD","value":"RANDSECRET16_Aa1"/);
+  assert.match(sent, /"key":"JWT_KEY","value":"RANDSECRET64"/);
+  assert.match(app.text, /RANDSECRET16_Aa1/);
+  assert.ok(calls.some((c) => c.startsWith("jq ")) && calls.some((c) => c.startsWith("curl ")));
+  assert.doesNotMatch(calls.join("\n"), /RANDSECRET|TOKENSECRET/);
+  assert.doesNotMatch(printed, /RANDSECRET|TOKENSECRET/);
+});
+
+test("a refused environment update says the status, not Coolify's answer", needsJq, () => {
+  const { status, output } = deployPhase("export REFUSE_ENVS=1");
+  assert.equal(status, 1);
+  const [printed] = output.split("== sent\n");
+  assert.match(printed, /envs\/bulk answered 422\n/);
+  assert.doesNotMatch(printed, /RANDSECRET/);
+});
+
+test("the seeder's error is filtered without the password on a command line", posix, () => {
+  const { output, calls } = remoteSh("ARG_EMAIL=a@example.com; create_root_user", {
+    docker: 'case "$*" in *db:seed*) echo "ERROR bad $ROOT_USER_PASSWORD" ;; esac',
+    grep: passThrough("grep"),
+    awk: passThrough("awk"),
+  });
+  assert.match(output, /Coolify refused/);
+  assert.ok(calls.some((c) => c.startsWith("awk ")));
+  assert.doesNotMatch(calls.join("\n"), /_Aa1/);
+});
+
+test("on OpenRC the rules are a service ordered before Docker", posix, () => {
+  const { status, output, calls } = remoteSh(
+    'has() { [ "$1" = rc-update ]; }; DASHBOARD_SCRIPT=/x/rules; OPENRC_SERVICE="$STATE_DIR/svc"\n' +
+      'persist_dashboard_rules; cat "$OPENRC_SERVICE"',
+    { "rc-update": "exit 0" },
+  );
+  assert.equal(status, 0, output);
+  assert.match(output, /^ +before docker$/m);
+  assert.match(output, /^ +\/x\/rules\n +eend \$\?$/m);
+  assert.ok(calls.includes("rc-update add efn-close-dashboard default"));
 });

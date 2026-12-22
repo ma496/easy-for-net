@@ -283,6 +283,28 @@ export function remoteCommand(phase, values = {}) {
   return `if [ "$(id -u)" -eq 0 ]; then sh ${REMOTE_SCRIPT} ${args}; else sudo sh ${REMOTE_SCRIPT} ${args}; fi`;
 }
 
+/**
+ * The command that reaches Coolify's dashboard, which the deploy closes to the outside:
+ * an SSH tunnel to the server's own port 8000, for the target the deploy used.
+ */
+export function dashboardTunnel({ user, host, port, identity }) {
+  const flags = [
+    ...(port && String(port) !== "22" ? ["-p", String(port)] : []),
+    ...(identity ? ["-i", /[\s"'$]/.test(identity) ? shellQuote(identity) : identity] : []),
+  ];
+  return ["ssh -L 8000:localhost:8000", ...flags, `${user}@${host}`].join(" ");
+}
+
+/** The lines the deploy ends with: how to open the dashboard. */
+export function dashboardMessage(target) {
+  return [
+    "Coolify dashboard (closed to the outside by the server's firewall rules): run",
+    `  ${dashboardTunnel(target)}`,
+    "and open http://localhost:8000 (add -L 6001:localhost:6001 -L 6002:localhost:6002 for its live logs and terminal).",
+    "As an extra defence, block 8000, 6001 and 6002 in your provider's firewall too.",
+  ].join("\n");
+}
+
 /** The JSON objects the server script reports on its `EFN_RESULT` lines, in order. */
 export function parseResults(output) {
   const results = [];

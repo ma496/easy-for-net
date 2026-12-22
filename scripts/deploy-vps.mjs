@@ -55,11 +55,17 @@
  * and runs in phases:
  *
  *   check    the prerequisites, read-only (what --check runs)
- *   prepare  the missing tools, swap, firewall ports, Coolify itself, an API token, and a
- *            deploy key when the repository is private
+ *   prepare  the missing tools, swap, firewall ports, the closed dashboard ports, Coolify itself,
+ *            an API token, and a deploy key when the repository is private
  *   deploy   the Coolify project and application, the domains, the environment variables
  *            (secrets generated once, on the server, never overwritten), the wildcard certificate
  *            when a DNS provider is given, and the deployment
+ *
+ * Coolify's dashboard is closed on the server: rules in Docker's DOCKER-USER chain (and INPUT) drop
+ * 8000, 6001 and 6002 from outside, and the deploy ends with the SSH tunnel that reaches it. Closing
+ * them in the provider's firewall too is extra defence. Passwords are never printed; the server
+ * keeps them in root-only files under /root/.efn-deploy/. A new Coolify is the release pinned in
+ * remote.sh, with auto-update off.
  *
  * Coolify builds from the Git repository, so it deploys what is pushed to --branch, using
  * docker-compose.coolify.yml. Each domain is its own Coolify project and application, so other
@@ -78,6 +84,8 @@ import { createInterface } from "node:readline/promises";
 import {
   appNameFor,
   checkDomainDns,
+  dashboardMessage,
+  dashboardTunnel,
   DEFAULT_PLATFORM_SUBDOMAIN,
   dnsChallenge,
   godaddyCredentials,
@@ -204,7 +212,7 @@ const opts = { ...saved, ...given };
 opts.host ||= await ask("Server IP or host name");
 if (!opts.host) fail("--host is required");
 // An alias from ~/.ssh/config (Host easyfornet-vps) is resolved the way ssh resolves it, so the DNS
-// check and the dashboard URL use the real address.
+// check uses the real address.
 const serverAddress = sshHostName(opts.host);
 opts.user ||= "root";
 opts.port ||= "22";
@@ -455,7 +463,7 @@ if (flags.check) {
 const prepared = await runPhase("prepare", {
   SSH_PORT: opts.port,
   EMAIL: opts.email,
-  HOST: serverAddress,
+  TUNNEL: dashboardTunnel(opts),
   REPO_HTTPS: repo.https,
   APP_NAME: opts.name,
 });
@@ -486,6 +494,7 @@ rl?.close();
 if (deployed.code !== 0) {
   // The deploy phase deletes the token file first thing; if it never got that far, delete it here.
   if (dns.provider) spawnSync("ssh", [...sshArgs, target, `rm -f ${REMOTE_DNS_TOKEN}`], { stdio: "ignore", windowsHide: true });
+  log(dashboardMessage(opts));
   fail("the deployment failed (see above)");
 }
 
@@ -497,4 +506,4 @@ try {
 } catch (err) {
   log(`\nwarning: ${url} is not reachable from this machine yet (${err.cause?.code ?? err.message}); DNS may still be spreading.`);
 }
-log(`Coolify dashboard: http://${serverAddress}:8000`);
+log(dashboardMessage(opts));
