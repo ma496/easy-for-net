@@ -72,13 +72,19 @@ public class RoleListTests(App app) : UsersTestsBase(app)
     {
         await SetAuthTokenAsync();
 
+        // Paged over this test's own roles alone, found by a prefix no other role carries: other tests
+        // create roles in the same tenant while this one runs, and a page over every role would shift
+        // under it.
+        var prefix = $"pg{Guid.NewGuid():N}"[..14];
         var faker = new Faker<RoleCreateRequest>()
-            .RuleFor(u => u.Name, f => f.Internet.UserName() + f.UniqueIndex)
+            .RuleFor(u => u.Name, f => $"{prefix}{f.UniqueIndex}")
             .RuleFor(u => u.Description, f => f.Lorem.Sentence());
-        var requests = faker.Generate(5);
-        foreach (var request in requests)
+        var createdIds = new List<Guid>();
+        foreach (var request in faker.Generate(5))
         {
-            await Client.POSTAsync<RoleCreateEndpoint, RoleCreateRequest, RoleCreateResponse>(request);
+            var (createRsp, createRes) = await Client.POSTAsync<RoleCreateEndpoint, RoleCreateRequest, RoleCreateResponse>(request);
+            createRsp.StatusCode.Should().Be(HttpStatusCode.OK);
+            createdIds.Add(createRes.Id);
         }
 
         // Get first page with 2 roles
@@ -86,23 +92,27 @@ public class RoleListTests(App app) : UsersTestsBase(app)
             new()
             {
                 Page = 1,
-                PageSize = 2
+                PageSize = 2,
+                Search = prefix
             });
 
         page1Rsp.StatusCode.Should().Be(HttpStatusCode.OK);
         page1Res.Items.Count.Should().Be(2);
+        page1Res.Total.Should().Be(5);
 
         // Get second page
         var (page2Rsp, page2Res) = await Client.GETAsync<RoleListEndpoint, RoleListRequest, RoleListResponse>(
             new()
             {
                 Page = 2,
-                PageSize = 2
+                PageSize = 2,
+                Search = prefix
             });
 
         page2Rsp.StatusCode.Should().Be(HttpStatusCode.OK);
         page2Res.Items.Count.Should().Be(2);
-        page2Res.Should().NotBeEquivalentTo(page1Res);
+        page2Res.Items.Select(r => r.Id).Should().NotIntersectWith(page1Res.Items.Select(r => r.Id));
+        page1Res.Items.Concat(page2Res.Items).Select(r => r.Id).Should().BeSubsetOf(createdIds);
     }
 
 }
