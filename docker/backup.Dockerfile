@@ -3,7 +3,7 @@
 # the database runs (postgres:17-alpine, pinned by digest), so pg_dump always matches the server:
 # bump both together. No third-party backup image ever holds the database password.
 # postgres:17-alpine
-FROM postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+FROM postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
 
 # GNU tar, which keeps numeric owners on restore and tells "a file changed while read" from a failure
 RUN apk add --no-cache rclone tar
