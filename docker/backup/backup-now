@@ -1,0 +1,52 @@
+#!/bin/sh
+# One backup, now: what the schedule runs every night, and what you run by hand
+# (`docker compose exec backup backup-now`).
+set -eu
+. "$(dirname "$0")/lib.sh"
+
+UPLOADS_DIR=${UPLOADS_DIR:-/data/uploads}
+KEYS_DIR=${KEYS_DIR:-/data/keys}
+
+# Backups hold the database and the keys that decrypt its secrets: readable by root only.
+umask 077
+name=$(date -u +%Y%m%dT%H%M%SZ)
+partial=$BACKUP_DIR/.partial-$name
+# Set once this run has made the partial folder: another run's is never deleted.
+made=""
+
+finish() {
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    [ -z "$made" ] || rm -rf "$partial"
+    : >"$FAILED_MARKER"
+    log "the backup failed (see above)" >&2
+  fi
+}
+trap finish EXIT
+
+check_retention
+[ ! -e "$BACKUP_DIR/$name" ] || die "$name already exists"
+mkdir "$partial" || die "could not create $partial (is another backup running?)"
+made=1
+
+# archive DIR FILE: GNU tar's exit 1 is a file that changed while it was read, which a live
+# upload folder can do; anything above it is a failure.
+archive() {
+  [ -d "$1" ] || die "$1 is not mounted"
+  status=0
+  tar -C "$1" -czf "$2" . || status=$?
+  [ "$status" -le 1 ] || die "could not archive $1"
+}
+
+# The database first, then the files: a file uploaded in between is kept rather than missed, and a
+# key created in between is in the archive.
+pg_dump --format=custom --file="$partial/database.dump" || die "pg_dump failed"
+pg_restore --list "$partial/database.dump" >/dev/null || die "the dump cannot be read back"
+archive "$UPLOADS_DIR" "$partial/uploads.tar.gz"
+archive "$KEYS_DIR" "$partial/keys.tar.gz"
+mv "$partial" "$BACKUP_DIR/$name"
+log "wrote $name (database.dump, uploads.tar.gz, keys.tar.gz)"
+
+prune_backups "$(date -u +%s)"
+upload_backup "$name"
+rm -f "$FAILED_MARKER"

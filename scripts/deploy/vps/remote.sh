@@ -683,8 +683,24 @@ save_app_password() {
   printf 'App %s (%s)\n%s password: %s\n' "$1" "$2" "$3" "$4" | write_secret "$STATE_DIR/$1.txt"
 }
 
-# final_message APP URL SITE_MODE: what was deployed and which files hold the passwords, never a
-# password itself. deploy-vps.mjs, which knows the SSH target, prints the dashboard's tunnel.
+# backup_s3 FILE: the off-site backup settings deploy-vps.mjs uploaded (NAME=value lines) into
+# ARG_NAME variables, and the file deleted. Nothing else in the file is taken.
+backup_s3() {
+  [ -n "$1" ] && [ -f "$1" ] || return 0
+  while IFS= read -r line; do
+    case $line in
+      BACKUP_S3_ENDPOINT=* | BACKUP_S3_BUCKET=* | BACKUP_S3_ACCESS_KEY=* | BACKUP_S3_SECRET_KEY=* | BACKUP_S3_REGION=*)
+        eval "ARG_${line%%=*}=\${line#*=}"
+        ;;
+    esac
+  done <"$1"
+  rm -f "$1"
+}
+
+# final_message APP URL SITE_MODE [BUCKET]: what was deployed, which files hold the passwords,
+# never a password itself, and where the backups go: BUCKET is the S3 bucket they are copied to,
+# empty when they stay on the server. deploy-vps.mjs, which knows the SSH target, prints the
+# dashboard's tunnel.
 final_message() {
   say ""
   say "Deployed: $2"
@@ -696,10 +712,17 @@ final_message() {
   if [ -f "$ADMIN_FILE" ]; then
     say "Coolify's dashboard account is in $ADMIN_FILE (on the server: sudo cat $ADMIN_FILE)"
   fi
+  say "Backups: every night the database, the uploaded files and the keys go into the application's 'backups' volume on this server"
+  if [ -n "${4:-}" ]; then
+    say "  and each is copied to the S3 bucket $4"
+  else
+    say "  and nowhere else: for an off-site copy set BACKUP_S3_ENDPOINT, BACKUP_S3_BUCKET, BACKUP_S3_ACCESS_KEY and BACKUP_S3_SECRET_KEY (in the dashboard, or in your environment for the next deploy)"
+  fi
 }
 
 deploy() {
-  # The DNS token is read and its file deleted before anything can fail.
+  # The backup keys and the DNS token are read and their files deleted before anything can fail.
+  backup_s3 "$(arg BACKUP_S3_FILE)"
   dns_provider=$(arg DNS_PROVIDER)
   dns_env=$(arg DNS_ENV)
   dns_token=""
@@ -885,6 +908,20 @@ deploy() {
     [ -n "$(env_value "$key")" ] || set_env "$key" "$(rand_alnum 32)"
   done
   [ -n "$(env_value JWT_KEY)" ] || set_env JWT_KEY "$(rand_alnum 64)"
+  # The off-site backup settings: set only when this run was given them, so a run without them
+  # leaves what is there (nothing, or what was typed into the dashboard) alone.
+  for key in BACKUP_S3_ENDPOINT BACKUP_S3_BUCKET BACKUP_S3_ACCESS_KEY BACKUP_S3_SECRET_KEY BACKUP_S3_REGION; do
+    [ -z "$(arg "$key")" ] || set_env "$key" "$(arg "$key")"
+  done
+  # Where backups are copied, for the final message: the bucket once all four have a value.
+  backup_bucket=""
+  if [ -n "$(arg BACKUP_S3_BUCKET)$(env_value BACKUP_S3_BUCKET)" ] &&
+    [ -n "$(arg BACKUP_S3_ENDPOINT)$(env_value BACKUP_S3_ENDPOINT)" ] &&
+    [ -n "$(arg BACKUP_S3_ACCESS_KEY)$(env_value BACKUP_S3_ACCESS_KEY)" ] &&
+    [ -n "$(arg BACKUP_S3_SECRET_KEY)$(env_value BACKUP_S3_SECRET_KEY)" ]; then
+    backup_bucket=$(arg BACKUP_S3_BUCKET)
+    [ -n "$backup_bucket" ] || backup_bucket=$(env_value BACKUP_S3_BUCKET)
+  fi
   seed_password=""
   if [ -z "$(env_value SEED_ADMIN_PASSWORD)" ]; then
     seed_password="$(rand_alnum 16)_Aa1"
@@ -957,7 +994,7 @@ deploy() {
     [ "$i" -gt 6 ] || ok "tenant subdomains reach the app"
   fi
 
-  final_message "$app" "$url" "$site_mode"
+  final_message "$app" "$url" "$site_mode" "$backup_bucket"
   result "$(jq -cn --arg u "$url" '{url: $u}')"
 }
 

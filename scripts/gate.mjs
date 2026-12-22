@@ -102,9 +102,12 @@ const TOOL_PATHS = [
   /^scripts\//,
   /^src\/[^/]+\/overlay\//,
 ];
+// Some engine tests read the deployment's files: the backup scripts run, and the compose files and
+// .env.docker.example are held to each other.
+const DEPLOY = [/^docker\//, /(^|\/)docker-compose[^/]*\.ya?ml$/, /(^|\/)\.env\.docker\.example$/, /^src\/[^/]+\/overlay\/docker\//];
 // The engine tests also read the agentic layer's instruction files (harness-neutral wording) and
 // every AGENTS.md (whether Codex can read them whole).
-const ENGINE = [/^scripts\//, /^agentic\.config\.json$/, /^package(-lock)?\.json$/, /^\.mcp\.json$/, /^\.claude\/(commands|agents|skills)\//, /(^|\/)AGENTS\.md$/];
+const ENGINE = [...DEPLOY, /^scripts\//, /^agentic\.config\.json$/, /^package(-lock)?\.json$/, /^\.mcp\.json$/, /^\.claude\/(commands|agents|skills)\//, /(^|\/)AGENTS\.md$/];
 const HOOKS = [/^\.claude\/hooks\//, /^\.codex\/hooks\.json$/, /^\.opencode\/plugins\//, /^scripts\/agents\/harness-files\//, /^\.agents-sync\.json$/, /^\.claude\/settings\.json$/, /^\.claude\/statusline\.mjs$/, /^scripts\/lib\//, /^agentic\.config\.json$/];
 
 /** Paths no step needs to see: prose, run records, editor settings. */
@@ -119,9 +122,6 @@ const INERT = [
   /^\.git(ignore|attributes)$/,
   /^LICENSE$/,
   /\.DotSettings(\.user)?$/,
-  /^docker-compose[^/]*\.ya?ml$/,
-  /^docker\//,
-  /^\.env\.docker\.example$/,
   /^\.envrc$/,
 ];
 

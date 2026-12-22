@@ -292,6 +292,105 @@ Before deploying for real:
 - fill in the SMTP values;
 - set the site's public URL under **Admin → Settings → SEO**, so canonical and sitemap addresses use it.
 
+### Backups and restore
+
+The `backup` service of both production stacks runs every night at `BACKUP_SCHEDULE` (HH:MM, UTC; 02:00
+unless set) and writes `backups/<YYYYMMDDTHHMMSSZ>/` in the `backups` volume: `database.dump` (`pg_dump`,
+custom format), `uploads.tar.gz` (the uploaded files) and `keys.tar.gz` (the Data Protection keys, without
+which the saved secret settings cannot be decrypted). It keeps `BACKUP_RETENTION_DAYS` days (14), and
+never removes the newest backup. Sessions (Redis) and `.env` are not in it: after a restore people sign in
+again, and you keep your own copy of `.env`.
+
+A backup on the same server does not survive losing the server. Set `BACKUP_S3_ENDPOINT`,
+`BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY` and `BACKUP_S3_SECRET_KEY` (`BACKUP_S3_REGION` where the
+provider needs one) in `.env`, or in Coolify's environment variables, and each backup is also uploaded to
+that S3-compatible bucket, over https only. With only some of the four set, each run writes its local backup
+and then fails. Old copies there are not deleted: set a lifecycle rule on the bucket, and give
+the keys write access to that bucket only. A backup holds the database and the keys that decrypt it, and
+is not encrypted beyond what the storage provider does, so keep the bucket private.
+
+A failed run (the dump, an archive or the upload) is logged, and the service shows as unhealthy until a run
+succeeds. Run one now, and see what there is:
+
+```sh
+docker compose -f docker-compose.prod.yml --env-file .env exec backup backup-now
+docker compose -f docker-compose.prod.yml --env-file .env exec backup restore-backup --list
+docker compose -f docker-compose.prod.yml --env-file .env logs backup
+```
+
+Under Coolify the container has a generated name: find it with `docker ps --filter name=backup`, then
+`docker exec <container> backup-now`.
+
+#### Restore drill
+
+Do this after the first deployment, and again from time to time: a backup is only known to work once it has
+been restored. It needs Docker and this repository, on your own machine.
+
+1. Before the backup, add something you will recognise: a user and an uploaded file (an avatar will do) and save a secret setting (the SMTP password under the email settings).
+2. Take a backup (`backup-now`, as above) and copy it off the server: with `docker-compose.prod.yml`,
+   `docker compose -f docker-compose.prod.yml --env-file .env cp backup:/backups/<name> .`; under Coolify,
+   `docker cp <container>:/backups/<name> .`. A backup is a folder, so fetch it with
+   `scp -r <user>@<server>:<path>/<name> <folder>/`. From a bucket, download the folder `<name>` with its
+   three files. Keep it outside the repository: it holds your database and its keys.
+3. Make a fresh stack beside any other: copy `.env` to `../drill.env`, outside the repository since it holds secrets, and in it set `PROD_PROJECT_NAME=drill`,
+   `DOMAIN=localhost`, `PUBLIC_URL` and the other addresses to their `localhost` values
+   (`.env.docker.example` shows them), and leave `BACKUP_S3_*` empty so the drill uploads nothing. Ports 80
+   and 443 must be free.
+4. Restore, before anything else starts. This starts PostgreSQL alone, and mounts the two volumes
+   read-write for this run (the service itself has them read-only):
+
+   ```sh
+   docker compose -f docker-compose.prod.yml --env-file ../drill.env run --rm --build \
+     -v api-uploads:/restore/uploads -v api-keys:/restore/keys -v "<folder>/<name>:/restore/from:ro" \
+     backup restore-backup /restore/from
+   ```
+
+5. The restored app runs the background jobs that were waiting, with the saved email settings: if that could
+   mail real people, disconnect the machine or do the drill with a backup of test data. Start the rest:
+   `docker compose -f docker-compose.prod.yml --env-file ../drill.env up -d --build`.
+6. Check the backup is usable: sign in at `https://localhost` with the password you had when the backup was taken; the records
+   are there; the uploaded file opens; the SMTP password shows as set, and the API's log has no
+   `could not be decrypted` line (`... logs api`).
+7. Remove the drill: `docker compose -f docker-compose.prod.yml --env-file ../drill.env down`, then delete its
+   volumes (`docker volume ls --filter name=drill_`), `../drill.env` and the copied backup.
+
+To restore over a stack that already has data (a real recovery), stop the app first, and pass `--replace`:
+it replaces the database, the uploaded files and the keys with the backup's. The dump is restored into a
+new database first and swapped in only when that succeeds, so a failed restore leaves what was there (and
+the server needs room for both). Without it, a database that has tables is left as it is. A backup still in the `backups` volume is named instead
+of mounted (the newest when no name is given):
+
+```sh
+docker compose -f docker-compose.prod.yml --env-file .env stop proxy web api
+docker compose -f docker-compose.prod.yml --env-file .env run --rm \
+  -v api-uploads:/restore/uploads -v api-keys:/restore/keys backup restore-backup --replace <name>
+docker compose -f docker-compose.prod.yml --env-file .env exec redis redis-cli flushall   # signs everyone out
+docker compose -f docker-compose.prod.yml --env-file .env up -d
+```
+
+#### Recovering in place under Coolify
+
+On the server (as root, in bash), find the names Coolify generated for the containers and the two volumes,
+stop the app, and restore with a one-off container that joins the running backup container: its network and
+backups volume, its `PG*` values (the ones in Coolify's environment variables), and the two volumes
+read-write. `--env-file <(...)` keeps the password off the command line.
+
+```sh
+docker ps --format '{{.Names}}'                                # <backup>, <api>, <web>, <proxy>, <redis>
+docker volume ls --format '{{.Name}}' | grep -E 'api-(uploads|keys)$'
+docker stop <proxy> <web> <api>
+docker exec <backup> restore-backup --list
+docker run --rm --network container:<backup> --volumes-from <backup> \
+  --env-file <(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' <backup> | grep -E '^PG(HOST|DATABASE|USER|PASSWORD)=') \
+  -v <uploads volume>:/restore/uploads -v <keys volume>:/restore/keys \
+  "$(docker inspect -f '{{.Config.Image}}' <backup>)" restore-backup --replace <name>
+docker exec <redis> redis-cli flushall                         # signs everyone out
+docker start <api> <web> <proxy>
+```
+
+To restore a backup that is no longer in the volume, add `-v <folder>/<name>:/restore/from:ro` and name
+`/restore/from` instead of `<name>`.
+
 ## Deploy to a VPS (Coolify)
 
 `pnpm deploy:vps` puts the application on a Linux VPS behind [Coolify](https://coolify.io)
@@ -322,6 +421,10 @@ starts, and on a Docker restart. The deploy ends by printing the SSH tunnel:
 terminal. Blocking those ports in your provider's firewall too is extra defence. No password is
 printed: the Coolify login and the app's administrator password are in root-only files under
 `/root/.efn-deploy/` on the server (`sudo cat`).
+
+The deploy leaves the off-site backup off, and ends by saying where the backups go. To turn it on, set the
+four `BACKUP_S3_*` variables in your shell's environment for one deploy (they reach the server over SSH's
+input, never a command line), or add them to the application in Coolify's dashboard.
 
 A new server gets the Coolify release pinned in `scripts/deploy/vps/remote.sh`. Its installer script
 is checked against a checksum there before it runs; what the installer downloads afterwards (compose

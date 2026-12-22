@@ -49,6 +49,12 @@
  * certificate. Pass the DNS flags, or deploy with docker-compose.prod.yml, whose Caddy obtains an
  * HTTP-01 certificate per tenant on demand.
  *
+ * Backups: the stack's backup service keeps nightly backups on the server. For an off-site copy to an
+ * S3-compatible bucket, set BACKUP_S3_ENDPOINT, BACKUP_S3_BUCKET, BACKUP_S3_ACCESS_KEY and
+ * BACKUP_S3_SECRET_KEY (and BACKUP_S3_REGION where the provider needs one) in the environment of one
+ * deploy: they reach the server over SSH's input and become the application's variables. A later
+ * deploy without them leaves them as they are. They can also be set in Coolify's dashboard.
+ *
  * What it needs here: Node and the OpenSSH client (`ssh`), which Windows 10+, macOS and Linux
  * all ship. On the server: SSH access as root or a sudo user, and the DNS records above.
  * Everything else is checked and installed by scripts/deploy/vps/remote.sh, which this uploads
@@ -83,6 +89,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import {
   appNameFor,
+  backupS3,
   checkDomainDns,
   dashboardMessage,
   dashboardTunnel,
@@ -97,6 +104,7 @@ import {
   readDotenvValues,
   remoteCommand,
   repoUrls,
+  REMOTE_BACKUP_S3,
   REMOTE_DNS_TOKEN,
   REMOTE_SCRIPT,
   SITE_SINGLE,
@@ -168,6 +176,8 @@ if (godaddy.key && !dnsToken) {
 
 const dns = dnsChallenge(dnsProvider, dnsToken);
 if (dns.error) fail(`${dns.error} (pnpm deploy:vps --help)`);
+const backup = backupS3(process.env);
+if (backup.error) fail(`${backup.error} (pnpm deploy:vps --help)`);
 
 const rl = process.stdin.isTTY ? createInterface({ input: process.stdin, output: process.stdout }) : null;
 async function ask(question, fallback = "") {
@@ -474,6 +484,8 @@ if (source.visibility === "private") await addDeployKey(source);
 
 // The DNS token reaches the server as a file the deploy phase reads and deletes straight away.
 if (dns.provider) upload(REMOTE_DNS_TOKEN, `${dns.env}\n`);
+// The same for the off-site backup's keys.
+if (backup.env) upload(REMOTE_BACKUP_S3, `${backup.env}\n`);
 
 const deployed = await runPhase("deploy", {
   APP_NAME: opts.name,
@@ -488,12 +500,14 @@ const deployed = await runPhase("deploy", {
   DNS_PROVIDER: dns.provider,
   DNS_ENV: dns.envNames?.join(","),
   DNS_TOKEN_FILE: dns.provider ? REMOTE_DNS_TOKEN : undefined,
+  BACKUP_S3_FILE: backup.env ? REMOTE_BACKUP_S3 : undefined,
   CLEANUP: 1,
 });
 rl?.close();
 if (deployed.code !== 0) {
-  // The deploy phase deletes the token file first thing; if it never got that far, delete it here.
-  if (dns.provider) spawnSync("ssh", [...sshArgs, target, `rm -f ${REMOTE_DNS_TOKEN}`], { stdio: "ignore", windowsHide: true });
+  // The deploy phase deletes these files first thing; if it never got that far, delete them here.
+  const uploaded = [dns.provider && REMOTE_DNS_TOKEN, backup.env && REMOTE_BACKUP_S3].filter(Boolean);
+  if (uploaded.length) spawnSync("ssh", [...sshArgs, target, `rm -f ${uploaded.join(" ")}`], { stdio: "ignore", windowsHide: true });
   log(dashboardMessage(opts));
   fail("the deployment failed (see above)");
 }

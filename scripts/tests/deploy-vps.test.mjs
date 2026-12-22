@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   appNameFor,
+  backupS3,
   checkDomainDns,
   composeShape,
   dashboardMessage,
@@ -835,4 +836,47 @@ test("on OpenRC the rules are a service ordered before Docker", posix, () => {
   assert.match(output, /^ +before docker$/m);
   assert.match(output, /^ +\/x\/rules\n +eend \$\?$/m);
   assert.ok(calls.includes("rc-update add efn-close-dashboard default"));
+});
+
+// --- the off-site backup settings ------------------------------------------------------------
+
+test("the S3 settings are taken from the environment all together or not at all, never quoted in an error", () => {
+  assert.deepEqual(backupS3({}), {});
+  assert.deepEqual(backupS3({ BACKUP_S3_ENDPOINT: "" }), {});
+  const all = { BACKUP_S3_ENDPOINT: "https://s3.example.com", BACKUP_S3_BUCKET: "b", BACKUP_S3_ACCESS_KEY: "ak", BACKUP_S3_SECRET_KEY: "s$'k" };
+  assert.equal(
+    backupS3({ ...all, OTHER: "x" }).env,
+    "BACKUP_S3_ENDPOINT=https://s3.example.com\nBACKUP_S3_BUCKET=b\nBACKUP_S3_ACCESS_KEY=ak\nBACKUP_S3_SECRET_KEY=s$'k",
+  );
+  assert.match(backupS3({ ...all, BACKUP_S3_REGION: "eu-west-1" }).env, /^BACKUP_S3_REGION=eu-west-1$/m);
+  const partial = backupS3({ BACKUP_S3_SECRET_KEY: "very-secret" });
+  assert.match(partial.error, /BACKUP_S3_ENDPOINT, BACKUP_S3_BUCKET, BACKUP_S3_ACCESS_KEY/);
+  assert.doesNotMatch(partial.error, /very-secret/);
+  assert.match(backupS3({ ...all, BACKUP_S3_SECRET_KEY: "a\nb" }).error, /line break/);
+  for (const endpoint of ["http://s3.example.com", "HTTP://s3.example.com", "ftp://s3.example.com"]) {
+    assert.match(backupS3({ ...all, BACKUP_S3_ENDPOINT: endpoint }).error, /must start with https/, endpoint);
+  }
+  for (const endpoint of ["s3.example.com", "s3.example.com:9000", "HTTPS://s3.example.com"]) {
+    assert.ok(backupS3({ ...all, BACKUP_S3_ENDPOINT: endpoint }).env, endpoint);
+  }
+});
+
+test("the server reads the uploaded S3 settings without running them, and deletes the file", posix, () => {
+  const { status, output } = remoteSh(
+    `printf '%s\\n' 'BACKUP_S3_BUCKET=b' 'BACKUP_S3_SECRET_KEY=a b$(id)\\c' 'PATH=/nowhere' >"$STATE_DIR/s3"
+     backup_s3 "$STATE_DIR/s3"
+     [ ! -e "$STATE_DIR/s3" ]
+     [ "$PATH" != /nowhere ]
+     printf '[%s][%s]' "$(arg BACKUP_S3_BUCKET)" "$(arg BACKUP_S3_SECRET_KEY)"`,
+  );
+  assert.equal(status, 0, output);
+  assert.equal(output, "[b][a b$(id)\\c]");
+});
+
+test("the final message says where the backups go", posix, () => {
+  const local = remoteSh("final_message shop https://app.example.com tenants ''");
+  assert.equal(local.status, 0, local.output);
+  assert.match(local.output, /'backups' volume on this server\n\s*and nowhere else: .*BACKUP_S3_SECRET_KEY/);
+  const offsite = remoteSh("final_message shop https://app.example.com tenants my-bucket");
+  assert.match(offsite.output, /copied to the S3 bucket my-bucket/);
 });

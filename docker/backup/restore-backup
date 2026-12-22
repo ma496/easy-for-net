@@ -1,0 +1,123 @@
+#!/bin/sh
+# Restore one backup: the database, the uploaded files and the Data Protection keys.
+#
+#   restore-backup [--replace] [NAME | DIRECTORY]     the newest backup when none is named
+#   restore-backup --list                             the backups in the backups volume
+#
+# The files are restored into /restore/uploads and /restore/keys, where the run mounts the two
+# volumes read-write (the service itself has them read-only):
+#
+#   docker compose ... run --rm -v api-uploads:/restore/uploads -v api-keys:/restore/keys \
+#     backup restore-backup
+#
+# A database that already has tables is left alone unless --replace is given, which replaces the
+# database and both volumes' contents. The dump is restored into a database of its own first and
+# swapped in only once that has succeeded, so the server needs room for both, and a failed restore
+# leaves the live database and the files as they were. Stop the api before restoring.
+set -eu
+. "$(dirname "$0")/lib.sh"
+
+RESTORE_UPLOADS_DIR=${RESTORE_UPLOADS_DIR:-/restore/uploads}
+RESTORE_KEYS_DIR=${RESTORE_KEYS_DIR:-/restore/keys}
+usage="usage: restore-backup [--replace] [NAME | DIRECTORY], or restore-backup --list"
+
+replace=0
+wanted=""
+for arg in "$@"; do
+  case $arg in
+    --replace) replace=1 ;;
+    --list)
+      list_backups
+      exit 0
+      ;;
+    -*) die "$usage" ;;
+    *)
+      [ -z "$wanted" ] || die "$usage"
+      wanted=$arg
+      ;;
+  esac
+done
+[ -n "$wanted" ] || wanted=$(list_backups | tail -n 1)
+[ -n "$wanted" ] || die "there is no backup in $BACKUP_DIR"
+case $wanted in
+  */*) from=${wanted%/} ;;
+  *) from=$BACKUP_DIR/$wanted ;;
+esac
+
+# Everything is checked before anything is changed.
+for file in database.dump uploads.tar.gz keys.tar.gz; do
+  [ -f "$from/$file" ] || die "$from has no $file: it is not a backup"
+done
+pg_restore --list "$from/database.dump" >/dev/null || die "$from/database.dump cannot be read"
+for file in uploads.tar.gz keys.tar.gz; do
+  tar -tzf "$from/$file" >/dev/null || die "$from/$file cannot be read"
+done
+for dir in "$RESTORE_UPLOADS_DIR" "$RESTORE_KEYS_DIR"; do
+  [ -d "$dir" ] && [ -w "$dir" ] ||
+    die "$dir is not a writable folder: add -v api-uploads:/restore/uploads -v api-keys:/restore/keys to the run"
+done
+
+tables=$(psql -X -tA -v ON_ERROR_STOP=1 -c "select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
+  where c.relkind in ('r', 'p', 'v', 'm', 'f') and n.nspname <> 'information_schema' and n.nspname !~ '^pg_'") ||
+  die "cannot reach the database"
+if [ "$tables" != 0 ] && [ "$replace" != 1 ]; then
+  die "the database $PGDATABASE already has $tables tables: nothing was changed. To delete it, the uploaded files and the keys and restore the backup in their place, pass --replace"
+fi
+
+# load DATABASE: in one transaction, so it is restored whole or not at all.
+load() {
+  pg_restore --dbname="$1" --no-owner --no-privileges --single-transaction --exit-on-error "$from/database.dump"
+}
+
+# sql [PSQL_OPTION...]: the statements on stdin, run from the maintenance database, the database
+# names passed as psql variables so that any name is quoted correctly.
+sql() {
+  psql -X -q -v ON_ERROR_STOP=1 -v live="$PGDATABASE" -v incoming="$incoming" -v replaced="$replaced" -d postgres "$@" -f -
+}
+
+log "restoring $from"
+if [ "$replace" != 1 ]; then
+  load "$PGDATABASE" || die "pg_restore failed; the database was not restored, and no file was touched"
+else
+  incoming=efn_restore_incoming
+  replaced=efn_restore_replaced
+  untouched="the database $PGDATABASE and the files are as they were"
+  # What an interrupted restore may have left.
+  dropdb --force --if-exists "$incoming"
+  dropdb --force --if-exists "$replaced"
+  createdb "$incoming" || die "could not create the database $incoming; $untouched"
+  if ! load "$incoming"; then
+    dropdb --force --if-exists "$incoming"
+    die "pg_restore failed; $untouched"
+  fi
+  # No new connection while the names change, and the open ones closed: a database in use cannot
+  # be renamed. Both renames are one transaction.
+  if ! {
+    sql <<'SQL' &&
+ALTER DATABASE :"live" WITH ALLOW_CONNECTIONS false;
+SELECT count(pg_terminate_backend(pid)) AS closed FROM pg_stat_activity WHERE datname = :'live' \gset
+SQL
+      sql --single-transaction <<'SQL'
+ALTER DATABASE :"live" RENAME TO :"replaced";
+ALTER DATABASE :"incoming" RENAME TO :"live";
+SQL
+  }; then
+    if ! echo 'ALTER DATABASE :"live" WITH ALLOW_CONNECTIONS true;' | sql; then
+      dropdb --force --if-exists "$incoming"
+      die "could not swap the restored database in, and could not let connections back into $PGDATABASE: its data is as it was, but run ALTER DATABASE \"$PGDATABASE\" WITH ALLOW_CONNECTIONS true; before starting the api"
+    fi
+    dropdb --force --if-exists "$incoming"
+    die "could not swap the restored database in; $untouched"
+  fi
+  dropdb --force "$replaced" || log "warning: the old database is still there as $replaced; drop it to free the space (the next restore with --replace drops it)"
+fi
+
+# restore_files ARCHIVE DIR: run as root, tar gives every file back to the user that owned it.
+restore_files() {
+  { [ "$replace" != 1 ] || find "$2" -mindepth 1 -delete; } &&
+    tar -C "$2" --numeric-owner -xzf "$1"
+}
+incomplete="the database is restored, but the files are not all: fix the cause and run again with --replace"
+restore_files "$from/uploads.tar.gz" "$RESTORE_UPLOADS_DIR" || die "$incomplete"
+restore_files "$from/keys.tar.gz" "$RESTORE_KEYS_DIR" || die "$incomplete"
+log "restored the database, the uploaded files and the keys from $from"

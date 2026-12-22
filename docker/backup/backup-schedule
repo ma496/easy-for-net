@@ -1,0 +1,26 @@
+#!/bin/sh
+# The backup service's process: runs backup-now every day at BACKUP_SCHEDULE (HH:MM, UTC).
+set -eu
+. "$(dirname "$0")/lib.sh"
+
+schedule=${BACKUP_SCHEDULE:-02:00}
+check_retention
+# Stops here, saying why, on a time it cannot read.
+seconds_until "$schedule" 0 >/dev/null
+log "a backup runs every day at $schedule UTC and is kept $RETENTION_DAYS days"
+trap 'exit 0' TERM INT
+
+while :; do
+  now=$(date -u +%s)
+  next=$((now + $(seconds_until "$schedule" "$now")))
+  # In short sleeps, so a corrected clock or a suspended host does not move the time, and in the
+  # background, so that stopping the container does not wait for one.
+  while now=$(date -u +%s) && [ "$now" -lt "$next" ]; do
+    left=$((next - now))
+    [ "$left" -le 60 ] || left=60
+    sleep "$left" &
+    wait $!
+  done
+  # A failed night is logged and marked; the next one still runs.
+  "$(dirname "$0")/backup-now" || true
+done

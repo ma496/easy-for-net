@@ -11,11 +11,12 @@
 # (scripts/tests/deploy-vps.test.mjs fails when they drift apart).
 
 # Every service has a memory and a CPU limit, sized so the whole stack fits in the 2 GB the VPS deploy
-# requires (postgres 384M, redis 128M, api 512M, web 384M, proxy 128M: 1.5 GB, leaving room for the
-# host and Coolify), and rotates its JSON log (10 MB x 3 files per container). The images pulled as
-# they are (postgres, redis, caddy) are pinned by digest, the tag kept beside it: bump both together.
+# requires (postgres 384M, redis 128M, api 512M, web 384M, proxy 128M, backup 256M: 1.75 GB,
+# leaving room for the host and Coolify), and rotates its JSON log (10 MB x 3 files per container).
+# The images pulled as they are (postgres, redis, caddy) and the backup image's base
+# (docker/backup.Dockerfile) are pinned by digest, the tag kept beside it: bump them together.
 # Services start in health order: postgres and redis, then the API once /health/ready answers, then
-# the web app, then the proxy.
+# the web app, then the proxy; backups need only postgres.
 
 services:
   postgres:
@@ -124,6 +125,50 @@ services:
           memory: 512M
     logging: *logging
 
+  # Nightly backups of the database (pg_dump), the uploaded files and the Data Protection keys into the
+  # backups volume, copied to an S3-compatible bucket too when BACKUP_S3_* are set (docker/backup).
+  # It runs as root to read the two volumes, which it mounts read-only, and holds no secret but the
+  # database password and the bucket's keys.
+  backup:
+    build:
+      context: ./docker
+      dockerfile: backup.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGDATABASE: ${POSTGRES_DB}
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      # The time of the nightly run (HH:MM, UTC) and how many days a backup is kept
+      BACKUP_SCHEDULE: ${BACKUP_SCHEDULE:-02:00}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      # The off-site copy (https only): none set keeps backups local, some of the four fails the run
+      # (BACKUP_S3_REGION only where the provider needs it)
+      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+      BACKUP_S3_ACCESS_KEY: ${BACKUP_S3_ACCESS_KEY:-}
+      BACKUP_S3_SECRET_KEY: ${BACKUP_S3_SECRET_KEY:-}
+      BACKUP_S3_REGION: ${BACKUP_S3_REGION:-}
+    volumes:
+      - api-uploads:/data/uploads:ro
+      - api-keys:/data/keys:ro
+      - backups:/backups
+    healthcheck:
+      # Unhealthy while the last run failed (the log says why); the next successful one clears it
+      test: ["CMD", "test", "!", "-e", "/backups/.failed"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    logging: *logging
+
   # Never publish a port for web: the API trusts it as a private-network proxy, so a visitor
   # reaching web directly could choose the address it is rate-limited by (X-Forwarded-For).
   web:
@@ -189,5 +234,6 @@ volumes:
   redis-data:
   api-uploads:
   api-keys:
+  backups:
   caddy-data:
   caddy-config:

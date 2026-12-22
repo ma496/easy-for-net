@@ -272,6 +272,31 @@ export const REMOTE_SCRIPT = ".efn-deploy-vps.sh";
 /** The DNS provider's token on its way to the server, beside the script; the deploy phase deletes it. */
 export const REMOTE_DNS_TOKEN = ".efn-dns-token";
 
+/** The off-site backup settings on their way to the server, like the DNS token. */
+export const REMOTE_BACKUP_S3 = ".efn-backup-s3";
+
+const BACKUP_S3_REQUIRED = ["BACKUP_S3_ENDPOINT", "BACKUP_S3_BUCKET", "BACKUP_S3_ACCESS_KEY", "BACKUP_S3_SECRET_KEY"];
+
+/**
+ * The off-site backup settings passed to a deploy through the environment (never a command-line
+ * argument): `{}` when none is given, `{ env }` (the NAME=value lines to upload) when all four
+ * are, and `{ error }` when only some are, a value holds a line break, or the endpoint names a
+ * scheme other than https. An error never quotes a value. BACKUP_S3_REGION is optional beside them.
+ */
+export function backupS3(env = {}) {
+  const names = [...BACKUP_S3_REQUIRED, "BACKUP_S3_REGION"].filter((name) => env[name]);
+  if (!names.length) return {};
+  const missing = BACKUP_S3_REQUIRED.filter((name) => !env[name]);
+  if (missing.length) return { error: `an off-site backup also needs ${missing.join(", ")} (set all of ${BACKUP_S3_REQUIRED.join(", ")}, or none)` };
+  const broken = names.filter((name) => /[\r\n]/.test(env[name]));
+  if (broken.length) return { error: `${broken.join(", ")} holds a line break` };
+  const endpoint = env.BACKUP_S3_ENDPOINT;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(endpoint) && !/^https:\/\//i.test(endpoint)) {
+    return { error: "BACKUP_S3_ENDPOINT must start with https:// (or name no scheme): a backup is never sent over plain http" };
+  }
+  return { env: names.map((name) => `${name}=${env[name]}`).join("\n") };
+}
+
 /**
  * The command a server phase runs: the script as root, through sudo when the SSH user is not
  * root. `values` become KEY=value arguments; empty ones are left out.
