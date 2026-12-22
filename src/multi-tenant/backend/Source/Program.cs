@@ -335,6 +335,10 @@ app.UseCors()
    // notification hub: a session is honoured only on the host it belongs on.
    .UseMiddleware<TenantHostSessionMiddleware>()
    .UseRateLimiter()
+   // After the store-outage 503, the wrong-host 403 and the limiter's 429, so those answer first;
+   // before authorization and every endpoint: a cookie-carrying POST/PUT/PATCH/DELETE from another
+   // origin is refused here.
+   .UseMiddleware<CrossOriginRequestMiddleware>()
    .UseAuthorization()
    // After authorization, so an unauthenticated hub upgrade still answers 401 first; before the hub's
    // endpoint, so a foreign Origin is refused before the WebSocket is accepted.

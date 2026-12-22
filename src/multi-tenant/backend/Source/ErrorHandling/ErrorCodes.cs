@@ -65,6 +65,7 @@ public static class ErrorCodes
     public static readonly ErrorCode EditionInUse = new("editionInUse");
     public static readonly ErrorCode SessionStoreUnavailable = new("sessionStoreUnavailable");
     public static readonly ErrorCode TooManyRequests = new("tooManyRequests");
+    public static readonly ErrorCode CrossOriginRequest = new("crossOriginRequest");
     public static readonly ErrorCode AccountLockedOut = new("accountLockedOut");
     public static readonly ErrorCode SettingNotFound = new("settingNotFound");
     public static readonly ErrorCode SettingPropertyUnknown = new("settingPropertyUnknown");

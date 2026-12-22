@@ -226,6 +226,7 @@
       "concurrentModification": "Otra persona modificó este registro. Recargue e inténtelo de nuevo.",
       "sessionStoreUnavailable": "El servicio de sesiones no está disponible temporalmente. Inténtalo de nuevo en un momento.",
       "tooManyRequests": "Demasiadas solicitudes. Espere un momento e inténtelo de nuevo.",
+      "crossOriginRequest": "Esta solicitud se rechazó porque no procede de este sitio.",
       "accountLockedOut": "Esta cuenta está bloqueada temporalmente tras demasiados intentos fallidos de inicio de sesión. También puede restablecer su contraseña para desbloquearla.",
       "settingNotFound": "Configuración no encontrada.",
       "settingPropertyUnknown": "Esta configuración no tiene esa propiedad.",

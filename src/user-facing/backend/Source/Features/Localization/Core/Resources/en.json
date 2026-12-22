@@ -226,6 +226,7 @@
       "concurrentModification": "This record was changed by someone else. Reload and try again.",
       "sessionStoreUnavailable": "The session service is temporarily unavailable. Please try again in a moment.",
       "tooManyRequests": "Too many requests. Please wait a moment and try again.",
+      "crossOriginRequest": "This request was refused because it did not come from this site.",
       "accountLockedOut": "This account is temporarily locked after too many failed sign-in attempts. You can also reset your password to unlock it.",
       "settingNotFound": "Setting not found.",
       "settingPropertyUnknown": "This setting has no such property.",

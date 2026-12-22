@@ -1,5 +1,5 @@
 Back up every deployment, close the Coolify dashboard, send security headers and harden the shipped compose files
-Status: building
+Status: done
 
 A deployed project today backs up nothing: losing the `postgres-data`, `api-uploads` or `api-keys`
 volume loses the data, the files or every encrypted setting and session. The VPS deploy script opens

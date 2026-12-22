@@ -226,6 +226,7 @@
       "concurrentModification": "Cet enregistrement a été modifié par quelqu'un d'autre. Rechargez et réessayez.",
       "sessionStoreUnavailable": "Le service de sessions est temporairement indisponible. Veuillez réessayer dans un instant.",
       "tooManyRequests": "Trop de requêtes. Veuillez patienter un instant puis réessayer.",
+      "crossOriginRequest": "Cette requête a été refusée car elle ne provient pas de ce site.",
       "accountLockedOut": "Ce compte est temporairement verrouillé après trop de tentatives de connexion infructueuses. Vous pouvez aussi réinitialiser votre mot de passe pour le déverrouiller.",
       "settingNotFound": "Paramètre introuvable.",
       "settingPropertyUnknown": "Ce paramètre ne possède pas cette propriété.",

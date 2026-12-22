@@ -34,7 +34,9 @@ sealed class CspReportEndpoint(ILogger<CspReportEndpoint> logger) : EndpointWith
     {
         Post("csp-report");
         Group<SecurityGroup>();
-        Options(x => x.RequireRateLimiting(RateLimitPolicies.CspReport));
+        // A browser may attach the visitor's cookie to a report and name an origin that is not this host's;
+        // the endpoint reads no identity, so the cross-origin check has nothing to protect here.
+        Options(x => x.RequireRateLimiting(RateLimitPolicies.CspReport).WithMetadata(new CrossOriginAllowed()));
         AllowAnonymous();
     }
 

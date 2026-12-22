@@ -226,6 +226,7 @@
       "concurrentModification": "此记录已被他人修改。请重新加载后重试。",
       "sessionStoreUnavailable": "会话服务暂时不可用，请稍后重试。",
       "tooManyRequests": "请求过多，请稍候再试。",
+      "crossOriginRequest": "此请求并非来自本站点，已被拒绝。",
       "accountLockedOut": "由于登录失败次数过多，此账户已被暂时锁定。您也可以重置密码以解锁。",
       "settingNotFound": "未找到该设置。",
       "settingPropertyUnknown": "此设置没有该属性。",

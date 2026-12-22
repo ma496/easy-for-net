@@ -315,6 +315,9 @@ app.UseCors()
    .UseAuthentication()
    .UseMiddleware<SessionStoreUnavailableMiddleware>()
    .UseRateLimiter()
+   // After the store-outage 503 and the limiter's 429, so those answer first; before authorization and
+   // every endpoint: a cookie-carrying POST/PUT/PATCH/DELETE from another origin is refused here.
+   .UseMiddleware<CrossOriginRequestMiddleware>()
    .UseAuthorization()
    // After authorization, so an unauthenticated hub upgrade still answers 401 first; before the hub's
    // endpoint, so a foreign Origin is refused before the WebSocket is accepted.
