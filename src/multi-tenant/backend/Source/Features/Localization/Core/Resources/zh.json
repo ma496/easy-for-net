@@ -276,6 +276,7 @@
       "settingPropertyPlatformOnly": "此属性只能由平台设置。",
       "signupDisabled": "注册已关闭。请向平台管理员申请账户。",
       "emailSmtpServerRequired": "必须提供 SMTP 服务器。",
+      "emailSmtpServerNotAllowed": "不允许使用此 SMTP 服务器：它是或解析为本地或专用网络地址。请使用邮件服务商的公共地址。",
       "emailSmtpPortInvalid": "SMTP 端口必须介于 1 到 65535 之间。",
       "emailSenderEmailInvalid": "发件人邮箱必须是有效的电子邮件地址。",
       "fileTypeNotAllowed": "无法上传此类型的文件。",

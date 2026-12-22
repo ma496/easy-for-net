@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Backend.External.Email;
+using Backend.External.Network;
 using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Sessions;
 using Backend.Features.Localization.Core;
@@ -300,6 +301,10 @@ foreach (var provider in permissionProviders)
 }
 
 bld.Services.AddScoped<IPermissionDefinitionService, PermissionDefinitionService>();
+
+// Configure the check a host a tenant chooses is held to (an SMTP server) before the server connects to it
+bld.Services.AddSingleton<IHostAddressResolver, DnsHostAddressResolver>();
+bld.Services.AddSingleton<NetworkAddressGuard>();
 
 // Configure email services
 bld.Services.AddScoped<IEmailTransport, SmtpEmailTransport>();

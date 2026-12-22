@@ -276,6 +276,7 @@
       "settingPropertyPlatformOnly": "यह गुण केवल प्लेटफ़ॉर्म द्वारा सेट किया जा सकता है।",
       "signupDisabled": "साइन-अप बंद है। खाते के लिए प्लेटफ़ॉर्म व्यवस्थापक से पूछें।",
       "emailSmtpServerRequired": "SMTP सर्वर आवश्यक है।",
+      "emailSmtpServerNotAllowed": "यह SMTP सर्वर अनुमत नहीं है: यह किसी स्थानीय या निजी नेटवर्क पते का है, या उस पर रिज़ॉल्व होता है। अपने ईमेल प्रदाता का सार्वजनिक पता उपयोग करें।",
       "emailSmtpPortInvalid": "SMTP पोर्ट 1 और 65535 के बीच होना चाहिए।",
       "emailSenderEmailInvalid": "प्रेषक ईमेल एक मान्य ईमेल पता होना चाहिए।",
       "fileTypeNotAllowed": "इस प्रकार की फ़ाइल अपलोड नहीं की जा सकती।",

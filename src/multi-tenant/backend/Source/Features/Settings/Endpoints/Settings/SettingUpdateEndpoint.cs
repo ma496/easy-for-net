@@ -21,7 +21,9 @@ namespace Backend.Features.Settings.Endpoints.Settings;
 /// The setting's validator is then run against the value the scope would resolve to - its default (code or configured),
 /// the platform's overrides when acting in a tenant, and the submitted ones - and a failure refuses the
 /// write with a request-level <c>settingValueInvalid</c> followed by the validator's own failures, each
-/// named <c>values.&lt;property&gt;</c>. A settings change revokes no session.
+/// named <c>values.&lt;property&gt;</c>. The validator is told which scope writes and which properties it
+/// sets itself (<see cref="SettingValidationScope"/>), so a rule may hold a tenant's own choice to more
+/// than the platform's. A settings change revokes no session.
 /// <para>
 /// A secret property (<see cref="SecretSettingAttribute"/>) is never answered with its value, so a
 /// client cannot send it back unchanged, and it follows its own rules instead of replace semantics:
@@ -93,7 +95,8 @@ sealed class SettingUpdateEndpoint(ISettingDefinitionCatalogue catalogue, ISetti
         await KeepUntouchedSecretsAsync(definition, tenantId, ownOverrides, clearedSecrets, cancellationToken);
 
         var preview = await settingValueService.PreviewAsync(definition, tenantId, ownOverrides, cancellationToken);
-        var result = await definition.ValidateAsync(definition.Materialize(preview.Values), cancellationToken);
+        var result = await definition.ValidateAsync(
+            definition.Materialize(preview.Values), tenantId, ownOverrides.Select(pair => pair.Key), HttpContext.RequestServices, cancellationToken);
         if (!result.IsValid)
         {
             ThrowValueInvalid(definition, result);

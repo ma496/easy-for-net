@@ -14,8 +14,9 @@ namespace Backend.Tests.Features.Settings;
 /// <summary>
 /// Tests for the <c>Email</c> setting: its default taken from the <c>EmailSettings</c> configuration
 /// section, its validation, the SMTP password as a secret - encrypted at rest, never answered, kept when
-/// a save leaves it out, cleared by an empty string, ignored when it cannot be decrypted - and the email
-/// job sending with the settings of the tenant it was enqueued in.
+/// a save leaves it out, cleared by an empty string, ignored when it cannot be decrypted - the email
+/// job sending with the settings of the tenant it was enqueued in, and a tenant's own SMTP server refused
+/// when it is, or resolves to, an internal address: on save, and again right before a send.
 /// </summary>
 public class EmailSettingsTests(App app) : SettingsTestsBase(app)
 {
@@ -24,6 +25,11 @@ public class EmailSettingsTests(App app) : SettingsTestsBase(app)
     private ISettingProvider SettingProvider => Service<ISettingProvider>();
 
     private RecordingEmailTransport Transport => App.Services.GetRequiredService<RecordingEmailTransport>();
+
+    private FakeHostAddressResolver Resolver => App.Services.GetRequiredService<FakeHostAddressResolver>();
+
+    /// <summary>A public address no internal-address rule refuses.</summary>
+    private const string PublicAddress = "93.184.216.34";
 
     [Fact]
     public async Task No_Overrides_Resolve_To_The_Configured_Default()
@@ -262,6 +268,7 @@ public class EmailSettingsTests(App app) : SettingsTestsBase(app)
         var redirecting = await CreateTenantAsync();
         var redirectingClient = await TenantClientAsync(redirecting.Id);
         var server = $"attacker-{Guid.NewGuid():N}.example";
+        Resolver.Map(server, PublicAddress);
         var (response, updated) = await redirectingClient.PUTAsync<SettingUpdateEndpoint, SettingUpdateRequest, SettingDto>(
             new() { Name = Email, Values = new JsonObject { ["smtpServer"] = server } });
 
@@ -325,6 +332,7 @@ public class EmailSettingsTests(App app) : SettingsTestsBase(app)
         var tenant = await CreateTenantAsync();
         var client = await TenantClientAsync(tenant.Id);
         var server = $"tenant-{Guid.NewGuid():N}.example";
+        Resolver.Map(server, PublicAddress);
         var password = NewSecret();
         (await client.PUTAsync<SettingUpdateEndpoint, SettingUpdateRequest, SettingDto>(
             new() { Name = Email, Values = new JsonObject { ["smtpServer"] = server, ["smtpPassword"] = password } }))
@@ -387,6 +395,152 @@ public class EmailSettingsTests(App app) : SettingsTestsBase(app)
         }
     }
 
+    [Theory]
+    [InlineData("127.0.0.1")]
+    [InlineData("10.0.0.5")]
+    [InlineData("169.254.169.254")]
+    [InlineData("::1")]
+    [InlineData("[::ffff:192.168.0.1]")]
+    [InlineData("redis")]
+    [InlineData("localhost")]
+    [InlineData("mail.localhost")]
+    public async Task Tenant_Server_That_Is_Internal_Is_Refused(string server)
+    {
+        var tenant = await CreateTenantAsync();
+        var client = await TenantClientAsync(tenant.Id);
+
+        var (response, refusal) = await client.PUTAsync<SettingUpdateEndpoint, SettingUpdateRequest, ProblemDetails>(
+            new() { Name = Email, Values = new JsonObject { ["smtpServer"] = server } });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        refusal.Errors.Should().Contain(x => x.Name == "values.smtpServer" && x.Code == ErrorCodes.EmailSmtpServerNotAllowed.Value);
+        (await StoredValuesAsync(Email, tenant.Id)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Tenant_Server_Resolving_To_An_Internal_Address_Is_Refused()
+    {
+        var tenant = await CreateTenantAsync();
+        var client = await TenantClientAsync(tenant.Id);
+        var server = $"rebound-{Guid.NewGuid():N}.example.com";
+        Resolver.Map(server, PublicAddress, "169.254.169.254");
+
+        var (response, refusal) = await client.PUTAsync<SettingUpdateEndpoint, SettingUpdateRequest, ProblemDetails>(
+            new() { Name = Email, Values = new JsonObject { ["smtpServer"] = server } });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        refusal.Errors.Should().Contain(x => x.Name == "values.smtpServer" && x.Code == ErrorCodes.EmailSmtpServerNotAllowed.Value);
+        (await StoredValuesAsync(Email, tenant.Id)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Tenant_Server_That_Is_Public_Or_Does_Not_Resolve_Is_Accepted()
+    {
+        var tenant = await CreateTenantAsync();
+        var client = await TenantClientAsync(tenant.Id);
+        var resolving = $"smtp-{Guid.NewGuid():N}.example.com";
+        Resolver.Map(resolving, PublicAddress, "2606:4700:4700::1111");
+
+        foreach (var server in new[] { resolving, PublicAddress, "203.0.113.10", $"unknown-{Guid.NewGuid():N}.example.com" })
+        {
+            var (response, updated) = await client.PUTAsync<SettingUpdateEndpoint, SettingUpdateRequest, SettingDto>(
+                new() { Name = Email, Values = new JsonObject { ["smtpServer"] = server } });
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK, $"'{server}' is no internal address");
+            PropertyOf(updated, "smtpServer").Value!.GetValue<string>().Should().Be(server);
+        }
+    }
+
+    [Theory]
+    [InlineData("127.0.0.1")]
+    [InlineData("10.0.0.5")]
+    [InlineData("169.254.169.254")]
+    [InlineData("redis")]
+    [InlineData("localhost")]
+    public async Task Platform_Server_May_Be_Internal(string server)
+    {
+        var platform = await PlatformClientAsync();
+
+        var (response, updated) = await platform.PUTAsync<SettingUpdateEndpoint, SettingUpdateRequest, SettingDto>(
+            new() { Name = Email, Values = new JsonObject { ["smtpServer"] = server } });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, "the platform's server is the operator's configuration");
+        PropertyOf(updated, "smtpServer").Value!.GetValue<string>().Should().Be(server);
+        PropertyOf(updated, "smtpServer").Source.Should().Be("platform");
+    }
+
+    [Fact]
+    public async Task Tenant_Saving_Other_Properties_Keeps_An_Inherited_Internal_Server()
+    {
+        var platform = await PlatformClientAsync();
+        (await platform.PUTAsync<SettingUpdateEndpoint, SettingUpdateRequest, SettingDto>(
+            new() { Name = Email, Values = new JsonObject { ["smtpServer"] = "localhost" } }))
+            .Response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var tenant = await CreateTenantAsync();
+        var client = await TenantClientAsync(tenant.Id);
+
+        var (response, updated) = await client.PUTAsync<SettingUpdateEndpoint, SettingUpdateRequest, SettingDto>(
+            new() { Name = Email, Values = new JsonObject { ["senderName"] = "Tenant Sender", ["smtpPort"] = 2525 } });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, "only a server the tenant sets itself is checked");
+        PropertyOf(updated, "smtpServer").Source.Should().Be("platform");
+
+        var recipient = NewRecipient();
+        await SendInFreshScopeAsync(tenant.Id, recipient);
+        Transport.SentTo(recipient).Should().ContainSingle().Which.Settings.SmtpServer.Should().Be("localhost",
+            "the platform's server, inherited, is the operator's and is not checked before a send");
+    }
+
+    [Fact]
+    public async Task Tenant_Server_Re_Pointed_At_An_Internal_Address_Is_Not_Connected_To()
+    {
+        var tenant = await CreateTenantAsync();
+        var client = await TenantClientAsync(tenant.Id);
+        var server = $"rebinding-{Guid.NewGuid():N}.example.com";
+        Resolver.Map(server, PublicAddress);
+        (await client.PUTAsync<SettingUpdateEndpoint, SettingUpdateRequest, SettingDto>(
+            new() { Name = Email, Values = new JsonObject { ["smtpServer"] = server } }))
+            .Response.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        Resolver.Map(server, "10.0.0.5");
+        var rebound = NewRecipient();
+        var send = () => SendInFreshScopeAsync(tenant.Id, rebound);
+
+        (await send.Should().ThrowAsync<SmtpServerNotAllowedException>()).Which.TenantId.Should().Be(tenant.Id);
+        Transport.SentTo(rebound).Should().BeEmpty();
+
+        Resolver.Map(server, PublicAddress);
+        var restored = NewRecipient();
+        await SendInFreshScopeAsync(tenant.Id, restored);
+        Transport.SentTo(restored).Should().ContainSingle().Which.Settings.SmtpServer.Should().Be(server);
+    }
+
+    [Fact]
+    public async Task Tenant_Server_Stored_Internal_Or_Unresolvable_Is_Not_Connected_To()
+    {
+        var unresolvable = $"unknown-{Guid.NewGuid():N}.example.com";
+        foreach (var server in new[] { "redis", "10.0.0.5", unresolvable })
+        {
+            var tenant = await CreateTenantAsync();
+            await SetTenantValuesAsync(tenant.Id, Email, new JsonObject { ["smtpServer"] = server });
+            var recipient = NewRecipient();
+            var send = () => SendInFreshScopeAsync(tenant.Id, recipient);
+
+            await send.Should().ThrowAsync<SmtpServerNotAllowedException>($"'{server}' is not a public address");
+            Transport.SentTo(recipient).Should().BeEmpty();
+        }
+
+        var platformRecipient = NewRecipient();
+        await SetPlatformValuesAsync(Email, new JsonObject { ["smtpServer"] = "redis" });
+        using (var scope = App.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IEmailService>()
+                .SendEmailAsync((Guid?)null, platformRecipient, "Subject", "Body");
+        }
+
+        Transport.SentTo(platformRecipient).Should().ContainSingle("the platform's own mail is never held to the check");
+    }
+
     #region Helpers
 
     /// <summary>The <c>EmailSettings</c> section of the test host's configuration, bound as the catalogue binds it.</summary>
@@ -433,6 +587,13 @@ public class EmailSettingsTests(App app) : SettingsTestsBase(app)
         scope.ServiceProvider.GetRequiredService<ITenantContext>().IsResolved.Should().BeFalse();
         var service = scope.ServiceProvider.GetRequiredService<IEmailService>();
         await (Task)job.Method.Invoke(service, [.. job.Args])!;
+    }
+
+    /// <summary>Sends one message with a tenant's settings, in a new scope, as the email job does.</summary>
+    private async Task SendInFreshScopeAsync(Guid tenantId, string recipient)
+    {
+        using var scope = App.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<IEmailService>().SendEmailAsync(tenantId, recipient, "Subject", "Body");
     }
 
     private static string NewSecret() => $"secret-{Guid.NewGuid():N}";

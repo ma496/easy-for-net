@@ -276,6 +276,7 @@
       "settingPropertyPlatformOnly": "This property can only be set by the platform.",
       "signupDisabled": "Sign-up is turned off. Ask the platform administrator for an account.",
       "emailSmtpServerRequired": "An SMTP server is required.",
+      "emailSmtpServerNotAllowed": "This SMTP server is not allowed: it is, or resolves to, a local or private network address. Use the public address of your mail provider.",
       "emailSmtpPortInvalid": "The SMTP port must be between 1 and 65535.",
       "emailSenderEmailInvalid": "The sender email must be a valid email address.",
       "fileTypeNotAllowed": "This type of file cannot be uploaded.",

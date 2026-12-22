@@ -276,6 +276,7 @@
       "settingPropertyPlatformOnly": "لا يمكن تعيين هذه الخاصية إلا من قِبل المنصة.",
       "signupDisabled": "التسجيل متوقف. اطلب حسابًا من مسؤول المنصة.",
       "emailSmtpServerRequired": "خادم SMTP مطلوب.",
+      "emailSmtpServerNotAllowed": "خادم SMTP هذا غير مسموح به: فهو عنوان شبكة محلية أو خاصة أو يُحل إلى عنوان كهذا. استخدم العنوان العام لمزوّد البريد لديك.",
       "emailSmtpPortInvalid": "يجب أن يكون منفذ SMTP بين 1 و65535.",
       "emailSenderEmailInvalid": "يجب أن يكون بريد المرسل عنوان بريد إلكتروني صالحًا.",
       "fileTypeNotAllowed": "لا يمكن رفع هذا النوع من الملفات.",

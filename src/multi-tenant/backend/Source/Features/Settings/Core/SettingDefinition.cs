@@ -21,8 +21,8 @@ sealed class SettingDefinition
     private readonly Dictionary<string, SettingPropertyDefinition> _propertiesByName;
     private readonly Func<object> _createInstance;
     private readonly IReadOnlyList<JsonPropertyInfo> _jsonProperties;
-    private readonly Func<object, ValidationResult> _validate;
-    private readonly Func<object, CancellationToken, Task<ValidationResult>> _validateAsync;
+    private readonly Dictionary<string, string> _clrNamesByJsonName;
+    private readonly Func<object, SettingValidationScope?, CancellationToken, Task<ValidationResult>> _validateAsync;
     private JsonObject _defaultValues;
 
     private SettingDefinition(
@@ -31,8 +31,8 @@ sealed class SettingDefinition
         IReadOnlyList<SettingPropertyDefinition> properties,
         Func<object> createInstance,
         IReadOnlyList<JsonPropertyInfo> jsonProperties,
-        Func<object, ValidationResult> validate,
-        Func<object, CancellationToken, Task<ValidationResult>> validateAsync)
+        Dictionary<string, string> clrNamesByJsonName,
+        Func<object, SettingValidationScope?, CancellationToken, Task<ValidationResult>> validateAsync)
     {
         Name = name;
         Type = type;
@@ -40,7 +40,7 @@ sealed class SettingDefinition
         _propertiesByName = properties.ToDictionary(property => property.Name, StringComparer.OrdinalIgnoreCase);
         _createInstance = createInstance;
         _jsonProperties = jsonProperties;
-        _validate = validate;
+        _clrNamesByJsonName = clrNamesByJsonName;
         _validateAsync = validateAsync;
         _defaultValues = Serialize(createInstance());
     }
@@ -135,8 +135,17 @@ sealed class SettingDefinition
             properties,
             () => new T(),
             readWrite,
-            instance => validator.Validate((T)instance),
-            (instance, cancellationToken) => validator.ValidateAsync((T)instance, cancellationToken));
+            jsonNames.ToDictionary(pair => pair.Value, pair => pair.Key, StringComparer.Ordinal),
+            (instance, scope, cancellationToken) =>
+            {
+                var context = new FluentValidation.ValidationContext<T>((T)instance);
+                if (scope is not null)
+                {
+                    context.RootContextData[SettingValidationScope.ContextKey] = scope;
+                }
+
+                return validator.ValidateAsync(context, cancellationToken);
+            });
     }
 
     /// <summary>
@@ -188,12 +197,37 @@ sealed class SettingDefinition
         => values.Deserialize(Type, SettingJson.Options)
            ?? throw new InvalidOperationException($"The setting '{Name}' deserialized to nothing.");
 
-    /// <summary>Holds an instance to the setting's validator, synchronously - how startup checks the default.</summary>
-    public ValidationResult Validate(object instance) => _validate(instance);
+    /// <summary>
+    /// Holds an instance to the setting's validator with no write behind it - how startup checks the
+    /// default. Runs the validator's asynchronous path to completion, since a validator may declare an
+    /// asynchronous rule (which FluentValidation refuses to run synchronously); with no
+    /// <see cref="SettingValidationScope"/>, a rule that applies to a write only has nothing to wait for.
+    /// </summary>
+    public ValidationResult Validate(object instance) => _validateAsync(instance, null, CancellationToken.None).GetAwaiter().GetResult();
 
-    /// <summary>Holds an instance to the setting's validator - how a write checks the value it would produce.</summary>
-    public Task<ValidationResult> ValidateAsync(object instance, CancellationToken cancellationToken)
-        => _validateAsync(instance, cancellationToken);
+    /// <summary>
+    /// Holds an instance to the setting's validator - how a write checks the value it would produce -
+    /// telling it, through a <see cref="SettingValidationScope"/>, which scope writes and which properties
+    /// that scope sets itself.
+    /// </summary>
+    /// <param name="instance">The value the write would resolve to.</param>
+    /// <param name="tenantId">The tenant writing, or <see langword="null"/> for the platform.</param>
+    /// <param name="ownProperties">The JSON names of the properties the writing scope sets itself.</param>
+    /// <param name="services">The request's service provider.</param>
+    /// <param name="cancellationToken">Cancels the validation.</param>
+    public Task<ValidationResult> ValidateAsync(
+        object instance,
+        Guid? tenantId,
+        IEnumerable<string> ownProperties,
+        IServiceProvider services,
+        CancellationToken cancellationToken)
+    {
+        var clrNames = ownProperties
+            .Select(name => _clrNamesByJsonName.GetValueOrDefault(name))
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
+        return _validateAsync(instance, new SettingValidationScope(tenantId, clrNames, services), cancellationToken);
+    }
 
     /// <summary>Serializes an instance's read-write properties into a JSON object, one member per property.</summary>
     private JsonObject Serialize(object instance)

@@ -105,7 +105,11 @@ holding it has no effect), `PUT /settings/{name}` refuses it inside a tenant wit
 `GET /settings` marks it `isPlatformOnly`, and startup refuses one that is also `[SecretSetting]`.
 A resolved setting carries its secrets in plaintext, so it is never returned from another endpoint,
 logged, put in an exception message, or passed as a job argument; a setting naming where the server connects must be validated against
-internal addresses, because every tenant administrator chooses it.
+internal addresses, because every tenant administrator chooses it. The validator learns which scope writes and which properties it
+sets itself from `SettingValidationScope` (FluentValidation root context data), so the rule holds a tenant's own choice and not the
+platform's; `NetworkAddressGuard` (`External/Network`) is the one classification — internal IP literals, single-label names, reserved
+suffixes, and names resolving to any internal address — and the code that connects checks again just before connecting
+(`EmailService` refuses a tenant's own SMTP server that is not public at send time with `SmtpServerNotAllowedException`).
 Code reads a setting through `ISettingProvider.GetAsync<T>()` for the acting scope, or
 `GetAsync<T>(tenantId)` for an explicit target (`null` meaning the platform) — the form a Hangfire job
 must use, and an anonymous endpoint too, which names the platform for account-level work or the tenant

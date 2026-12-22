@@ -162,6 +162,34 @@ unbound one is inherited like any other property.
   tenant administrator holding `Settings.Update`, so it is a server-side request forgery surface. Its
   validator must refuse loopback, private, link-local and cloud-metadata addresses (or check an
   allow-list), and the code that connects must check the resolved address again before connecting.
+  `Email.SmtpServer` is the model:
+  - **The helper.** `Backend.External.Network.NetworkAddressGuard.CheckAsync(host)` answers `Public`,
+    `Internal` or `Unresolved`. A host is internal on its face when it is an internal IP literal (any
+    spelling `IPAddress.TryParse` accepts, IPv4-mapped/compatible/NAT64/6to4 IPv6 judged by the IPv4
+    inside), a single-label name (`localhost`, `redis`, `postgres`), or under `.localhost`, `.local`,
+    `.internal` or `.home.arpa`; otherwise it is resolved (`IHostAddressResolver`, 3 s timeout) and is
+    internal if **any** address is. `InternalAddress.IsInternal(IPAddress)` is the classification on its
+    own: loopback, RFC 1918, RFC 4193, link-local (169.254/16, fe80::/10), CGNAT 100.64/10,
+    unspecified, multicast, reserved. The documentation ranges (192.0.2/24, 198.51.100/24,
+    203.0.113/24, 2001:db8::/32) count as public. Reuse it; never write a second list.
+  - **Tenant overrides only.** The validator reads `SettingValidationScope.Of(context)` (published from
+    the Settings slice) and checks only when `scope.IsTenantOverride(nameof(X.Host))` — a tenant
+    writing a value it sets itself. The platform's value is the operator's (`localhost` is a fine
+    development relay), a tenant saving another property is not refused for a host it inherits, and the
+    default checked at startup carries no scope. The rule is `MustAsync` with
+    `.WithErrorCode(ErrorCodes.X.Value)`; it gets the guard from `scope.Services`, since a validator a
+    provider builds with `new` takes no constructor injection.
+  - **A name that does not resolve is accepted on save** (it reaches nothing yet) and refused at connect.
+  - **At connect**, for a tenant whose host differs from the platform's, require `Public` — anything else
+    throws and sends nothing (`EmailService`, `SmtpServerNotAllowedException`). This narrows DNS
+    rebinding to the moment between the check and the client's own lookup; closing it fully needs a
+    client that dials the checked address while validating TLS against the name (MailKit's
+    `ConnectAsync(Socket, host, …)` does).
+  - **A tenant may still pick the port** on a host it inherits. Keep the platform's own host public (a
+    real mail provider): pointed at an internal relay, every port on that host is open to tenants.
+  - **Tests** never touch real DNS: the test host's `FakeHostAddressResolver` (`Tests/Fakes`) resolves
+    only what a test maps with `Map(host, addresses)` (use a unique name), and nothing else — so a test
+    that sends through a tenant's own host maps it to a public address first.
 
 ## 5a. Platform-only: `[PlatformSetting]`
 

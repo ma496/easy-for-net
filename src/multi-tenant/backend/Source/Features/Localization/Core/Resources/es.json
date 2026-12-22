@@ -276,6 +276,7 @@
       "settingPropertyPlatformOnly": "Solo la plataforma puede establecer esta propiedad.",
       "signupDisabled": "El registro está desactivado. Pide una cuenta al administrador de la plataforma.",
       "emailSmtpServerRequired": "Se requiere un servidor SMTP.",
+      "emailSmtpServerNotAllowed": "Este servidor SMTP no está permitido: es, o se resuelve en, una dirección de red local o privada. Usa la dirección pública de tu proveedor de correo.",
       "emailSmtpPortInvalid": "El puerto SMTP debe estar entre 1 y 65535.",
       "emailSenderEmailInvalid": "El correo del remitente debe ser una dirección de correo electrónico válida.",
       "fileTypeNotAllowed": "Este tipo de archivo no se puede subir.",

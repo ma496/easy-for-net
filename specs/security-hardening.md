@@ -1,5 +1,5 @@
 Close the stored-XSS, file-ownership, email-takeover and token-leak holes found in the security audit
-Status: building
+Status: done
 
 The audit in `docs/plans/hardening-and-platform-plan.md` (Phase 1) found several holes. The worst is
 stored XSS: any tenant member can upload an `.html` or `.svg` file, and the API serves it inline on the

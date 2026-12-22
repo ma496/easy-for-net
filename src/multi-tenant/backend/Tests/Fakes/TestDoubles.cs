@@ -1,4 +1,5 @@
 using Backend.External.Email;
+using Backend.External.Network;
 using Backend.Features.FileManagement.Core;
 using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Sessions;
@@ -19,13 +20,16 @@ public static class TestDoubles
     /// <summary>
     /// Substitutes the cheap password hasher and a mail transport that delivers nothing but records what
     /// it was handed (<see cref="RecordingEmailTransport"/>, behind the real <see cref="IEmailService"/>), adds
-    /// the probe setting the settings suite writes freely, and lets a test overlay platform settings per tenant.
+    /// a host resolver answering only the names a test maps (<see cref="FakeHostAddressResolver"/>), the probe
+    /// setting the settings suite writes freely, and lets a test overlay platform settings per tenant.
     /// </summary>
     public static IServiceCollection RegisterTestDoubles(this IServiceCollection services)
     {
         services.AddScoped<IPasswordHasher, TestPasswordHasher>();
         services.AddSingleton<RecordingEmailTransport>();
         services.AddSingleton<IEmailTransport>(provider => provider.GetRequiredService<RecordingEmailTransport>());
+        services.AddSingleton<FakeHostAddressResolver>();
+        services.AddSingleton<IHostAddressResolver>(provider => provider.GetRequiredService<FakeHostAddressResolver>());
         services.AddSessionStoreFaults();
         services.AddSingleton<SessionEndedHandlerFaults>();
         services.AddSingleton<ISessionEndedHandler, FaultingSessionEndedHandler>();

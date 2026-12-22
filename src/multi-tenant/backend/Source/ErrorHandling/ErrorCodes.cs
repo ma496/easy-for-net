@@ -71,6 +71,7 @@ public static class ErrorCodes
     public static readonly ErrorCode SettingPropertyPlatformOnly = new("settingPropertyPlatformOnly");
     public static readonly ErrorCode SignupDisabled = new("signupDisabled");
     public static readonly ErrorCode EmailSmtpServerRequired = new("emailSmtpServerRequired");
+    public static readonly ErrorCode EmailSmtpServerNotAllowed = new("emailSmtpServerNotAllowed");
     public static readonly ErrorCode EmailSmtpPortInvalid = new("emailSmtpPortInvalid");
     public static readonly ErrorCode EmailSenderEmailInvalid = new("emailSenderEmailInvalid");
     public static readonly ErrorCode FileTypeNotAllowed = new("fileTypeNotAllowed");

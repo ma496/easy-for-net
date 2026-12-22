@@ -276,6 +276,7 @@
       "settingPropertyPlatformOnly": "یہ خصوصیت صرف پلیٹ فارم ہی سیٹ کر سکتا ہے۔",
       "signupDisabled": "سائن اپ بند ہے۔ اکاؤنٹ کے لیے پلیٹ فارم کے منتظم سے رابطہ کریں۔",
       "emailSmtpServerRequired": "SMTP سرور درکار ہے۔",
+      "emailSmtpServerNotAllowed": "اس SMTP سرور کی اجازت نہیں: یہ کسی مقامی یا نجی نیٹ ورک کا پتہ ہے، یا اسی پر حل ہوتا ہے۔ اپنے ای میل فراہم کنندہ کا عوامی پتہ استعمال کریں۔",
       "emailSmtpPortInvalid": "SMTP پورٹ 1 اور 65535 کے درمیان ہونا چاہیے۔",
       "emailSenderEmailInvalid": "بھیجنے والے کی ای میل ایک درست ای میل پتہ ہونی چاہیے۔",
       "fileTypeNotAllowed": "اس قسم کی فائل اپ لوڈ نہیں کی جا سکتی۔",
