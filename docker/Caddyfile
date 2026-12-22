@@ -1,7 +1,8 @@
 # The platform at PLATFORM_SUBDOMAIN.DOMAIN (app.DOMAIN by default) and every tenant at
 # <tenant>.DOMAIN, each one origin for the web app and the API. Caddy redirects HTTP to HTTPS, keeps the browser's Host and sets X-Forwarded-For,
-# -Proto and -Host (the API trusts them under ForwardedHeaders:TrustAllProxies, and reads the
-# tenant from the host), and proxies WebSockets (the notification hub).
+# -Proto and -Host (the API trusts them from a private network under
+# ForwardedHeaders:TrustPrivateNetworks, and reads the tenant from the host), and proxies WebSockets
+# (the notification hub).
 #
 # Certificates are HTTP-01, one per host, so no DNS credentials are needed: the platform host's is
 # obtained at startup, and a tenant's on its first visit, once the API confirms the host is the

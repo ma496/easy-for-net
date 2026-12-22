@@ -66,8 +66,9 @@ services:
       Web__TenantOriginTemplate: ${TENANT_URL_TEMPLATE:?set TENANT_URL_TEMPLATE}
       Web__Domains__0: ${PUBLIC_URL}
       Database__ApplyMigrationsOnStartup: "true"
-      # The API port is reachable only through Caddy, so its forwarded headers can be trusted
-      ForwardedHeaders__TrustAllProxies: "true"
+      # The API port is reachable only through Caddy, so proxies on Docker's private network are trusted
+      # and X-Forwarded-For is followed back to the visitor's public address (the rate limiter's key)
+      ForwardedHeaders__TrustPrivateNetworks: "true"
       DataProtection__KeysPath: /app/keys
       Hangfire__Storage__ConnectionString: Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
       # The deployment's default email settings; administrators can override them at run time
@@ -81,6 +82,8 @@ services:
       - api-uploads:/app/uploads
       - api-keys:/app/keys
 
+  # Never publish a port for web: the API trusts it as a private-network proxy, so a visitor
+  # reaching web directly could choose the address it is rate-limited by (X-Forwarded-For).
   web:
     build:
       context: ./src/frontend/web

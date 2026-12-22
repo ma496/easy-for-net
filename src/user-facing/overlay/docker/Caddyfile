@@ -1,6 +1,6 @@
 # The site at DOMAIN, one origin for the web app and the API. Caddy redirects HTTP to HTTPS, keeps the
-# browser's Host and sets X-Forwarded-For, -Proto and -Host (the API trusts them under
-# ForwardedHeaders:TrustAllProxies), and proxies WebSockets (the notification hub).
+# browser's Host and sets X-Forwarded-For, -Proto and -Host (the API trusts them from a private
+# network under ForwardedHeaders:TrustPrivateNetworks), and proxies WebSockets (the notification hub).
 #
 # Certificates are HTTP-01, one per host, obtained at startup, so no DNS credentials are needed.
 # www.DOMAIN only redirects to DOMAIN. Without a DNS record for www.DOMAIN Caddy cannot obtain that

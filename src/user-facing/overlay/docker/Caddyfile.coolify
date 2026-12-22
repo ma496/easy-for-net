@@ -4,7 +4,8 @@
 	auto_https off
 	servers {
 		# Only Traefik reaches this server, from Docker's private network: keep the
-		# X-Forwarded-For/Proto it sets, so the API sees the browser's address and https scheme.
+		# X-Forwarded-For/Proto it sets and append Traefik's address. The API trusts both hops
+		# (ForwardedHeaders:TrustPrivateNetworks) and walks back to the browser's address and https scheme.
 		trusted_proxies static private_ranges
 	}
 }

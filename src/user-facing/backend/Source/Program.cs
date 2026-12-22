@@ -178,21 +178,15 @@ bld.Services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSch
 bld.Services.AddHttpContextAccessor();
 bld.Services.AddProblemDetails();
 bld.Services.AddHealthChecks();
+// Only loopback proxies are trusted by default. Behind reverse proxies in other containers (the
+// production compose files) a proxy's address is not loopback, so its X-Forwarded-* headers would be
+// ignored: every request would look like plain HTTP from the last proxy, and every visitor would share
+// that proxy's rate-limit bucket. `ForwardedHeaders:TrustPrivateNetworks` trusts proxies on private
+// networks only and walks X-Forwarded-For back to the first public address (ForwardedHeadersSetup says
+// why that is the visitor's) - for a deployment whose API port is reachable only through those
+// proxies, never one exposed directly.
 bld.Services.Configure<ForwardedHeadersOptions>(options =>
-{
-    // X-Forwarded-Host too: the notification hub's Origin check compares against the host the browser
-    // asked for, which behind a proxy is not the proxy's upstream address.
-    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
-    // Only loopback proxies are trusted by default. Behind a reverse proxy in another container (the
-    // production compose file) the proxy's address is not loopback, so its X-Forwarded-Proto would be
-    // ignored and every request would look like plain HTTP. `ForwardedHeaders:TrustAllProxies` is for a
-    // deployment whose API port is reachable only through that proxy - never one exposed directly.
-    if (bld.Configuration.GetValue<bool>("ForwardedHeaders:TrustAllProxies"))
-    {
-        options.KnownIPNetworks.Clear();
-        options.KnownProxies.Clear();
-    }
-});
+    ForwardedHeadersSetup.Configure(options, bld.Configuration.GetValue<bool>(ForwardedHeadersSetup.TrustPrivateNetworksKey)));
 // `RateLimit:PermitLimit` and `RateLimit:WindowMinutes` override these, and the Testing default is
 // effectively no limit on purpose: permits are counted per identity, and a test suite is one
 // identity making every request it can as fast as it can. Held at the production figure, a suite
@@ -208,10 +202,7 @@ bld.Services.AddRateLimiter(options =>
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
     {
-        var key = context.User.FindFirstValue(ClaimTypes.NameIdentifier)
-                  ?? context.Connection.RemoteIpAddress?.ToString()
-                  ?? "unknown";
-        return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
+        return RateLimitPartition.GetFixedWindowLimiter(RateLimitPartitionKey.For(context), _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = rateLimitPermits,
             Window = rateLimitWindow,
