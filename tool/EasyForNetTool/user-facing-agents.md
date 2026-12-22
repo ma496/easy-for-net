@@ -95,6 +95,8 @@ pnpm audit:deps                     # known vulnerabilities in the npm and NuGet
 
 `pnpm audit:deps` is not part of the gate or `verify`, so a new advisory never turns an unrelated change red. An advisory with no usable fix is accepted for a while in `audit.accepted` of `agentic.config.json` (`id`, `reason`, `expires`), and fails again after that date.
 
+GitHub Actions runs the same checks on every pull request and on `main` (`.github/workflows/`): `ci.yml` runs `pnpm gate --only api|web|engine` as three parallel jobs, the API one against a PostgreSQL service container named by environment variables, and `audit.yml` runs `pnpm audit:deps`, weekly too. Every action is pinned to a full commit SHA with its version in a comment; `scripts/tests/workflows.test.mjs` holds the files to it. The API job needs the initial migration committed: the backend tests build their database from it.
+
 The API that `verify` starts for the live check waits on `scripts/pg-ready.mjs` and `scripts/redis-ready.mjs` (a TCP probe of `ConnectionStrings:Redis`), both listed under `verify.service.dependsOn` in `agentic.config.json`. It never reuses a stale API: every script that starts one records it in `.agent-runs/api-<port>.json` with its pid and a fingerprint of the backend source it serves (`scripts/lib/api-freshness.mjs`), and before adopting an API already running on its port, `verify` asks `scripts/api-fresh.mjs` (`verify.service.freshness`) — one the source has moved past is stopped and replaced on the same port, and one with no record is never adopted. `pnpm stack up` checks its recorded stack the same way before reusing it.
 
 ## GitHub account

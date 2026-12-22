@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Backend.Features.Identity.Endpoints.Account;
+using Backend.Features.Localization.Core;
 using Backend.Middleware;
 using Backend.Tests.Fakes;
 
@@ -47,7 +48,7 @@ public class RateLimitRejectionTests(RateLimitedApp app) : RateLimitedAppTestsBa
 
         refusedInFrench.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
         frenchProblem.Errors.Single().Code.Should().Be(ErrorCodes.TooManyRequests.Value);
-        frenchProblem.Errors.Single().Reason.Should().NotBeNullOrWhiteSpace().And.NotBe(EnglishReason);
+        frenchProblem.Errors.Single().Reason.Should().Be(FrenchReason());
         AssertRetryAfter(refusedInFrench);
     }
 
@@ -102,7 +103,7 @@ public class RateLimitRejectionTests(RateLimitedApp app) : RateLimitedAppTestsBa
             var (refused, problem) = await client.GETAsync<GetInfoEndpoint, ProblemDetails>();
             refused.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
             problem.Errors.Single().Code.Should().Be(ErrorCodes.TooManyRequests.Value);
-            problem.Errors.Single().Reason.Should().NotBeNullOrWhiteSpace().And.NotBe(EnglishReason);
+            problem.Errors.Single().Reason.Should().Be(FrenchReason());
         }
 
         counter.Count.Should().Be(commandsBefore, "a refused request must not reach the database");
@@ -120,6 +121,23 @@ public class RateLimitRejectionTests(RateLimitedApp app) : RateLimitedAppTestsBa
     public void Retry_After_Is_Whole_Seconds_Rounded_Up(int milliseconds, int expectedSeconds)
     {
         RateLimitRejection.RetryAfterSeconds(TimeSpan.FromMilliseconds(milliseconds)).Should().Be(expectedSeconds);
+    }
+
+    /// <summary>
+    /// The reason a caller asking for French is given: the shipped French text, or the English one in a
+    /// project generated with <c>-m false</c>, which ships English only.
+    /// </summary>
+    private string FrenchReason()
+    {
+        var resources = Service<ILocalizationResourceStore>().GetResources("fr");
+        if (resources is null)
+        {
+            return EnglishReason;
+        }
+
+        var reason = resources["error.server.tooManyRequests"];
+        reason.Should().NotBeNullOrWhiteSpace().And.NotBe(EnglishReason);
+        return reason;
     }
 
     private static void AssertRetryAfter(HttpResponseMessage response)

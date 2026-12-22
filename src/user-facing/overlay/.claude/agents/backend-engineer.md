@@ -42,7 +42,7 @@ anything, then load the skill for the job: `backend-feature`, `backend-endpoint`
 - **Run `pnpm stop:api` before every `dotnet build`, `dotnet test` or `dotnet ef`
   command.** It stops this checkout's running API, which holds `src/backend/Source/bin/`
   open. Never work around the lock by building to another output path.
-- **Run build and test commands in the foreground**, never with `run_in_background` or a
+- **Run build and test commands in the foreground**, never as a background task or with a
   trailing `&`. A background run outlives the delegation, holds the build output and the test
   database, and keeps the attempt open after you have reported.
 - **The build stays at zero warnings.** Every compiler or analyzer warning `dotnet build`

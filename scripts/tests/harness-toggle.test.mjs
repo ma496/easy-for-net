@@ -1,11 +1,10 @@
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { checkHarnessNames, toggleHarnesses } from "../lib/harness-toggle.mjs";
-import { REPO_ROOT } from "../lib/project-config.mjs";
+import { layerCopy } from "./layer-copy.mjs";
 
 // A config written the way people write it: aligned, inline objects, a regex holding braces.
 const CONFIG = `{
@@ -96,14 +95,11 @@ test("pnpm agents:enable and agents:disable change the config and sync the copie
   const env = { ...process.env };
   delete env.AGENTIC_CONFIG;
   const run = (root, ...args) => spawnSync("node", [join(root, "scripts", "agents-enable.mjs"), ...args], { encoding: "utf8", env });
-  const copy = mkdtempSync(join(tmpdir(), "agents-enable-"));
+  const copy = layerCopy("agents-enable-");
   try {
-    for (const dir of ["scripts", ".claude", ".agents", ".codex", ".opencode"]) {
-      cpSync(join(REPO_ROOT, dir), join(copy, dir), { recursive: true, filter: (src) => !/node_modules/.test(src) });
-    }
-    for (const file of ["agentic.config.json", ".mcp.json", "opencode.json", ".agents-sync.json"]) cpSync(join(REPO_ROOT, file), join(copy, file));
     const cfg = join(copy, "agentic.config.json");
     const original = readFileSync(cfg, "utf8");
+    const openCode = readFileSync(join(copy, "opencode.json"), "utf8");
 
     const refused = run(copy, "enable", "claude");
     assert.equal(refused.status, 1);
@@ -123,7 +119,7 @@ test("pnpm agents:enable and agents:disable change the config and sync the copie
 
     assert.equal(run(copy, "enable", "opencode").status, 0);
     assert.equal(readFileSync(cfg, "utf8"), original);
-    assert.equal(readFileSync(join(copy, "opencode.json"), "utf8"), readFileSync(join(REPO_ROOT, "opencode.json"), "utf8"));
+    assert.equal(readFileSync(join(copy, "opencode.json"), "utf8"), openCode);
     assert.equal(spawnSync("node", [join(copy, "scripts", "agents-sync.mjs"), "--check"], { encoding: "utf8", env }).status, 0);
 
     writeFileSync(cfg, "{ broken");

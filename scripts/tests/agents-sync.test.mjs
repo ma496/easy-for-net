@@ -24,6 +24,7 @@ import {
   usesPlaywright,
 } from "../lib/agents-sync.mjs";
 import { REPO_ROOT } from "../lib/project-config.mjs";
+import { layerCopy } from "./layer-copy.mjs";
 
 const REVIEWER = `---
 name: code-reviewer
@@ -206,14 +207,12 @@ test("diff: an identical harness file already in place is adopted, a different o
 
 test("the old .agents/agents-sync.json is read once as the previous manifest, then removed", () => {
   const run = (root, ...args) => spawnSync("node", [join(root, "scripts", "agents-sync.mjs"), ...args], { encoding: "utf8" });
-  const copy = mkdtempSync(join(tmpdir(), "agents-sync-legacy-"));
+  const copy = layerCopy("agents-sync-legacy-");
   try {
-    for (const dir of ["scripts", ".claude", ".agents", ".codex", ".opencode"]) {
-      cpSync(join(REPO_ROOT, dir), join(copy, dir), { recursive: true, filter: (src) => !/node_modules/.test(src) });
-    }
-    for (const file of ["agentic.config.json", ".mcp.json", "opencode.json"]) cpSync(join(REPO_ROOT, file), join(copy, file));
     // the manifest as an older sync left it, listing a copy no longer wanted
-    const old = JSON.parse(readFileSync(join(REPO_ROOT, MANIFEST), "utf8"));
+    const manifest = readFileSync(join(copy, MANIFEST), "utf8");
+    rmSync(join(copy, MANIFEST));
+    const old = JSON.parse(manifest);
     old.files = [...old.files.filter((f) => f !== MANIFEST), LEGACY_MANIFEST, ".codex/agents/retired.toml"].sort();
     writeFileSync(join(copy, ...LEGACY_MANIFEST.split("/")), `${JSON.stringify(old, null, 2)}\n`);
     writeFileSync(join(copy, ".codex", "agents", "retired.toml"), "x\n");
@@ -226,7 +225,7 @@ test("the old .agents/agents-sync.json is read once as the previous manifest, th
     assert.equal(run(copy).status, 0);
     assert.ok(!existsSync(join(copy, ...LEGACY_MANIFEST.split("/"))), "the old manifest is gone");
     assert.ok(!existsSync(join(copy, ".codex", "agents", "retired.toml")), "what it listed is still the sync's own");
-    assert.equal(readFileSync(join(copy, MANIFEST), "utf8"), readFileSync(join(REPO_ROOT, MANIFEST), "utf8"));
+    assert.equal(readFileSync(join(copy, MANIFEST), "utf8"), manifest);
     assert.equal(run(copy, "--check").status, 0);
   } finally {
     rmSync(copy, { recursive: true, force: true });
@@ -234,12 +233,8 @@ test("the old .agents/agents-sync.json is read once as the previous manifest, th
 });
 
 test("a missing harness-file source stops the sync, naming it", () => {
-  const copy = mkdtempSync(join(tmpdir(), "agents-sync-source-"));
+  const copy = layerCopy("agents-sync-source-");
   try {
-    for (const dir of ["scripts", ".claude", ".agents", ".codex", ".opencode"]) {
-      cpSync(join(REPO_ROOT, dir), join(copy, dir), { recursive: true, filter: (src) => !/node_modules/.test(src) });
-    }
-    for (const file of ["agentic.config.json", ".mcp.json", "opencode.json", MANIFEST]) cpSync(join(REPO_ROOT, file), join(copy, file));
     rmSync(join(copy, ...harnessFileSource(".codex/hooks.json").split("/")));
     const res = spawnSync("node", [join(copy, "scripts", "agents-sync.mjs"), "--check"], { encoding: "utf8" });
     assert.equal(res.status, 1);
@@ -292,7 +287,7 @@ test("plan: each harness's files only while it is enabled, command skills for Co
 
 test("turning a harness off removes its files and the folders left empty, and keeps anything not the sync's own", () => {
   const run = (root, ...args) => spawnSync("node", [join(root, "scripts", "agents-sync.mjs"), ...args], { encoding: "utf8" });
-  const copy = mkdtempSync(join(tmpdir(), "agents-sync-off-"));
+  const copy = layerCopy("agents-sync-off-");
   const setEnabled = (enabled) => {
     const cfgPath = join(copy, "agentic.config.json");
     const cfg = JSON.parse(readFileSync(cfgPath, "utf8"));
@@ -300,10 +295,8 @@ test("turning a harness off removes its files and the folders left empty, and ke
     writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
   };
   try {
-    for (const dir of ["scripts", ".claude", ".agents", ".codex", ".opencode"]) {
-      cpSync(join(REPO_ROOT, dir), join(copy, dir), { recursive: true, filter: (src) => !/node_modules/.test(src) });
-    }
-    for (const file of ["agentic.config.json", ".mcp.json", "opencode.json", MANIFEST]) cpSync(join(REPO_ROOT, file), join(copy, file));
+    const generated = [".codex/hooks.json", ".opencode/plugins/efn-guards.js", "opencode.json", ".agents/skills/commit/SKILL.md", MANIFEST];
+    const before = new Map(generated.map((p) => [p, readFileSync(join(copy, p), "utf8")]));
     writeFileSync(join(copy, ".opencode", "plugins", "mine.js"), "export default {};\n");
 
     setEnabled(["codex"]);
@@ -327,12 +320,10 @@ test("turning a harness off removes its files and the folders left empty, and ke
     assert.ok(readFileSync(join(copy, ".claude", "settings.json"), "utf8").includes("mcp__redis__"), "Claude's denied MCP tools stay");
     assert.equal(run(copy, "--check").status, 0);
 
-    // and back on: everything returns as the repository has it
+    // and back on: everything returns as it was
     setEnabled(["codex", "opencode"]);
     assert.equal(run(copy).status, 0);
-    for (const p of [".codex/hooks.json", ".opencode/plugins/efn-guards.js", "opencode.json", ".agents/skills/commit/SKILL.md", MANIFEST]) {
-      assert.equal(readFileSync(join(copy, p), "utf8"), readFileSync(join(REPO_ROOT, p), "utf8"), p);
-    }
+    for (const p of generated) assert.equal(readFileSync(join(copy, p), "utf8"), before.get(p), p);
   } finally {
     rmSync(copy, { recursive: true, force: true });
   }
@@ -433,12 +424,8 @@ test("--check passes on the committed mirrors and fails on a stale or hand-edite
   const run = (root) => spawnSync("node", [join(root, "scripts", "agents-sync.mjs"), "--check"], { encoding: "utf8" });
   assert.equal(run(REPO_ROOT).status, 0, run(REPO_ROOT).stderr);
 
-  const copy = mkdtempSync(join(tmpdir(), "agents-sync-"));
+  const copy = layerCopy("agents-sync-");
   try {
-    for (const dir of ["scripts", ".claude", ".agents", ".codex", ".opencode"]) {
-      cpSync(join(REPO_ROOT, dir), join(copy, dir), { recursive: true, filter: (src) => !/node_modules/.test(src) });
-    }
-    for (const file of ["agentic.config.json", ".mcp.json", "opencode.json", ".agents-sync.json"]) cpSync(join(REPO_ROOT, file), join(copy, file));
     assert.equal(run(copy).status, 0);
 
     const skill = join(copy, ".claude", "skills", "commit", "SKILL.md");
@@ -458,6 +445,8 @@ test("--check passes on the committed mirrors and fails on a stale or hand-edite
     const cfgPath = join(copy, "agentic.config.json");
     const cfg = JSON.parse(readFileSync(cfgPath, "utf8"));
     cfg.hooks.deniedMcpTools = { ...cfg.hooks.deniedMcpTools, redis: [...(cfg.hooks.deniedMcpTools?.redis ?? []), "flushall"] };
+    // An app in a folder of its own, so its overlay (tested below) has a place whatever this project's layout.
+    cfg.apps = [{ name: "multi-tenant", backend: "src/multi-tenant/backend", web: "src/multi-tenant/frontend/web" }];
     writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
     assert.equal(run(copy).status, 1);
     spawnSync("node", [join(copy, "scripts", "agents-sync.mjs")], { encoding: "utf8" });

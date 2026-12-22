@@ -472,6 +472,7 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
             CopyDirectory($"{versionedTemplateDir}/docker", $"{targetPath}/docker", true);
             CopyDirectory($"{versionedTemplateDir}/.config", $"{targetPath}/.config", true);
             CopyDirectory($"{versionedTemplateDir}/.vscode", $"{targetPath}/.vscode", true);
+            CopyWorkflows(versionedTemplateDir, targetPath);
             // the agentic layer for Claude Code (.claude) and the Codex and OpenCode copies of the harnesses asked for
             var harnesses = argument.SelectedHarnesses;
             Console.WriteLine($"Agent harnesses: {harnesses}");
@@ -1092,6 +1093,13 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
         using var fileStream = File.Create(targetFilePath);
         stream.CopyTo(fileStream);
     }
+
+    /// <summary>
+    /// Copies the GitHub Actions workflows, which read their paths from <c>agentic.config.json</c> and so
+    /// suit any layout. The rest of <c>.github</c> describes the template repository and stays behind.
+    /// </summary>
+    internal static void CopyWorkflows(string templateDir, string targetPath) =>
+        CopyDirectory(Path.Combine(templateDir, ".github", "workflows"), Path.Combine(targetPath, ".github", "workflows"), true);
 
     /// <summary>
     /// Lays out <c>specs/</c> with its guide and worked example but none of the template repository's own

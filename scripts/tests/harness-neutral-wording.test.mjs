@@ -1,8 +1,8 @@
 import { strict as assert } from "node:assert";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, posix, relative } from "node:path";
 import { test } from "node:test";
-import { REPO_ROOT } from "../lib/project-config.mjs";
+import { APPS, REPO_ROOT } from "../lib/project-config.mjs";
 
 /**
  * The commands, agents and skills under `.claude/` are also what Codex and OpenCode run (their
@@ -25,7 +25,10 @@ const CLAUDE_ONLY = [
   { re: /\b`?(?:Agent|Task|Skill)`?\s+tools?\b/i, instead: "delegate to the `<name>` subagent / load the `<name>` skill" },
 ];
 
-const ROOTS = [".claude/commands", ".claude/agents", ".claude/skills"];
+// A template's overlay (beside its backend) replaces some of these files in a generated project.
+const ROOTS = ["", ...APPS.map((app) => `${posix.join(posix.dirname(app.backend), "overlay")}/`)].flatMap((at) =>
+  ["commands", "agents", "skills"].map((kind) => `${at}.claude/${kind}`),
+);
 
 /** The text after a leading `---` frontmatter block, or the whole text when there is none. */
 export function bodyOf(text) {

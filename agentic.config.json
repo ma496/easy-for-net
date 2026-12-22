@@ -99,6 +99,8 @@
         "(^|/)Dockerfile$",
         "^docker-compose[^/]*\\.ya?ml$",
         "^docker/",
+        "^\\.github/",
+        "^scripts/tests/workflows\\.test\\.mjs$",
         "^\\.codex/",
         "^\\.opencode/",
         "^opencode\\.json$",

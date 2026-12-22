@@ -153,7 +153,7 @@ public class AgentLayerTests
     /// Tests that each template's agentic layer, laid out as the generator lays it out for each
     /// choice of harnesses (copied with the exclusions and only the harnesses asked for, the overlay
     /// applied, <c>harnesses.enabled</c> written, the manifest pruned, the namespace rewritten), has
-    /// the folders of exactly those harnesses, passes the project's own <c>agents:sync --check</c>,
+    /// the folders of exactly those harnesses, passes the project's own <c>agents:sync --check</c> and engine tests,
     /// and that no left-out skill reaches any harness.
     /// </summary>
     [Theory]
@@ -188,6 +188,17 @@ public class AgentLayerTests
 
             var (exitCode, output) = await RunAsync("node", ["scripts/agents-sync.mjs", "--check"], dir);
             Assert.True(exitCode == 0, output);
+
+            // the engine tests that read this layer run in the project too (its CI runs them), with the
+            // harnesses it has: once per template is enough, for the default choice
+            if (harness == "claude")
+            {
+                foreach (var suite in new[] { "agents-sync", "harness" })
+                {
+                    var (suiteExitCode, suiteOutput) = await RunAsync("node", ["scripts/test.mjs", suite], dir);
+                    Assert.True(suiteExitCode == 0, suiteOutput);
+                }
+            }
 
             var excluded = CreateProjectGenerator.AgentLayerExclusions(template);
             foreach (var skills in new[] { Path.Combine(dir, ".claude", "skills"), Path.Combine(dir, ".agents", "skills") }.Where(Directory.Exists))

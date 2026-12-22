@@ -15,7 +15,7 @@ import {
   toOpenCodeConfig,
   translatePermissions,
 } from "../lib/harness-config.mjs";
-import { config, REPO_ROOT } from "../lib/project-config.mjs";
+import { config, ENABLED_HARNESSES, REPO_ROOT } from "../lib/project-config.mjs";
 
 test("entries: a tool and its pattern, or a bare tool name", () => {
   assert.deepEqual(parseEntry("Bash(git status*)"), { tool: "Bash", pattern: "git status*" });
@@ -146,7 +146,7 @@ test("Claude settings: the denied MCP entries are generated, the hand-written on
   assert.ok(!claudeSettingsText(before, {}).endsWith("\n"), "a missing final newline stays missing");
 });
 
-test("every harness denies the same Redis tools: the one list in hooks.deniedMcpTools", () => {
+test("every enabled harness denies the same Redis tools: the one list in hooks.deniedMcpTools", () => {
   const denied = config.hooks.deniedMcpTools?.redis ?? [];
   assert.ok(denied.includes("set") && denied.includes("delete"), "the Redis writing tools are listed");
 
@@ -154,17 +154,21 @@ test("every harness denies the same Redis tools: the one list in hooks.deniedMcp
   const claude = settings.permissions.deny.filter((e) => e.startsWith("mcp__redis__")).map((e) => e.slice("mcp__redis__".length));
   assert.deepEqual(claude, denied);
 
-  const toml = readFileSync(join(REPO_ROOT, ".codex", "config.toml"), "utf8");
-  const codexLine = toml.split("[mcp_servers.redis]")[1].split("\n[")[0].match(/^disabled_tools = (\[.*\])$/m);
-  assert.ok(codexLine, ".codex/config.toml disables tools on the redis server");
-  assert.deepEqual(JSON.parse(codexLine[1]), denied);
+  if (ENABLED_HARNESSES.includes("codex")) {
+    const toml = readFileSync(join(REPO_ROOT, ".codex", "config.toml"), "utf8");
+    const codexLine = toml.split("[mcp_servers.redis]")[1].split("\n[")[0].match(/^disabled_tools = (\[.*\])$/m);
+    assert.ok(codexLine, ".codex/config.toml disables tools on the redis server");
+    assert.deepEqual(JSON.parse(codexLine[1]), denied);
+  }
 
-  const openCode = JSON.parse(readFileSync(join(REPO_ROOT, "opencode.json"), "utf8"));
-  const ocDenied = openCode.permissions.filter((r) => r.action.startsWith("redis_") && r.effect === "deny").map((r) => r.action.slice("redis_".length));
-  assert.deepEqual(ocDenied, denied);
-  // No later rule may allow one again: OpenCode applies the last match.
-  for (const tool of denied) {
-    const last = openCode.permissions.filter((r) => r.action === `redis_${tool}` || r.action === "*" || r.action === "redis_*").at(-1);
-    assert.equal(last.effect, "deny", tool);
+  if (ENABLED_HARNESSES.includes("opencode")) {
+    const openCode = JSON.parse(readFileSync(join(REPO_ROOT, "opencode.json"), "utf8"));
+    const ocDenied = openCode.permissions.filter((r) => r.action.startsWith("redis_") && r.effect === "deny").map((r) => r.action.slice("redis_".length));
+    assert.deepEqual(ocDenied, denied);
+    // No later rule may allow one again: OpenCode applies the last match.
+    for (const tool of denied) {
+      const last = openCode.permissions.filter((r) => r.action === `redis_${tool}` || r.action === "*" || r.action === "redis_*").at(-1);
+      assert.equal(last.effect, "deny", tool);
+    }
   }
 });

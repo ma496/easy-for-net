@@ -188,6 +188,10 @@ pnpm verify --autostart                   # only the gate steps your change reac
 pnpm audit:deps                           # known vulnerabilities in the npm and NuGet packages
 ```
 
+On GitHub, `.github/workflows/ci.yml` runs the gate on every pull request and on `main`, and
+`audit.yml` runs the dependency audit, weekly as well. Neither needs a secret. Commit the initial
+migration before the first push: the backend tests build their database from it, so CI fails without it.
+
 ## Build With AI Agents
 
 Describe a feature and the agents in `.claude/agents` build it the way the codebase expects:
