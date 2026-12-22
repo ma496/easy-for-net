@@ -68,7 +68,12 @@ public class LockoutSetting
 /// </summary>
 public class JwtSetting
 {
+    /// <summary>The signing key appsettings.json ships with; startup refuses it outside Development and Testing.</summary>
     public const string PlaceholderKey = "a long secret string used to sign jwts. usually set via matching environment variable.";
+    /// <summary>The issuer appsettings.json ships with; startup refuses it outside Development and Testing.</summary>
+    public const string PlaceholderIssuer = "the issuer of the jwt";
+    /// <summary>The audience appsettings.json ships with; startup refuses it outside Development and Testing.</summary>
+    public const string PlaceholderAudience = "the audience of the jwt";
 
     public string Key { get; set; } = null!;
     public string Issuer { get; set; } = null!;

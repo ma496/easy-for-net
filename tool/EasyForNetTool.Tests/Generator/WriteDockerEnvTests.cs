@@ -30,6 +30,8 @@ public class WriteDockerEnvTests
             Assert.Equal("localhost", values["DOMAIN"]);
             Assert.Equal("app", values["PLATFORM_SUBDOMAIN"]);
             Assert.Equal("https://app.localhost", values["PUBLIC_URL"]);
+            Assert.Equal("https://app.localhost", values["JWT_ISSUER"]);
+            Assert.Equal("https://app.localhost", values["JWT_AUDIENCE"]);
             Assert.Equal("https://{tenant}.localhost", values["TENANT_URL_TEMPLATE"]);
             Assert.Equal("demo_shop", values["POSTGRES_DB"]);
             Assert.Equal("demo_shop", values["POSTGRES_USER"]);
@@ -68,6 +70,8 @@ public class WriteDockerEnvTests
             Assert.Equal("demo-shop", values["PROD_PROJECT_NAME"]);
             Assert.Equal("localhost", values["DOMAIN"]);
             Assert.Equal("https://localhost", values["PUBLIC_URL"]);
+            Assert.Equal("https://localhost", values["JWT_ISSUER"]);
+            Assert.Equal("https://localhost", values["JWT_AUDIENCE"]);
             Assert.False(values.ContainsKey("TENANT_URL_TEMPLATE"));
             Assert.False(values.ContainsKey("PLATFORM_SUBDOMAIN"));
             Assert.Equal("demo_shop", values["POSTGRES_DB"]);

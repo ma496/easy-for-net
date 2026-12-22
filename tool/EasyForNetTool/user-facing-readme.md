@@ -278,8 +278,9 @@ so their other passages do not describe one turned on later. This is the setup f
 
 `docker-compose.prod.yml` runs the API, the web app, PostgreSQL, Redis and Caddy (HTTPS), serving the site
 at `<DOMAIN>` and redirecting `www.<DOMAIN>` to it. Its values come from the root `.env`, which was
-generated with random passwords, a JWT signing key, a random `SEED_ADMIN_PASSWORD` for the administrator
-and `DOMAIN=localhost`. It is git-ignored, so back it up. `.env.docker.example` documents every value.
+generated with random passwords, a JWT signing key, a random `SEED_ADMIN_PASSWORD` for the administrator,
+`DOMAIN=localhost` and the public URL as the JWT issuer and audience (`JWT_ISSUER`, `JWT_AUDIENCE`). It is
+git-ignored, so back it up. `.env.docker.example` documents every value.
 
 ```sh
 docker compose -f docker-compose.prod.yml --env-file .env up -d --build
@@ -289,6 +290,8 @@ Before deploying for real:
 
 - point a DNS A record for `<DOMAIN>` (and `www.<DOMAIN>`, if you want the redirect) at the server;
 - set `DOMAIN` and `PUBLIC_URL` (`https://<DOMAIN>`);
+- set `JWT_ISSUER` and `JWT_AUDIENCE` to the new `PUBLIC_URL`, or empty them to follow it (the API refuses
+  to start on the `appsettings.json` placeholders);
 - fill in the SMTP values;
 - set the site's public URL under **Admin → Settings → SEO**, so canonical and sitemap addresses use it.
 

@@ -893,8 +893,11 @@ deploy() {
   changes='[]'
   # The values, secrets among them, go to jq through its environment, not its arguments.
   set_env() { changes=$(printf '%s' "$changes" | ENV_KEY="$1" ENV_VALUE="$2" jq -c '. + [{key: env.ENV_KEY, value: env.ENV_VALUE, is_preview: false}]'); }
-  # Replaced every run: what the domain decides.
+  # Replaced every run: what the domain decides. The tokens' issuer and audience are the public URL,
+  # never appsettings.json's placeholders, which the API refuses to start with.
   set_env PUBLIC_URL "$url"
+  set_env JWT_ISSUER "$url"
+  set_env JWT_AUDIENCE "$url"
   if [ "$site_mode" != single ]; then
     set_env TENANT_URL_TEMPLATE "$tenant_template"
     set_env TENANTS_SERVICE "$(tenants_service "$app")"

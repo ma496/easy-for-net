@@ -83,6 +83,9 @@ services:
       ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD}
       Redis__InstanceName: ${REDIS_INSTANCE_NAME:-app:}
       Auth__Jwt__Key: ${JWT_KEY:?set JWT_KEY}
+      # The tokens' issuer and audience: the public URL unless set (the API refuses appsettings.json's placeholders)
+      Auth__Jwt__Issuer: ${JWT_ISSUER:-${PUBLIC_URL:?set PUBLIC_URL}}
+      Auth__Jwt__Audience: ${JWT_AUDIENCE:-${PUBLIC_URL:?set PUBLIC_URL}}
       # Passwords of the seeded administrators, applied only when the accounts are first created
       Seed__PlatformAdminPassword: ${SEED_ADMIN_PASSWORD:?set SEED_ADMIN_PASSWORD}
       Seed__TenantAdminPassword: ${SEED_ADMIN_PASSWORD}

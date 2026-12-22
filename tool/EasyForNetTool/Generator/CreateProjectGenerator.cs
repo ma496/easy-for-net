@@ -140,7 +140,7 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
     /// Writes the project's root <c>.env</c> - the values <c>docker-compose.prod.yml</c> reads - from
     /// the template's <c>.env.docker.example</c>, keeping its comments: the project's own Compose
     /// project, database and Redis key prefix, fresh random database, Redis and administrator
-    /// passwords and JWT signing key, <c>localhost</c> as the domain - the platform at
+    /// passwords and JWT signing key, the public URL as the JWT issuer and audience, <c>localhost</c> as the domain - the platform at
     /// <c>https://app.localhost</c> and each tenant at <c>https://{tenant}.localhost</c>, or, for a
     /// single-domain example (one with no <c>TENANT_URL_TEMPLATE=</c> line), the site at
     /// <c>https://localhost</c> - so the stack starts as generated, and the host ports the development
@@ -157,12 +157,13 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
         var content = await File.ReadAllTextAsync(examplePath);
         var singleDomain = !Regex.IsMatch(content, @"(?m)^TENANT_URL_TEMPLATE=");
         var snakeCaseProjectName = kebabCaseProjectName.Replace('-', '_');
+        var publicUrl = singleDomain ? "https://localhost" : "https://app.localhost";
         var values = new Dictionary<string, string>
         {
             ["PROD_PROJECT_NAME"] = kebabCaseProjectName,
             ["DOMAIN"] = "localhost",
             ["PLATFORM_SUBDOMAIN"] = "app",
-            ["PUBLIC_URL"] = singleDomain ? "https://localhost" : "https://app.localhost",
+            ["PUBLIC_URL"] = publicUrl,
             ["TENANT_URL_TEMPLATE"] = "https://{tenant}.localhost",
             ["POSTGRES_DB"] = snakeCaseProjectName,
             ["POSTGRES_USER"] = snakeCaseProjectName,
@@ -170,6 +171,9 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
             ["REDIS_PASSWORD"] = Secrets.Alphanumeric(32),
             ["REDIS_INSTANCE_NAME"] = $"{snakeCaseProjectName}:",
             ["JWT_KEY"] = Secrets.Base64(48),
+            // the tokens' issuer and audience: the public URL, never appsettings.json's placeholders
+            ["JWT_ISSUER"] = publicUrl,
+            ["JWT_AUDIENCE"] = publicUrl,
             // letters and digits only: a "#" could be read as the start of a comment by an env-file parser
             ["SEED_ADMIN_PASSWORD"] = Secrets.Alphanumeric(20),
             ["DEV_POSTGRES_PORT"] = ports.Postgres.ToString(),

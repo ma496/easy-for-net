@@ -165,6 +165,17 @@ for (const { name, dir, mode } of SHAPES) {
     }
   });
 
+  test(`${name}: both compose files hand the API a JWT issuer and audience, the public URL unless set`, () => {
+    for (const file of ["docker-compose.prod.yml", "docker-compose.coolify.yml"]) {
+      const text = readIn(dir, file);
+      assert.match(text, /^ {6}Auth__Jwt__Issuer: \$\{JWT_ISSUER:-\$\{PUBLIC_URL:\?set PUBLIC_URL\}\}$/m, file);
+      assert.match(text, /^ {6}Auth__Jwt__Audience: \$\{JWT_AUDIENCE:-\$\{PUBLIC_URL:\?set PUBLIC_URL\}\}$/m, file);
+    }
+    const values = Object.fromEntries([...readIn(dir, ".env.docker.example").matchAll(/^([A-Z_][A-Z0-9_]*)=(.*)$/gm)].map((m) => [m[1], m[2].trim()]));
+    assert.equal(values.JWT_ISSUER, "");
+    assert.equal(values.JWT_AUDIENCE, "");
+  });
+
   test(`${name}: .env.docker.example fills every value the production stack requires`, () => {
     const example = readIn(dir, ".env.docker.example");
     const values = Object.fromEntries([...example.matchAll(/^([A-Z_][A-Z0-9_]*)=(.*)$/gm)].map((m) => [m[1], m[2].trim()]));
@@ -805,6 +816,15 @@ test("the deploy sends the token and the passwords without putting one in curl's
   assert.ok(calls.some((c) => c.startsWith("jq ")) && calls.some((c) => c.startsWith("curl ")));
   assert.doesNotMatch(calls.join("\n"), /RANDSECRET|TOKENSECRET/);
   assert.doesNotMatch(printed, /RANDSECRET|TOKENSECRET/);
+});
+
+test("the deploy sets the tokens' issuer and audience to the site's URL", needsJq, () => {
+  const { status, output } = deployPhase();
+  assert.equal(status, 0, output);
+  const [, sent] = output.split("== sent\n");
+  assert.match(sent, /"key":"PUBLIC_URL","value":"https:\/\/example\.com"/);
+  assert.match(sent, /"key":"JWT_ISSUER","value":"https:\/\/example\.com"/);
+  assert.match(sent, /"key":"JWT_AUDIENCE","value":"https:\/\/example\.com"/);
 });
 
 test("a refused environment update says the status, not Coolify's answer", needsJq, () => {

@@ -264,7 +264,8 @@ so their other passages do not describe one turned on later. This is the setup f
 `docker-compose.prod.yml` runs the API, the web app, PostgreSQL, Redis and Caddy (HTTPS). The platform is
 served at `app.<DOMAIN>` (or `<PLATFORM_SUBDOMAIN>.<DOMAIN>`) and every tenant at `<identifier>.<DOMAIN>`.
 Its values come from the root `.env`, which was generated with random passwords, a JWT signing key, a
-random `SEED_ADMIN_PASSWORD` for the administrators and `DOMAIN=localhost`. It is git-ignored, so back it
+random `SEED_ADMIN_PASSWORD` for the administrators, `DOMAIN=localhost` and the public URL as the JWT
+issuer and audience (`JWT_ISSUER`, `JWT_AUDIENCE`). It is git-ignored, so back it
 up. `.env.docker.example` documents every value.
 
 ```sh
@@ -276,6 +277,8 @@ Before deploying for real:
 - point two DNS A records at the server: the platform's host (`app.<DOMAIN>` by default) and `*.<DOMAIN>`;
 - set `DOMAIN`, `PLATFORM_SUBDOMAIN`, `PUBLIC_URL` (`https://<PLATFORM_SUBDOMAIN>.<DOMAIN>`) and
   `TENANT_URL_TEMPLATE` (`https://{tenant}.<DOMAIN>`);
+- set `JWT_ISSUER` and `JWT_AUDIENCE` to the new `PUBLIC_URL`, or empty them to follow it (the API refuses
+  to start on the `appsettings.json` placeholders);
 - fill in the SMTP values.
 
 Caddy obtains an HTTP-01 certificate per host on demand: the platform's at startup, and each tenant's on

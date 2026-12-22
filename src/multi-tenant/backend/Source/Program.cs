@@ -31,6 +31,15 @@ if (!bld.Environment.IsDevelopment() &&
 {
     throw new InvalidOperationException("Auth:Jwt:Key must be supplied through secure configuration outside development and testing.");
 }
+// appsettings.json ships a placeholder issuer and audience; a deployment names its own (the production
+// stacks pass JWT_ISSUER and JWT_AUDIENCE, the public URL unless set, as Auth__Jwt__Issuer / Auth__Jwt__Audience).
+if (!bld.Environment.IsDevelopment() &&
+    !bld.Environment.IsEnvironment("Testing") &&
+    (bld.Configuration["Auth:Jwt:Issuer"] == JwtSetting.PlaceholderIssuer ||
+     bld.Configuration["Auth:Jwt:Audience"] == JwtSetting.PlaceholderAudience))
+{
+    throw new InvalidOperationException("Auth:Jwt:Issuer and Auth:Jwt:Audience must be supplied through configuration outside development and testing.");
+}
 // The local administrators' password is published in AGENTS.md, so a deployment must seed with its own
 // (the production stacks pass SEED_ADMIN_PASSWORD as Seed__PlatformAdminPassword / Seed__TenantAdminPassword).
 if (!bld.Environment.IsDevelopment() &&
