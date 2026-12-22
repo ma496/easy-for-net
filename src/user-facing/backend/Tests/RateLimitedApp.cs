@@ -5,8 +5,8 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 namespace Backend.Tests;
 
 /// <summary>
-/// A second host of the application, with low rate limits, for the tests that need the limiter to
-/// refuse. Its tests derive from <see cref="RateLimitedAppTestsBase"/>.
+/// A second host of the application, with low rate limits and the account lockout on, for the tests that
+/// need the limiter or the lockout to refuse. Its tests derive from <see cref="RateLimitedAppTestsBase"/>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -79,6 +79,19 @@ public sealed class RateLimitedApp : App
     /// </summary>
     public const int PublicPermitLimit = GlobalPermitLimit + 5;
 
+    /// <summary>
+    /// The account lockout's threshold this host runs with (<c>Auth:Lockout:Threshold</c>), which the main
+    /// host leaves at the Testing default of no lockout. The lockout tests run here because this collection
+    /// runs alone, so a burst they send is the only one the account sees.
+    /// </summary>
+    public const int LockoutThreshold = 5;
+
+    /// <summary>The first lockout's length, in minutes, this host runs with.</summary>
+    public const int LockoutFirstBackoffMinutes = 1;
+
+    /// <summary>The longest lockout, in minutes, this host runs with.</summary>
+    public const int LockoutMaxBackoffMinutes = 15;
+
     /// <summary>Nothing to restore: the database is the one <see cref="App"/> prepared.</summary>
     protected override ValueTask PreSetupAsync() => ValueTask.CompletedTask;
 
@@ -104,6 +117,9 @@ public sealed class RateLimitedApp : App
         a.UseSetting("RateLimit:Upload:TokenLimit", Invariant(UploadTokenLimit));
         a.UseSetting("RateLimit:Upload:TokensPerPeriod", Invariant(1));
         a.UseSetting("RateLimit:Upload:ReplenishmentPeriodSeconds", Invariant(WindowMinutes * 60));
+        a.UseSetting("Auth:Lockout:Threshold", Invariant(LockoutThreshold));
+        a.UseSetting("Auth:Lockout:FirstBackoffMinutes", Invariant(LockoutFirstBackoffMinutes));
+        a.UseSetting("Auth:Lockout:MaxBackoffMinutes", Invariant(LockoutMaxBackoffMinutes));
     }
 
     /// <summary>

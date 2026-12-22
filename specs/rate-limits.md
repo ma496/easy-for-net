@@ -1,5 +1,5 @@
 Rate-limit sign-in, account email and heavy endpoints per visitor, and lock an account out for a while after repeated failed sign-ins
-Status: building
+Status: done
 
 Today the API has one global limiter, 300 requests a minute per signed-in user or IP address. Behind
 Coolify's Traefik, every anonymous request reaches the API from the same proxy address, so all

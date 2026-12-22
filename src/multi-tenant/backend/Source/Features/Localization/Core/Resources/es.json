@@ -274,6 +274,7 @@
       "editionInUse": "Esta edición no se puede eliminar mientras haya inquilinos en ella.",
       "sessionStoreUnavailable": "El servicio de sesiones no está disponible temporalmente. Inténtalo de nuevo en un momento.",
       "tooManyRequests": "Demasiadas solicitudes. Espere un momento e inténtelo de nuevo.",
+      "accountLockedOut": "Esta cuenta está bloqueada temporalmente tras demasiados intentos fallidos de inicio de sesión. También puede restablecer su contraseña para desbloquearla.",
       "settingNotFound": "Configuración no encontrada.",
       "settingPropertyUnknown": "Esta configuración no tiene esa propiedad.",
       "settingPropertyInvalid": "El valor no es válido para esta propiedad de la configuración.",
@@ -497,6 +498,7 @@
         "ownTenant": "¿Quieres tu propio inquilino?",
         "createTenant": "Crea uno",
         "tooManyRequestsTitle": "Demasiados intentos",
+        "lockedOutTitle": "Cuenta bloqueada temporalmente",
         "retryInSeconds": "Inténtelo de nuevo en ${seconds} s",
         "retryInMinutes": "Inténtelo de nuevo en ${minutes} min",
         "retryReady": "Ya puede intentar iniciar sesión de nuevo."

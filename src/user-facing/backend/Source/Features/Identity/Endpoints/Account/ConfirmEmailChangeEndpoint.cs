@@ -25,6 +25,7 @@ namespace Backend.Features.Identity.Endpoints.Account;
 /// </remarks>
 sealed class ConfirmEmailChangeEndpoint(ITokenService tokenService,
                                         ISessionRevocationService sessionRevocationService,
+                                        IAccountLockoutService accountLockoutService,
                                         AppDbContext dbContext)
     : Endpoint<ConfirmEmailChangeRequest, EmptyResponse>
 {
@@ -87,6 +88,10 @@ sealed class ConfirmEmailChangeEndpoint(ITokenService tokenService,
                 // Taken between the check above and this write; the transaction rolls back with the token.
                 this.ThrowError(ErrorCodes.EmailAlreadyExists);
             }
+
+            // The account's sign-in address changed hands to a proven mailbox, so a lockout earned under the old
+            // one ends with it - in SQL, in the same transaction, rather than from the row loaded above.
+            await accountLockoutService.ClearAsync(user.Id, cancellationToken);
 
             await transaction.CommitAsync(cancellationToken);
         }

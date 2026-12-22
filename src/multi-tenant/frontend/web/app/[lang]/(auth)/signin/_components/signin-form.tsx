@@ -1,10 +1,10 @@
 'use client'
 import * as Yup from 'yup'
 import { useTranslation } from '@/i18n'
-import { Formik, Form } from 'formik'
+import { Formik, Form, useFormikContext } from 'formik'
 import { FormInput, FormPasswordInput } from '@/components/ui/form'
 import { User, Lock, AlertCircle, AlertTriangle, Building2, Clock } from 'lucide-react'
-import { useState, useEffect, ReactNode } from 'react'
+import { useState, useEffect, useCallback, ReactNode } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useTokenMutation, useLazyGetUserInfoQuery, useResendVerifyEmailMutation } from '@/store/api/identity'
 import { TenantStatus } from '@/store/api/tenancy'
@@ -14,6 +14,7 @@ import { useLocalizedRouter, useRetryCountdown, retryWait } from '@/hooks'
 import { apiErrorAlert, cn, getErrorCode, getErrorReason, getRetryAfterSeconds, pathOnOrigin, resolvePlatformLanding, successToast } from '@/lib/utils'
 import { enterSignedIn, isValidRedirectPath } from '@/lib/utils/redirect'
 import type { HostTenant } from '@/lib/server/host-tenant'
+import { shouldClearRetryOnUsernameChange, type SigninRetry } from './signin-retry'
 
 /** Props for SigninForm: what the visitor's host names, fetched on the server by the page. */
 interface SigninFormProps {
@@ -39,17 +40,6 @@ const SigninNotice = ({ title, message, action }: SigninNoticeProps) => (
   </div>
 )
 
-/**
- * A sign-in the API refused for now (429): which refusal, the message it sent, when the wait ends
- * (`null` when it named none), and the username it was for.
- */
-interface SigninRetry {
-  code: 'tooManyRequests' | 'accountLockedOut'
-  message: string
-  until: number | null
-  username?: string
-}
-
 /** Props for the inline notice that says a sign-in was refused for now. */
 interface SigninRetryNoticeProps {
   title: string
@@ -67,6 +57,27 @@ const SigninRetryNotice = ({ title, message }: SigninRetryNoticeProps) => (
   </div>
 )
 
+/** Props for the watcher that ends a lockout notice once the username names another account. */
+interface RetryUsernameWatchProps {
+  retry: SigninRetry | null
+  onClear: () => void
+}
+
+/**
+ * Renders nothing: watches the form's username and ends the refusal on screen when editing it names
+ * another account (`shouldClearRetryOnUsernameChange`). Lives inside Formik to read its values.
+ */
+const RetryUsernameWatch = ({ retry, onClear }: RetryUsernameWatchProps) => {
+  const { values } = useFormikContext<{ username: string }>()
+  const username = values.username
+
+  useEffect(() => {
+    if (shouldClearRetryOnUsernameChange(retry, username)) onClear()
+  }, [retry, username, onClear])
+
+  return null
+}
+
 /**
  * Interactive client-side form that authenticates a user with username/password and routes them to the appropriate landing page.
  * The host decides the tenant: on a tenant's own address the heading names that tenant and a sign-in starts a session in it,
@@ -74,7 +85,7 @@ const SigninRetryNotice = ({ title, message }: SigninRetryNoticeProps) => (
  * address instead. A host that names no tenant shows that, with a link to the main site, rather than a form that cannot succeed;
  * a suspended tenant keeps the form but cannot be signed in to. When the host could not be asked, the platform copy shows and
  * the form works as usual. Manages a verification-message sub-state with a resend-email countdown for accounts whose email is not
- * yet verified, and a rate-limit refusal (429) shown inline, the submit button counting down its `Retry-After` until it may be
+ * yet verified, and a rate-limit or lockout refusal (429) shown inline, the submit button counting down its `Retry-After` until it may be
  * tried again.
  */
 export const SigninForm = ({ hostTenant }: SigninFormProps) => {
@@ -111,6 +122,10 @@ export const SigninForm = ({ hostTenant }: SigninFormProps) => {
     setRetry(null)
     setRetryAnnouncement(t('page.auth.signin.retryReady') || 'You can try signing in again.')
   })
+  const clearRetry = useCallback(() => {
+    setRetry(null)
+    stopRetryCountdown()
+  }, [stopRetryCountdown])
 
   useEffect(() => {
     let timer: NodeJS.Timeout
@@ -149,9 +164,14 @@ export const SigninForm = ({ hostTenant }: SigninFormProps) => {
         const seconds = getRetryAfterSeconds(tokenRes.error)
         setShowResendLink(false)
         setIsHostRequired(false)
+        const isLockedOut = code === 'accountLockedOut'
         setRetry({
-          code: code === 'accountLockedOut' ? 'accountLockedOut' : 'tooManyRequests',
-          message: getErrorReason(tokenRes.error) || t('error.429.message') || 'Too many requests. Please wait a moment and try again.',
+          code: isLockedOut ? 'accountLockedOut' : 'tooManyRequests',
+          message:
+            getErrorReason(tokenRes.error) ||
+            (isLockedOut
+              ? t('error.server.accountLockedOut') || 'This account is temporarily locked after too many failed sign-in attempts. You can also reset your password to unlock it.'
+              : t('error.429.message') || 'Too many requests. Please wait a moment and try again.'),
           until: seconds === null ? null : startRetryCountdown(seconds),
           username: values.username,
         })
@@ -309,7 +329,13 @@ export const SigninForm = ({ hostTenant }: SigninFormProps) => {
               required={true}
             />
 
-            {retry && <SigninRetryNotice title={t('page.auth.signin.tooManyRequestsTitle') || 'Too many attempts'} message={retry.message} />}
+            <RetryUsernameWatch retry={retry} onClear={clearRetry} />
+            {retry && (
+              <SigninRetryNotice
+                title={retry.code === 'accountLockedOut' ? t('page.auth.signin.lockedOutTitle') || 'Account temporarily locked' : t('page.auth.signin.tooManyRequestsTitle') || 'Too many attempts'}
+                message={retry.message}
+              />
+            )}
 
             {showResendLink && (
               <div role="alert" className="flex items-start gap-3 rounded-lg border border-danger/30 bg-danger/10 p-4 text-sm">

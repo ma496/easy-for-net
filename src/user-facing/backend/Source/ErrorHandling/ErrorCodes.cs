@@ -37,6 +37,7 @@ public static class ErrorCodes
     public static readonly ErrorCode RoleNameAlreadyExists = new("roleNameAlreadyExists");
     public static readonly ErrorCode SessionStoreUnavailable = new("sessionStoreUnavailable");
     public static readonly ErrorCode TooManyRequests = new("tooManyRequests");
+    public static readonly ErrorCode AccountLockedOut = new("accountLockedOut");
     public static readonly ErrorCode SettingNotFound = new("settingNotFound");
     public static readonly ErrorCode SettingPropertyUnknown = new("settingPropertyUnknown");
     public static readonly ErrorCode SettingPropertyInvalid = new("settingPropertyInvalid");

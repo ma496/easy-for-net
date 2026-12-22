@@ -1,3 +1,4 @@
+using System.Globalization;
 using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Sessions;
 using Backend.Features.Settings.Core;
@@ -9,9 +10,16 @@ namespace Backend.Features.Identity.Endpoints.Account;
 /// Anonymous POST endpoint that authenticates a user by username/email and password and
 /// issues a JWT access/refresh token pair along with a refresh-token cookie.
 /// </summary>
+/// <remarks>
+/// Wrong passwords lock the account out for a growing back-off (<see cref="IAccountLockoutService"/>):
+/// every attempt is counted before its password is verified, and while the lockout lasts (or past the
+/// threshold) the endpoint answers 429 <c>accountLockedOut</c> with <c>Retry-After</c> without verifying
+/// it. The right password clears the count.
+/// </remarks>
 sealed class TokenEndpoint(IUserService userService,
                            ISessionIssuer sessionIssuer,
                            ISettingProvider settingProvider,
+                           IAccountLockoutService accountLockoutService,
                            IOptions<AuthSetting> authSetting) : Endpoint<TokenRequest, TokenResponse>
 {
     public override void Configure()
@@ -27,11 +35,33 @@ sealed class TokenEndpoint(IUserService userService,
         var user = await (!req.IsEmail ? userService.GetByUsernameAsync(req.Username) : userService.GetByEmailAsync(req.Email));
         var errorCode = !req.IsEmail ? ErrorCodes.InvalidUsernamePassword : ErrorCodes.InvalidEmailPassword;
         if (user == null)
+        {
+            // One password hash is still verified, so an unknown name is refused in the time a known
+            // account's wrong password is.
+            await accountLockoutService.VerifyAgainstUnknownAccountAsync(req.Password, c);
             this.ThrowError(errorCode);
+        }
+
+        // The attempt is counted before its password is verified, and refused unverified while the account
+        // is locked out or once a burst has gone past the threshold, so guessing gets nowhere however many
+        // requests arrive at once. The wait goes in Retry-After alone; the message names none.
+        if (await accountLockoutService.ReserveAttemptAsync(user.Id, c) is { } remaining)
+        {
+            HttpContext.Response.Headers.RetryAfter =
+                RateLimitRejection.RetryAfterSeconds(remaining).ToString(CultureInfo.InvariantCulture);
+            this.ThrowError(ErrorCodes.AccountLockedOut, StatusCodes.Status429TooManyRequests);
+        }
 
         var result = await userService.ValidatePasswordAsync(user, req.Password);
         if (!result)
+        {
+            await accountLockoutService.RecordFailureAsync(user.Id, c);
             this.ThrowError(errorCode);
+        }
+
+        // The right password ends the run of failures (its own reserved attempt included) whatever is refused below: an inactive account or
+        // an unverified email is not a guess.
+        await accountLockoutService.ClearAsync(user.Id, c);
 
         if (!user.IsActive)
             this.ThrowError(ErrorCodes.UserNotActive);

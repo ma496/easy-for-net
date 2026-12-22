@@ -274,6 +274,7 @@
       "editionInUse": "该版本下仍有租户，无法删除。",
       "sessionStoreUnavailable": "会话服务暂时不可用，请稍后重试。",
       "tooManyRequests": "请求过多，请稍候再试。",
+      "accountLockedOut": "由于登录失败次数过多，此账户已被暂时锁定。您也可以重置密码以解锁。",
       "settingNotFound": "未找到该设置。",
       "settingPropertyUnknown": "此设置没有该属性。",
       "settingPropertyInvalid": "该值对此设置属性无效。",
@@ -497,6 +498,7 @@
         "ownTenant": "想要自己的租户？",
         "createTenant": "创建一个",
         "tooManyRequestsTitle": "尝试次数过多",
+        "lockedOutTitle": "账户已暂时锁定",
         "retryInSeconds": "${seconds} 秒后重试",
         "retryInMinutes": "${minutes} 分钟后重试",
         "retryReady": "您现在可以重新尝试登录。"

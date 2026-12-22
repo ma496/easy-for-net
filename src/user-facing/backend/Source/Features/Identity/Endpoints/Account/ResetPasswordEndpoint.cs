@@ -17,6 +17,7 @@ sealed class ResetPasswordEndpoint(ITokenService tokenService,
                                    IUserService userService,
                                    IPasswordHasher passwordHasher,
                                    ISessionRevocationService sessionRevocationService,
+                                   IAccountLockoutService accountLockoutService,
                                    AppDbContext dbContext)
     : Endpoint<ResetPasswordRequest>
 {
@@ -54,6 +55,10 @@ sealed class ResetPasswordEndpoint(ITokenService tokenService,
         {
             this.ThrowError(ErrorCodes.InvalidToken);
         }
+        // Proving the mailbox ends a lockout and the run of failures before it, so a locked-out person can
+        // get back in at once. Written in SQL inside the transaction: UpdateAsync never writes the lockout
+        // columns, so a concurrent sign-in's count is not overwritten from the row loaded here.
+        await accountLockoutService.ClearAsync(user.Id, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
         await sessionRevocationService.RevokeUserAsync(user.Id, cancellationToken);

@@ -16,12 +16,24 @@ public class IdentityFeature : IFeature
         // configure settings
         services.AddOptions<AuthSetting>()
             .Bind(configuration.GetRequiredSection("Auth"))
+            // Under Testing an unset threshold is no lockout, as an unset rate limit is no limit
+            // (LockoutSetting.Threshold says why).
+            .PostConfigure<IHostEnvironment>((setting, environment) =>
+            {
+                if (environment.IsEnvironment("Testing") && configuration[LockoutSetting.ThresholdKey] is null)
+                {
+                    setting.Lockout.Threshold = int.MaxValue;
+                }
+            })
             .Validate(setting => setting.Jwt is not null && setting.Jwt.Key?.Length >= 32,
                 "The JWT signing key must contain at least 32 characters.")
             .Validate(setting => setting.Jwt is not null && !string.IsNullOrWhiteSpace(setting.Jwt.Issuer) && !string.IsNullOrWhiteSpace(setting.Jwt.Audience),
                 "JWT issuer and audience are required.")
             .Validate(setting => setting.AccessTokenValidity > 0 && setting.RefreshTokenValidity > 0,
                 "Authentication token lifetimes must be positive.")
+            .Validate(setting => setting.Lockout is { Threshold: >= 1, FirstBackoffMinutes: >= 1 } lockout
+                                 && lockout.MaxBackoffMinutes >= lockout.FirstBackoffMinutes,
+                "Auth:Lockout needs a Threshold and a FirstBackoffMinutes of at least 1, and a MaxBackoffMinutes no shorter than FirstBackoffMinutes.")
             .ValidateOnStart();
         
         // configure services
@@ -30,6 +42,7 @@ public class IdentityFeature : IFeature
         services.AddScoped<IPermissionService, PermissionService>();
         services.AddScoped<ICurrentUserService, CurrentUserService>();
         services.AddScoped<IAuthTokenService, AuthTokenService>();
+        services.AddScoped<IAccountLockoutService, AccountLockoutService>();
         services.AddScoped<IPasswordHasher, PasswordHasher>();
         services.AddScoped<ITokenService, TokenService>();
         services.AddScoped<IAccountMailJob, AccountMailJob>();

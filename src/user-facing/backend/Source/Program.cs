@@ -339,6 +339,7 @@ app.UseFastEndpoints(
                {
                    400 => "Validation Error",
                    404 => "Not Found",
+                   429 => "Too Many Requests",
                    _ => "One or more errors occurred!"
                };
            });

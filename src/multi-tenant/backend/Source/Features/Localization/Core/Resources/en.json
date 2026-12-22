@@ -274,6 +274,7 @@
       "editionInUse": "This edition cannot be deleted while tenants are on it.",
       "sessionStoreUnavailable": "The session service is temporarily unavailable. Please try again in a moment.",
       "tooManyRequests": "Too many requests. Please wait a moment and try again.",
+      "accountLockedOut": "This account is temporarily locked after too many failed sign-in attempts. You can also reset your password to unlock it.",
       "settingNotFound": "Setting not found.",
       "settingPropertyUnknown": "This setting has no such property.",
       "settingPropertyInvalid": "The value is not valid for this setting property.",
@@ -497,6 +498,7 @@
         "ownTenant": "Want your own tenant?",
         "createTenant": "Create one",
         "tooManyRequestsTitle": "Too many attempts",
+        "lockedOutTitle": "Account temporarily locked",
         "retryInSeconds": "Try again in ${seconds}s",
         "retryInMinutes": "Try again in ${minutes} min",
         "retryReady": "You can try signing in again."

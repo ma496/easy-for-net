@@ -79,7 +79,14 @@ public class UserService(AppDbContext dbContext,
 
     public async Task UpdateAsync(User user)
     {
-        dbContext.Users.Update(user);
+        var entry = dbContext.Users.Update(user);
+
+        // Update marks every column modified, and the lockout columns change under a loaded row whenever
+        // the account signs in: writing them back from here could restore a count or lift a lockout. They
+        // are written in SQL alone (IAccountLockoutService), never through this method.
+        entry.Property(u => u.AccessFailedCount).IsModified = false;
+        entry.Property(u => u.LockoutEnd).IsModified = false;
+        entry.Property(u => u.ConsecutiveLockouts).IsModified = false;
         await dbContext.SaveChangesAsync();
     }
 

@@ -227,8 +227,11 @@ Worth knowing before changing the fixtures, because each of these is load-bearin
   `PasswordHasherTests` still pins the production parameters.
 - No Hangfire worker runs under `Testing`, so enqueued jobs are stored but never executed — assert
   on what the endpoint wrote, not on a job's effect.
-- Under `Testing`, `Program.cs` drops the log level to `Warning` and lifts the request rate limit.
-  A test that needs the limiter to refuse derives from `RateLimitedAppTestsBase` instead: it runs on
+- Under `Testing`, `Program.cs` drops the log level to `Warning` and lifts the request rate limit,
+  and the account lockout's `Auth:Lockout:Threshold` is effectively off (`int.MaxValue`) unless
+  configuration sets it: every sign-in attempt is counted before its password is verified, so the
+  suite's concurrent sign-ins as the seeded accounts would otherwise lock them out.
+  A test that needs the limiter or the lockout to refuse derives from `RateLimitedAppTestsBase` instead: it runs on
   `RateLimitedApp`, a second host on the same database with low limits set in code
   (`RateLimitedApp.GlobalPermitLimit`, a 60-minute window). Its collection, `RateLimited`, disables
   parallelization, so xUnit runs it after every parallel collection, one class at a time: starting
@@ -237,7 +240,8 @@ Worth knowing before changing the fixtures, because each of these is load-bearin
   counts the commands it sends, for a test that a path does no database work. Each test exhausts a partition of its own — an account it created
   (`SignInAsNewAccountAsync`) or an address of its own (`FromAddress(client, NewClientAddress())`);
   a request naming no address gets a fresh one. A new policy's low figure goes in
-  `RateLimitedApp.ConfigureApp`.
+  `RateLimitedApp.ConfigureApp`, as the lockout's figures do (`RateLimitedApp.LockoutThreshold`; the
+  lockout tests read them from the host's `IOptions<AuthSetting>` and lock only accounts they created).
   Both defaults are in code rather than in `appsettings.Testing.json`, because that file is not in
   source control.
 

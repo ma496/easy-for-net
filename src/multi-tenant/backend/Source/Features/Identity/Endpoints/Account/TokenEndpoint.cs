@@ -1,3 +1,4 @@
+using System.Globalization;
 using Backend.Features.Tenancy.Core;
 using Backend.Features.Tenancy.Core.Hosting;
 using Backend.Features.Identity.Core;
@@ -37,6 +38,12 @@ namespace Backend.Features.Identity.Endpoints.Account;
 /// Naming a tenant needs a membership of it whatever the account's tier. The platform tier is no
 /// standing inside a tenant: a platform account works in one only once it has been made a member.
 /// </para>
+/// <para>
+/// Wrong passwords lock the account out for a growing back-off (<see cref="IAccountLockoutService"/>):
+/// every attempt is counted before its password is verified, and while the lockout lasts (or past the
+/// threshold) the endpoint answers 429 <c>accountLockedOut</c> with <c>Retry-After</c> without verifying
+/// it, platform accounts included. The right password clears the count.
+/// </para>
 /// </remarks>
 sealed class TokenEndpoint(IUserService userService,
                            AppDbContext dbContext,
@@ -44,6 +51,7 @@ sealed class TokenEndpoint(IUserService userService,
                            ITenantHostResolver tenantHostResolver,
                            ISessionIssuer sessionIssuer,
                            ISettingProvider settingProvider,
+                           IAccountLockoutService accountLockoutService,
                            IOptions<AuthSetting> authSetting) : Endpoint<TokenRequest, TokenResponse>
 {
     public override void Configure()
@@ -59,11 +67,33 @@ sealed class TokenEndpoint(IUserService userService,
         var user = await (!req.IsEmail ? userService.GetByUsernameAsync(req.Username) : userService.GetByEmailAsync(req.Email));
         var errorCode = !req.IsEmail ? ErrorCodes.InvalidUsernamePassword : ErrorCodes.InvalidEmailPassword;
         if (user == null)
+        {
+            // One password hash is still verified, so an unknown name is refused in the time a known
+            // account's wrong password is.
+            await accountLockoutService.VerifyAgainstUnknownAccountAsync(req.Password, c);
             this.ThrowError(errorCode);
+        }
+
+        // The attempt is counted before its password is verified, and refused unverified while the account
+        // is locked out or once a burst has gone past the threshold, so guessing gets nowhere however many
+        // requests arrive at once. The wait goes in Retry-After alone; the message names none.
+        if (await accountLockoutService.ReserveAttemptAsync(user.Id, c) is { } remaining)
+        {
+            HttpContext.Response.Headers.RetryAfter =
+                RateLimitRejection.RetryAfterSeconds(remaining).ToString(CultureInfo.InvariantCulture);
+            this.ThrowError(ErrorCodes.AccountLockedOut, StatusCodes.Status429TooManyRequests);
+        }
 
         var result = await userService.ValidatePasswordAsync(user, req.Password);
         if (!result)
+        {
+            await accountLockoutService.RecordFailureAsync(user.Id, c);
             this.ThrowError(errorCode);
+        }
+
+        // The right password ends the run of failures (its own reserved attempt included) whatever is refused below: an inactive account, a
+        // tenant it cannot enter or an unverified email is not a guess.
+        await accountLockoutService.ClearAsync(user.Id, c);
 
         // A globally deactivated account is refused here, before any membership is read, so no session is
         // established for it in any tenant and the memberships it holds are neither read for authorization

@@ -37,6 +37,26 @@ public class User : AuditableEntity<Guid>, IHasNormalizedProperties, ISystemCrea
     /// </summary>
     public Guid SecurityStamp { get; set; }
 
+    /// <summary>
+    /// Wrong passwords given for the account since its last successful sign-in or its last lockout,
+    /// whichever came later. Reaching the configured threshold locks the account and resets the count
+    /// to 0. Incremented in SQL, never read-modify-write, so concurrent failures all count.
+    /// </summary>
+    public int AccessFailedCount { get; set; }
+
+    /// <summary>
+    /// The UTC time a lockout ends. While it is in the future, sign-in is refused before the password
+    /// is checked. <c>null</c>, or a time in the past, when the account is not locked out.
+    /// </summary>
+    public DateTime? LockoutEnd { get; set; }
+
+    /// <summary>
+    /// Lockouts in a row since the last successful sign-in or password reset. The next lockout's
+    /// back-off doubles with each one (capped), which is why it is kept apart from
+    /// <see cref="AccessFailedCount"/>, reset at every lockout.
+    /// </summary>
+    public int ConsecutiveLockouts { get; set; }
+
     public ICollection<UserRole> UserRoles { get; set; } = [];
     public ICollection<AuthToken> AuthTokens { get; set; } = [];
     public ICollection<Token> Tokens { get; set; } = [];

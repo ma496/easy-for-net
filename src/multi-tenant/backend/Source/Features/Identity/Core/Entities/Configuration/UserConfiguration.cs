@@ -40,6 +40,13 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         // (two accounts may ask for the same one, or one could squat it), the "address taken" check
         // reads EmailNormalized, and a confirmation finds its account through the token.
 
+        // The lockout columns are read by the user's key alone, so they carry no index; their database
+        // defaults give existing rows an unlocked account with no failures counted.
+        builder.Property(u => u.AccessFailedCount)
+            .HasDefaultValue(0);
+        builder.Property(u => u.ConsecutiveLockouts)
+            .HasDefaultValue(0);
+
         builder.Property(u => u.IsPlatform)
             .HasDefaultValue(false);
     }
