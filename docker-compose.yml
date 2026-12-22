@@ -13,7 +13,7 @@
 # both run under one Compose project name.
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:19-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${DEV_POSTGRES_USER:-postgres}
