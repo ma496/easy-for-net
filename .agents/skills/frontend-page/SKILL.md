@@ -21,6 +21,21 @@ client parts. Dynamic segments are folders, and a screen about one record puts t
 component shared by several screens of one group sits in the group's own `_components/`
 (`(app)/(tenancy)/_components/feature-value-editor.tsx`).
 
+**Every screen goes inside `(app)` or `(auth)`, never in a folder directly under `app/[lang]`.** The
+only routed folder there is the `[...missing]` catch-all, which calls `notFound()` for a URL that
+matches no screen. `App` tells it apart by the root layout's active segment, since every real screen's
+segment is a route group (`isUnmatchedRouteSegment` in `lib/utils/unmatched-route.ts`). It renders
+that 404 view at once, without waiting for the account info and without running its redirect guards,
+so the server reaches the `notFound()`. A screen placed directly under `app/[lang]` would be taken for
+the catch-all and skip both. `lib/utils/unmatched-route.test.ts` fails if one appears.
+
+**No loading boundary above a page.** Put no `loading.tsx` on `[lang]` and no `<Suspense>` in the root
+layout or `ProviderComponent`. A screen's loading state goes in its route group's own `loading.tsx`
+(`(app)/loading.tsx` renders `<AppLoading fill="content" />`, sized to the shell's content column).
+`notFound()` answers 404 only if nothing above the page has started the response. Once a boundary
+above it has started the stream, the 404 view ships as a 200 with `noindex`, a soft 404.
+`app/[lang]/[...missing]/missing-page.test.ts` checks both.
+
 ## The page component (server)
 
 `page.tsx` is a **server** component. It awaits `params`, resolves the title with

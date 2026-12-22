@@ -188,6 +188,8 @@ AllowAnonymous();
 - `Public` — an anonymous read the web server makes for every page (`localization/*`, `seo/resolve`, `seo/robots`, `account/signup-status`); it is
   exempt from the global limit, so use it only for such reads, and only when they are cheap (a file
   download or an uncached full-table read stays under the global limit).
+- `CspReport` — the browser's CSP violation reports (`security/csp-report`), 30 a minute per
+  address and inside the global limit, since each one writes a log line.
 - The `export` limit is not a policy and is never opted into: `ExportRateLimitProcessor` counts every
   `ListRequestDto` request with `All = true` (its limiter is the keyed service
   `RateLimitPolicies.ExportLimiterKey`), so a new list endpoint is covered by itself.

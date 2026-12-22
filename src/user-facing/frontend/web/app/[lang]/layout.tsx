@@ -1,6 +1,8 @@
 import { ProviderComponent, TranslationProvider, LocaleGuard, ThemeScript, TranslationReloader } from '@/components/layouts'
+import { headers } from 'next/headers'
 import { Inter, Instrument_Serif, JetBrains_Mono } from 'next/font/google'
 import { getDictionary, i18nConfig, type Locale, getServerTranslation } from '@/i18n'
+import { NONCE_HEADER } from '@/lib/security/content-security-policy'
 
 import 'react-perfect-scrollbar/dist/css/styles.css'
 import '../../styles/tailwind.css'
@@ -40,13 +42,15 @@ export default async function RootLayout({
   params: Promise<{ lang: string }>
 }) {
   const { lang } = await params
+  // The proxy's per-request CSP nonce (see proxy.ts); absent on a request that is not an HTML page.
+  const nonce = (await headers()).get(NONCE_HEADER) ?? undefined
   const dictionary = await getDictionary(lang as Locale)
   const servedLanguage = dictionary.languages.find((language) => language.code === dictionary.culture)
 
   return (
     <html lang={lang} dir={servedLanguage?.isRtl ? 'rtl' : 'ltr'} data-scroll-behavior="smooth" suppressHydrationWarning={true}>
       <head>
-        <ThemeScript />
+        <ThemeScript nonce={nonce} />
       </head>
       <body className={`${inter.variable} ${instrumentSerif.variable} ${jetBrainsMono.variable}`} suppressHydrationWarning={true}>
         <TranslationProvider dictionary={dictionary}>

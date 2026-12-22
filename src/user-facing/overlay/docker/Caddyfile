@@ -6,7 +6,23 @@
 # www.DOMAIN only redirects to DOMAIN. Without a DNS record for www.DOMAIN Caddy cannot obtain that
 # host's certificate and keeps retrying in its log; DOMAIN itself is served regardless.
 
+(security_headers) {
+	# Security headers on every response, the API's and the web app's alike. Deleting a field defers the
+	# block to when the response is written, so these replace whatever the upstream set, and Caddy's own
+	# Server header and Next's X-Powered-By are dropped.
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options DENY
+		Permissions-Policy "accelerometer=(), camera=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()"
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+		-X-Powered-By
+	}
+}
+
 {$DOMAIN} {
+	import security_headers
 	encode zstd gzip
 
 	@api path /api/* /hubs/* /hangfire /hangfire/* /health
@@ -20,5 +36,6 @@
 }
 
 www.{$DOMAIN} {
+	import security_headers
 	redir https://{$DOMAIN}{uri} permanent
 }

@@ -1,5 +1,5 @@
 export { PageContent } from './page-content'
-export { AppLoading } from './app-loading'
+export { AppLoading, appLoadingVariants, type AppLoadingProps } from './app-loading'
 export { BarProgressProvider } from './bar-progress-provider'
 export { ContentAnimation } from './content-animation'
 export { Footer } from './footer'

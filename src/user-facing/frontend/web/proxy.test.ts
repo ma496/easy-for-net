@@ -78,3 +78,81 @@ describe('proxy matcher', () => {
     expect(runsOn(path)).toBe(true)
   })
 })
+
+describe('proxy content security policy', () => {
+  /** A browser navigation to a page: it accepts HTML. */
+  const navigation = (path: string, headers: Record<string, string> = {}) =>
+    request(path, { accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', ...headers })
+
+  const policyOf = (response: Response) => response.headers.get('content-security-policy-report-only')
+  const nonceOf = (policy: string | null) => policy?.match(/'nonce-([^']+)'/)?.[1]
+
+  it('sends a report-only policy with a nonce on an HTML page, and enforces nothing', async () => {
+    const policy = policyOf(await proxy(navigation('/signin')))
+
+    expect(policy).toContain("script-src 'self' 'nonce-")
+    expect(policy).toContain('report-uri /api/security/csp-report')
+    expect(nonceOf(policy)).toMatch(/^[A-Za-z0-9+/]{22}==$/)
+  })
+
+  it('hands the same nonce and policy to the render, where Next and the root layout read them', async () => {
+    const response = await proxy(navigation('/signin'))
+    const policy = policyOf(response)
+
+    expect(response.headers.get('x-middleware-request-x-nonce')).toBe(nonceOf(policy))
+    expect(response.headers.get('x-middleware-request-content-security-policy-report-only')).toBe(policy)
+    expect(response.headers.get('content-security-policy')).toBeNull()
+  })
+
+  it('makes a fresh nonce for every request', async () => {
+    const first = nonceOf(policyOf(await proxy(navigation('/signin'))))
+    const second = nonceOf(policyOf(await proxy(navigation('/signin'))))
+
+    expect(first).toBeDefined()
+    expect(second).not.toBe(first)
+  })
+
+  it.each([
+    ['a client-side navigation', () => request('/signin', { accept: '*/*', rsc: '1' })],
+    ['a router prefetch', () => navigation('/signin', { rsc: '1', 'next-router-prefetch': '1' })],
+    ['a JSON fetch', () => request('/signin', { accept: 'application/json' })],
+    ['an API request', () => navigation('/api/account/get-info')],
+    ['a build asset', () => navigation('/_next/static/chunks/main.js')],
+  ])('sends no policy on %s', async (_, build) => {
+    const response = await proxy(build())
+
+    expect(policyOf(response)).toBeNull()
+    expect(response.headers.get('x-middleware-request-x-nonce')).toBeNull()
+  })
+
+  it.each([
+    ['a client-side navigation', () => request('/signin', { accept: '*/*', rsc: '1' })],
+    ['an API request', () => navigation('/api/account/get-info')],
+    ['a build asset', () => navigation('/_next/static/chunks/main.js')],
+  ])('never passes on a nonce or CSP request header the client sent, on %s', async (_, build) => {
+    const sent = build()
+    sent.headers.set('x-nonce', 'chosen-by-client')
+    sent.headers.set('content-security-policy', "script-src 'nonce-chosen-by-client'")
+    sent.headers.set('content-security-policy-report-only', "script-src 'nonce-chosen-by-client'")
+
+    const response = await proxy(sent)
+    const passedOn = response.headers.get('x-middleware-override-headers')?.split(',') ?? []
+
+    expect(passedOn).not.toContain('x-nonce')
+    expect(passedOn).not.toContain('content-security-policy')
+    expect(passedOn).not.toContain('content-security-policy-report-only')
+  })
+
+  it('replaces a nonce the client sent on an HTML page with its own', async () => {
+    const response = await proxy(navigation('/signin', { 'x-nonce': 'chosen-by-client' }))
+
+    expect(response.headers.get('x-middleware-request-x-nonce')).toBe(nonceOf(policyOf(response)))
+  })
+
+  it('sends no policy on a redirect to sign in', async () => {
+    const response = await proxy(navigation('/account/profile'))
+
+    expect(response.status).toBe(307)
+    expect(policyOf(response)).toBeNull()
+  })
+})

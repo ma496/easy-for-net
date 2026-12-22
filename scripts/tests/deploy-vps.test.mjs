@@ -198,6 +198,7 @@ for (const { name, dir, mode } of SHAPES) {
     assert.match(caddyfile, /^:80 \{/m);
     assert.match(caddyfile, /@api path \/api\/\* \/hubs\/\* \/hangfire \/hangfire\/\* \/health\n\s*handle @api \{\s*reverse_proxy api:8080\s*\}/);
     assert.match(caddyfile, /handle \{\s*reverse_proxy web:3000\s*\}/);
+    assertSecurityHeaders(caddyBlocks(caddyfile)[":80"], "the Coolify site");
   });
 
   if (tenants) {
@@ -226,6 +227,8 @@ for (const { name, dir, mode } of SHAPES) {
       assert.doesNotMatch(blocks["{$PLATFORM_SUBDOMAIN:app}.{$DOMAIN}"], /on_demand/);
       assert.match(blocks["*.{$DOMAIN}"], /tls \{\s*on_demand\s*\}/);
       assert.match(blocks["*.{$DOMAIN}"], /import app_routes/);
+      // Both sites import the routes, so the headers set there reach every response.
+      assertSecurityHeaders(routes, "app_routes");
     });
   } else {
     test(`${name}: the single-domain stacks seed one administrator and name no tenant`, () => {
@@ -241,10 +244,16 @@ for (const { name, dir, mode } of SHAPES) {
     test(`${name}: Caddy serves the site at the domain and redirects www to it, with no on-demand certificates`, () => {
       const caddyfile = readIn(dir, "docker", "Caddyfile");
       const blocks = caddyBlocks(caddyfile);
-      assert.deepEqual(Object.keys(blocks).sort(), ["www.{$DOMAIN}", "{$DOMAIN}"].sort());
+      assert.deepEqual(Object.keys(blocks).sort(), ["(security_headers)", "www.{$DOMAIN}", "{$DOMAIN}"].sort());
+      assertSecurityHeaders(blocks["(security_headers)"], "the security_headers snippet");
+      for (const site of ["{$DOMAIN}", "www.{$DOMAIN}"]) assert.match(blocks[site], /^\s*import security_headers$/m, site);
       assert.match(blocks["{$DOMAIN}"], /@api path \/api\/\* \/hubs\/\* \/hangfire \/hangfire\/\* \/health\n\s*handle @api \{\s*reverse_proxy api:8080\s*\}/);
       assert.match(blocks["{$DOMAIN}"], /handle \{\s*reverse_proxy web:3000\s*\}/);
-      assert.match(blocks["www.{$DOMAIN}"], /^\s*redir https:\/\/\{\$DOMAIN\}\{uri\} permanent\s*$/);
+      // www does nothing but redirect, with the same headers.
+      assert.deepEqual(
+        blocks["www.{$DOMAIN}"].split("\n").map((line) => line.trim()).filter(Boolean),
+        ["import security_headers", "redir https://{$DOMAIN}{uri} permanent"],
+      );
       assert.doesNotMatch(caddyfile, /on_demand|tls-allowed|\*\./);
       // Behind Coolify, a www host Traefik forwards is redirected the same way.
       assert.match(readIn(dir, "docker", "Caddyfile.coolify"), /@www header_regexp www Host \^www\\\.\(\.\+\)\$\n\s*redir @www https:\/\/\{re\.www\.1\}\{uri\} permanent/);
@@ -258,6 +267,33 @@ test("the compose shape skips escaped dollars and nested keys", () => {
 });
 
 // --- the Caddyfile -------------------------------------------------------------------------
+
+/**
+ * A Caddyfile block sends the security headers on every response and drops Server and X-Powered-By.
+ * Deleting a field is what defers the header block to when the response is written, so the values set
+ * replace an upstream's and the deletions reach headers the upstream (or Caddy itself) added.
+ */
+function assertSecurityHeaders(block, where) {
+  assert.ok(block, `${where} exists`);
+  const header = block.match(/^\s*header \{\n([\s\S]*?)^\s*\}$/m)?.[1];
+  assert.ok(header, `${where} has a header block`);
+  const lines = header.split("\n").map((line) => line.trim()).filter(Boolean);
+  for (const expected of [
+    "X-Content-Type-Options nosniff",
+    "Referrer-Policy strict-origin-when-cross-origin",
+    "X-Frame-Options DENY",
+    'Strict-Transport-Security "max-age=31536000; includeSubDomains"',
+    "-Server",
+    "-X-Powered-By",
+  ]) {
+    assert.ok(lines.includes(expected), `${where} sends ${expected}`);
+  }
+  const permissions = lines.find((line) => line.startsWith("Permissions-Policy "));
+  assert.ok(permissions, `${where} sends a Permissions-Policy`);
+  for (const feature of ["camera", "microphone", "geolocation", "payment", "usb"]) {
+    assert.match(permissions, new RegExp(`\\b${feature}=\\(\\)`), `${where} turns off ${feature}`);
+  }
+}
 
 /**
  * A Caddyfile's top-level blocks: a name (none for the global options; one may open with a

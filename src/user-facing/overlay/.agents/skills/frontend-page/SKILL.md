@@ -33,6 +33,13 @@ client parts. Dynamic segments are folders, and a screen about one record puts t
 area sits in that area's own `_components/` (`admin/_components/form-layout.tsx`,
 `admin/seo/_components/seo-page-editors.tsx`).
 
+**No loading boundary above a page.** Put no `loading.tsx` on `[lang]` and no `<Suspense>` in the root
+layout or `ProviderComponent`. A loading state goes in its own area's `loading.tsx` (as
+`admin/loading.tsx` does). `notFound()`, the `[...missing]` catch-all's included, answers 404 only if
+nothing above the page has started the response. Once a boundary above it has started the stream, the
+404 view ships as a 200 with `noindex`, a soft 404, which search engines see on every page that should
+not exist. `app/[lang]/[...missing]/missing-page.test.ts` checks both.
+
 ## The page component (server)
 
 `page.tsx` is a **server** component. An admin screen awaits `params`, resolves the title with

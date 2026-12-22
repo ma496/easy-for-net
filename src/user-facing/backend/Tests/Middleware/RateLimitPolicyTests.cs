@@ -1,9 +1,11 @@
+using System.Net.Http.Json;
 using System.Text;
 using Backend.Features.FileManagement.Endpoints.Files;
 using Backend.Features.Identity.Endpoints.Account;
 using Backend.Features.Identity.Endpoints.Roles;
 using Backend.Features.Localization.Endpoints.Localization;
 using Backend.Features.Notifications.Endpoints.Notifications;
+using Backend.Features.Security.Endpoints.Security;
 using Backend.Features.Seo.Endpoints.Seo;
 using Microsoft.AspNetCore.Http;
 using TokenRequest = Backend.Features.Identity.Endpoints.Account.TokenRequest;
@@ -216,6 +218,50 @@ public class RateLimitPolicyTests(RateLimitedApp app) : RateLimitedAppTestsBase(
 
         var (seo, _) = await client.GETAsync<SeoResolveEndpoint, SeoResolveRequest, SeoResolveResponse>(new() { Path = "/" });
         seo.StatusCode.Should().Be(HttpStatusCode.OK, "a page's SEO data is counted by the public policy alone");
+    }
+
+    /// <summary>
+    /// Verifies that the CSP report endpoint is counted per address under its own <c>csp-report</c> limit,
+    /// well below the global one: reports up to it are taken, and the next is refused.
+    /// </summary>
+    [Fact]
+    public async Task Csp_Report_Is_Refused_Past_Its_Own_Limit()
+    {
+        var client = AnonymousClient(NewClientAddress());
+        var route = IEndpoint.TestURLFor<CspReportEndpoint>();
+
+        for (var i = 0; i < RateLimitedApp.CspReportPermitLimit; i++)
+        {
+            using var report = new StringContent("""{"csp-report":{"effective-directive":"img-src"}}""", Encoding.UTF8, "application/csp-report");
+            var answered = await client.PostAsync(route, report, TestContext.Current.CancellationToken);
+            answered.StatusCode.Should().Be(HttpStatusCode.NoContent, "report {0} is within the csp-report limit", i + 1);
+        }
+
+        using var refusedReport = new StringContent("""{"csp-report":{}}""", Encoding.UTF8, "application/csp-report");
+        var refused = await client.PostAsync(route, refusedReport, TestContext.Current.CancellationToken);
+        var problem = await refused.Content.ReadFromJsonAsync<ProblemDetails>(TestContext.Current.CancellationToken);
+
+        AssertTooManyRequests(refused, problem!);
+    }
+
+    /// <summary>
+    /// Verifies that CSP reports stay inside the global limit, unlike the <c>public</c> reads: an address
+    /// that has spent its global allowance is refused a report too.
+    /// </summary>
+    [Fact]
+    public async Task Csp_Report_Is_Refused_Once_The_Global_Allowance_Is_Spent()
+    {
+        var client = AnonymousClient(NewClientAddress());
+        for (var i = 0; i < RateLimitedApp.GlobalPermitLimit; i++)
+        {
+            await client.GETAsync<GetInfoEndpoint, ProblemDetails>();
+        }
+
+        using var report = new StringContent("""{"csp-report":{}}""", Encoding.UTF8, "application/csp-report");
+        var refused = await client.PostAsync(IEndpoint.TestURLFor<CspReportEndpoint>(), report, TestContext.Current.CancellationToken);
+        var problem = await refused.Content.ReadFromJsonAsync<ProblemDetails>(TestContext.Current.CancellationToken);
+
+        AssertTooManyRequests(refused, problem!);
     }
 
     /// <summary>

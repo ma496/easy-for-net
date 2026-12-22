@@ -5,8 +5,8 @@ import { toggleRTL, toggleTheme, setDarkMode, setUserInfo } from '@/store/slices
 import { AppLoading, ServiceUnavailableView, TranslationContext } from '@/components/layouts'
 import { i18nConfig, Locale } from '@/i18n'
 import { useLazyGetUserInfoQuery } from './store/api/identity'
-import { isAllowed, isPathAvailable, isTenantScopedPath, isWithoutUsableTenant, resolvePlatformLanding } from './lib/utils'
-import { usePathname, useRouter } from 'next/navigation'
+import { isAllowed, isPathAvailable, isTenantScopedPath, isUnmatchedRouteSegment, isWithoutUsableTenant, resolvePlatformLanding } from './lib/utils'
+import { usePathname, useRouter, useSelectedLayoutSegment } from 'next/navigation'
 import { getMatchedAuthUrl } from './auth-urls'
 import { CookieConsentDialog } from '@/components/custom'
 import { useCookieConsent } from '@/hooks'
@@ -21,6 +21,9 @@ function App({ children }: PropsWithChildren) {
   const dispatch = useAppDispatch()
   const pathname = usePathname()
   const router = useRouter()
+  // A URL matching no screen renders the 404 view straight away, past the account-info wait and the
+  // guards below, so the catch-all's `notFound()` runs on the server and the response is a real 404.
+  const isUnmatchedPath = isUnmatchedRouteSegment(useSelectedLayoutSegment())
   const authState = useAppSelector((state) => state.auth)
   const isServiceUnavailable = useAppSelector((state) => state.serviceAvailability.isUnavailable)
   const dictionary = useContext(TranslationContext)
@@ -47,6 +50,7 @@ function App({ children }: PropsWithChildren) {
   useEffect(() => {
     if (isServiceUnavailable) return
     if (!isUserInfoSettled) return
+    if (isUnmatchedPath) return
 
     if (!authState.isAuthenticated || !authState.user) return
 
@@ -90,7 +94,7 @@ function App({ children }: PropsWithChildren) {
     if (matchedUrl?.permissions && matchedUrl.permissions.length > 0 && !isAllowed(authState, matchedUrl.permissions)) {
       go('/unauthorized')
     }
-  }, [pathname, authState, isUserInfoSettled, isServiceUnavailable, router, dispatch])
+  }, [pathname, authState, isUserInfoSettled, isServiceUnavailable, isUnmatchedPath, router, dispatch])
 
   useEffect(() => {
     dispatch(toggleTheme(localStorage.getItem('theme') || defaultThemeConfig.theme))
@@ -129,7 +133,7 @@ function App({ children }: PropsWithChildren) {
 
   return (
     <div className="relative min-h-screen bg-background font-sans text-sm text-foreground antialiased">
-      {isServiceUnavailable ? <ServiceUnavailableView /> : isLoading || !isUserInfoSettled ? <AppLoading /> : children}
+      {isServiceUnavailable ? <ServiceUnavailableView /> : isUnmatchedPath ? children : isLoading || !isUserInfoSettled ? <AppLoading /> : children}
       {!isServiceUnavailable && showConsentDialog && !consentLoading && <CookieConsentDialog isOpen={true} onAccept={accept} onDecline={decline} />}
     </div>
   )

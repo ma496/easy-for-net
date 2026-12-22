@@ -11,7 +11,7 @@ namespace Backend.Middleware;
 /// <para>
 /// Every figure is read from configuration and falls back to the default written here. The global limit
 /// reads <c>RateLimit:PermitLimit</c> and <c>RateLimit:WindowMinutes</c>; a policy reads the section
-/// named after it in PascalCase (<c>RateLimit:AuthStrict:PermitLimit</c>, <c>RateLimit:Upload:TokenLimit</c>,
+/// named after it in PascalCase (<c>RateLimit:AuthStrict:PermitLimit</c>, <c>RateLimit:CspReport:PermitLimit</c>, <c>RateLimit:Upload:TokenLimit</c>,
 /// …), PascalCase rather than the policy's own name so the key can be written as an environment variable
 /// (<c>RateLimit__AuthStrict__PermitLimit</c>) by any shell.
 /// </para>
@@ -68,6 +68,12 @@ public static class RateLimitPolicies
     public const string Upload = "upload";
 
     /// <summary>
+    /// The browser's Content-Security-Policy reports (<c>security/csp-report</c>): 30 a minute per address,
+    /// inside the global limit. Each report is logged, so this is what keeps one address from flooding the log.
+    /// </summary>
+    public const string CspReport = "csp-report";
+
+    /// <summary>
     /// <b>Not a policy</b> - nothing can opt into it with <c>RequireRateLimiting</c>: the service key of the
     /// <c>export</c> limiter, which counts list requests asking for every row (<c>all=true</c>), 5 a minute
     /// per caller. <see cref="Processors.ExportRateLimitProcessor"/> resolves it and applies it to every
@@ -101,6 +107,7 @@ public static class RateLimitPolicies
         var emailAddress = figures.FixedWindow("EmailSend", permitLimit: 3, windowMinutes: 15, keyPrefix: "Address");
         var export = figures.FixedWindow("Export", permitLimit: 5, windowMinutes: 1);
         var publicReads = figures.FixedWindow("Public", permitLimit: 600, windowMinutes: 1);
+        var cspReport = figures.FixedWindow("CspReport", permitLimit: 30, windowMinutes: 1);
         var upload = figures.TokenBucket("Upload", tokenLimit: 30, tokensPerPeriod: 1, replenishmentPeriodSeconds: 2);
 
         services.AddRateLimiter(options =>
@@ -117,6 +124,8 @@ public static class RateLimitPolicies
                 RateLimitPartition.GetFixedWindowLimiter(RateLimitPartitionKey.ForAddress(context), _ => authStrict()));
             options.AddPolicy(EmailSend, context =>
                 RateLimitPartition.GetFixedWindowLimiter(RateLimitPartitionKey.ForAddress(context), _ => emailSend()));
+            options.AddPolicy(CspReport, context =>
+                RateLimitPartition.GetFixedWindowLimiter(RateLimitPartitionKey.ForAddress(context), _ => cspReport()));
             options.AddPolicy(Upload, context =>
                 RateLimitPartition.GetTokenBucketLimiter(RateLimitPartitionKey.For(context), _ => upload()));
             options.AddPolicy(Public, context =>

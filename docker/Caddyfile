@@ -21,6 +21,19 @@
 (app_routes) {
 	encode zstd gzip
 
+	# Security headers on every response, the API's and the web app's alike. Deleting a field defers the
+	# block to when the response is written, so these replace whatever the upstream set, and Caddy's own
+	# Server header and Next's X-Powered-By are dropped.
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options DENY
+		Permissions-Policy "accelerometer=(), camera=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()"
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+		-X-Powered-By
+	}
+
 	@api path /api/* /hubs/* /hangfire /hangfire/* /health
 	handle @api {
 		reverse_proxy api:8080

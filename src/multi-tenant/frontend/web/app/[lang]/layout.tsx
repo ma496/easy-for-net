@@ -1,9 +1,11 @@
 import { ProviderComponent, TranslationProvider, LocaleGuard, ThemeScript, TranslationReloader } from '@/components/layouts'
+import { headers } from 'next/headers'
 import { Geist, Geist_Mono } from 'next/font/google'
 import { getDictionary, i18nConfig, type Locale, getServerTranslation } from '@/i18n'
 import { getHostTenant } from '@/lib/server/host-tenant'
 import { TenantNotFound } from './_components/tenant-not-found'
 import { UnknownHost } from './_components/unknown-host'
+import { NONCE_HEADER } from '@/lib/security/content-security-policy'
 
 import 'react-perfect-scrollbar/dist/css/styles.css'
 import '../../styles/tailwind.css'
@@ -42,12 +44,14 @@ export default async function RootLayout({
   params: Promise<{ lang: string }>
 }) {
   const { lang } = await params
+  // The proxy's per-request CSP nonce (see proxy.ts); absent on a request that is not an HTML page.
+  const nonce = (await headers()).get(NONCE_HEADER) ?? undefined
   const [dictionary, hostTenant] = await Promise.all([getDictionary(lang as Locale), getHostTenant()])
 
   return (
     <html lang={lang} data-scroll-behavior="smooth" suppressHydrationWarning={true}>
       <head>
-        <ThemeScript />
+        <ThemeScript nonce={nonce} />
       </head>
       <body className={`${geistSans.variable} ${geistMono.variable}`} suppressHydrationWarning={true}>
         <TranslationProvider dictionary={dictionary}>

@@ -5,6 +5,8 @@ import { isAuthRequired } from './auth-urls'
 import { decideLocaleRouting, i18nConfig, PREFERRED_LANGUAGE_COOKIE, SCOPE_LANGUAGE_COOKIE, SCOPE_LANGUAGES_COOKIE } from './i18n'
 import { match as matchLocale } from '@formatjs/intl-localematcher'
 import Negotiator from 'negotiator'
+import { environment } from '@/config/environment'
+import { buildContentSecurityPolicy, createNonce, CSP_REPORT_ONLY_HEADER, isHtmlDocumentRequest, NONCE_HEADER } from '@/lib/security/content-security-policy'
 
 /**
  * Negotiates the best-matching locale for an incoming request from its `Accept-Language` header
@@ -28,10 +30,32 @@ function negotiateLocale(request: NextRequest): string | undefined {
 }
 
 /**
- * Next.js middleware that handles two concerns: locale prefixing
+ * The report-only Content-Security-Policy for an HTML page, with a fresh nonce, or null for anything
+ * else (an RSC payload, a prefetch, a route handler, a server action). The policy goes on the response
+ * for the browser, and on the request too, with the nonce as `x-nonce`: Next reads the nonce from that
+ * request header (`Content-Security-Policy` or, as here, `-Report-Only`) and attaches it to its own
+ * scripts, and the root layout reads `x-nonce` for the inline scripts it renders.
+ */
+function pageSecurityPolicy(request: NextRequest): { nonce: string; policy: string } | null {
+  if (!isHtmlDocumentRequest(request.method, request.headers)) return null
+  const nonce = createNonce()
+  const forwardedProto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim()
+  const policy = buildContentSecurityPolicy({
+    nonce,
+    isDevelopment: process.env.NODE_ENV === 'development',
+    host: request.headers.get('host'),
+    isHttps: (forwardedProto ? `${forwardedProto}:` : request.nextUrl.protocol) === 'https:',
+    apiUrl: environment.apiUrl,
+  })
+  return { nonce, policy }
+}
+
+/**
+ * Next.js middleware that handles three concerns: locale prefixing
  * (rewriting/redirecting to the right localized path) and authentication
  * gating (redirecting unauthenticated requests to the signin page for
- * every page but the anonymous ones auth-urls.ts names).
+ * every page but the anonymous ones auth-urls.ts names),
+ * and the report-only Content-Security-Policy on HTML pages.
  */
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname
@@ -62,15 +86,8 @@ export async function proxy(request: NextRequest) {
     negotiateLocale(request),
   )
 
-  let response: NextResponse | undefined
   const currentLocale = routing.locale
-
-  if (routing.kind === 'rewrite') {
-    if (isPagePath) {
-      // Internal rewrite for default locale
-      response = NextResponse.rewrite(new URL(routing.path, request.url))
-    }
-  } else if (routing.kind === 'redirect') {
+  if (routing.kind === 'redirect') {
     return NextResponse.redirect(new URL(routing.path, request.url))
   }
 
@@ -95,7 +112,23 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(signinUrl)
   }
 
-  return response || NextResponse.next()
+  // 3. The page itself: rewritten to its locale or passed through, an HTML one carrying the
+  // report-only CSP and handing its nonce to the render.
+  const csp = isPagePath ? pageSecurityPolicy(request) : null
+  const requestHeaders = new Headers(request.headers)
+  // Only the proxy names a nonce: one a client sent (as `x-nonce`, or inside a CSP request header Next
+  // would read it from) never reaches a render, whatever the path.
+  for (const name of [NONCE_HEADER, CSP_REPORT_ONLY_HEADER, 'content-security-policy']) requestHeaders.delete(name)
+  if (csp) {
+    requestHeaders.set(NONCE_HEADER, csp.nonce)
+    requestHeaders.set(CSP_REPORT_ONLY_HEADER, csp.policy)
+  }
+  const init = { request: { headers: requestHeaders } }
+
+  // Internal rewrite for the default locale
+  const response = routing.kind === 'rewrite' && isPagePath ? NextResponse.rewrite(new URL(routing.path, request.url), init) : NextResponse.next(init)
+  if (csp) response.headers.set(CSP_REPORT_ONLY_HEADER, csp.policy)
+  return response
 }
 
 // Static files - `public/` and the app-root metadata files (`icon.png`, `favicon.ico`, ...) - are

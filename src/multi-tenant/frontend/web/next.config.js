@@ -2,6 +2,9 @@
 const nextConfig = {
   reactStrictMode: true,
 
+  // No `X-Powered-By: Next.js` - it tells a visitor nothing they need and an attacker which stack to try
+  poweredByHeader: false,
+
   // A self-contained server in .next/standalone, which the production Docker image runs
   output: 'standalone',
 

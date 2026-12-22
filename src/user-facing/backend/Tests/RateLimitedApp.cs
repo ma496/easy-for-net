@@ -79,6 +79,9 @@ public sealed class RateLimitedApp : App
     /// </summary>
     public const int PublicPermitLimit = GlobalPermitLimit + 5;
 
+    /// <summary>The <c>csp-report</c> limit, per address and window, this host runs with: below the global figure, so its own refusal is what is seen.</summary>
+    public const int CspReportPermitLimit = 4;
+
     /// <summary>
     /// The account lockout's threshold this host runs with (<c>Auth:Lockout:Threshold</c>), which the main
     /// host leaves at the Testing default of no lockout. The lockout tests run here because this collection
@@ -114,6 +117,8 @@ public sealed class RateLimitedApp : App
         a.UseSetting("RateLimit:Export:WindowMinutes", Invariant(WindowMinutes));
         a.UseSetting("RateLimit:Public:PermitLimit", Invariant(PublicPermitLimit));
         a.UseSetting("RateLimit:Public:WindowMinutes", Invariant(WindowMinutes));
+        a.UseSetting("RateLimit:CspReport:PermitLimit", Invariant(CspReportPermitLimit));
+        a.UseSetting("RateLimit:CspReport:WindowMinutes", Invariant(WindowMinutes));
         a.UseSetting("RateLimit:Upload:TokenLimit", Invariant(UploadTokenLimit));
         a.UseSetting("RateLimit:Upload:TokensPerPeriod", Invariant(1));
         a.UseSetting("RateLimit:Upload:ReplenishmentPeriodSeconds", Invariant(WindowMinutes * 60));
