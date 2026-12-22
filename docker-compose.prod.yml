@@ -12,9 +12,17 @@
 # putting both stacks in one project
 name: ${PROD_PROJECT_NAME:-app}
 
+# Every service has a memory and a CPU limit, sized so the whole stack fits in the 2 GB the VPS deploy
+# requires (postgres 384M, redis 128M, api 512M, web 384M, proxy 128M: 1.5 GB, leaving room for the
+# host and Coolify), and rotates its JSON log (10 MB x 3 files per container). The images pulled as
+# they are (postgres, redis, caddy) are pinned by digest, the tag kept beside it: bump both together.
+# Services start in health order: postgres and redis, then the API once /health/ready answers, then
+# the web app, then the proxy.
+
 services:
   postgres:
-    image: postgres:17-alpine
+    # postgres:17-alpine
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB}
@@ -27,9 +35,20 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 384M
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   redis:
-    image: redis:7-alpine
+    # redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     restart: unless-stopped
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD}", "--appendonly", "yes"]
     environment:
@@ -41,6 +60,12 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+    logging: *logging
 
   api:
     build:
@@ -80,6 +105,28 @@ services:
     volumes:
       - api-uploads:/app/uploads
       - api-keys:/app/keys
+    healthcheck:
+      # Ready once it reaches PostgreSQL and Redis. The aspnet image has bash but neither curl nor
+      # wget, so the request is written over bash's /dev/tcp. The start period covers the migrations
+      # and the seeding, which run before the API listens.
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8080 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          head -n 1 <&3 | grep -q ' 200 '
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    logging: *logging
 
   # Never publish a port for web: the API trusts it as a private-network proxy, so a visitor
   # reaching web directly could choose the address it is rate-limited by (X-Forwarded-For).
@@ -93,17 +140,35 @@ services:
         NEXT_PUBLIC_APP_ENV: production
     restart: unless-stopped
     depends_on:
-      - api
+      api:
+        condition: service_healthy
     environment:
       # Server-side fetches go straight to the API container
       API_INTERNAL_URL: http://api:8080/api
+    healthcheck:
+      # A static file the server answers itself, with no API call behind it: an API outage must not
+      # mark the web app unhealthy (Coolify's Traefik stops routing to an unhealthy container)
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/favicon.png').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 384M
+    logging: *logging
 
   proxy:
-    image: caddy:2-alpine
+    # caddy:2-alpine
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     restart: unless-stopped
     depends_on:
-      - api
-      - web
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
     environment:
       # The registered domain: Caddy serves PLATFORM_SUBDOMAIN.DOMAIN (app.DOMAIN by default) and *.DOMAIN
       DOMAIN: ${DOMAIN:?set DOMAIN}
@@ -116,6 +181,20 @@ services:
       - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
+    healthcheck:
+      # Caddy's admin endpoint, on localhost inside the container only: it answers while Caddy runs,
+      # whatever the state of the sites and certificates it serves
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+    logging: *logging
 
 volumes:
   postgres-data:

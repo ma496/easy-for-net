@@ -176,7 +176,8 @@ bld.Services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSch
 });
 bld.Services.AddHttpContextAccessor();
 bld.Services.AddProblemDetails();
-bld.Services.AddHealthChecks();
+// /health/ready checks PostgreSQL, and Redis wherever sessions live there: everywhere but Testing
+bld.Services.AddAppHealthChecks(includeRedis: !bld.Environment.IsEnvironment("Testing"));
 // Only loopback proxies are trusted by default. Behind reverse proxies in other containers (the
 // production compose files) a proxy's address is not loopback, so its X-Forwarded-* headers would be
 // ignored: every request would look like plain HTTP from the last proxy, and every visitor would share
@@ -359,12 +360,8 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerGen();
 }
 
-// In Development the body also names the checkout the host runs from, so a live check can tell this
-// checkout's API from a stale one answering on the same port.
-(app.Environment.IsDevelopment()
-        ? app.MapHealthChecks("/health", DevelopmentHealthResponse.Options(app.Environment.ContentRootPath))
-        : app.MapHealthChecks("/health"))
-    .AllowAnonymous();
+// /health and /health/live say the process answers; /health/ready that it reaches its dependencies
+app.MapAppHealthChecks();
 
 // Behind the same authentication and session validation as every endpoint above, and the same
 // SessionStoreUnavailableMiddleware: the upgrade request is refused with 401 or 503 exactly as an HTTP
