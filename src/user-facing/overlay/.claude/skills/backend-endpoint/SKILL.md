@@ -178,7 +178,12 @@ AllowAnonymous();
 - `AuthStrict` — sign-in and anything that redeems a one-time secret (reset, verify, confirm,
   refresh), per address (an IPv6 address by its `/64`). The refresh endpoint is configured in `TokenService`'s
   `o.Endpoint(..., ep => ep.Options(...))`.
-- `EmailSend` — anything that mails an address the caller names, per address.
+- `EmailSend` — anything that mails an address the caller names, per address the request came from.
+  Its handler also asks `EmailAddressRateLimiter` (injected) for the address it mails, after
+  validation and before any lookup that differs between a known and an unknown address, and returns
+  at once when refused (the 429 is already written):
+  `if (!await emailAddressRateLimiter.TryAcquireAsync(HttpContext, request.Email, ct)) return;`
+  (3 per 15 minutes per address, `RateLimit:EmailSend:AddressPermitLimit`/`AddressWindowMinutes`).
 - `Upload` — a token bucket per caller, on file uploads.
 - `Public` — an anonymous read the web server makes for every page (`localization/*`, `seo/resolve`, `seo/robots`, `account/signup-status`); it is
   exempt from the global limit, so use it only for such reads, and only when they are cheap (a file

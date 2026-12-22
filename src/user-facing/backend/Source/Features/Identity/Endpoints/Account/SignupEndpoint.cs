@@ -16,12 +16,18 @@ namespace Backend.Features.Identity.Endpoints.Account;
 /// otherwise with 403 <c>signupDisabled</c>, before anything is looked up or written. The account is
 /// given the role <c>General.SignupRoleName</c> names, when a role of that name exists. The
 /// verification email links to the site origin, <c>Web:DefaultDomain</c>.
+/// <para>
+/// Each sign-up whose username is free is counted against the new account's email address
+/// (<see cref="EmailAddressRateLimiter"/>) before the address is looked up, and refused with 429
+/// <c>tooManyRequests</c> past the address's allowance; a taken username spends none of it.
+/// </para>
 /// </remarks>
 sealed class SignupEndpoint(IUserService userService,
                             IEmailBackgroundJobs emailBackgroundJobs,
                             IOptions<WebSetting> webSetting,
                             ISettingProvider settingProvider,
-                            AppDbContext dbContext)
+                            AppDbContext dbContext,
+                            EmailAddressRateLimiter emailAddressRateLimiter)
     : Endpoint<SignupRequest, SignupResponse>
 {
     public override void Configure()
@@ -46,6 +52,14 @@ sealed class SignupEndpoint(IUserService userService,
         if (usernameExists)
         {
             this.ThrowError(x => x.Username, ErrorCodes.UsernameAlreadyExists);
+        }
+
+        // The new account's address is mailed, so it is counted before it is looked up - the same whether
+        // or not it is already taken - but only once everything that does not depend on it has passed, so a
+        // mistyped username spends none of the address's allowance.
+        if (!await emailAddressRateLimiter.TryAcquireAsync(HttpContext, request.Email, cancellationToken))
+        {
+            return;
         }
 
         var emailExists = await dbContext.Users

@@ -61,6 +61,12 @@ public sealed class RateLimitedApp : App
     /// <summary>The <c>email-send</c> limit, per address and window, this host runs with.</summary>
     public const int EmailSendPermitLimit = 3;
 
+    /// <summary>
+    /// The per-email-address <c>email-send</c> limit, per address mailed and window, this host runs with
+    /// (<c>Backend.Middleware.EmailAddressRateLimiter</c>).
+    /// </summary>
+    public const int EmailSendAddressPermitLimit = 2;
+
     /// <summary>The <c>export</c> limit, per caller and window, this host runs with.</summary>
     public const int ExportPermitLimit = 3;
 
@@ -89,6 +95,8 @@ public sealed class RateLimitedApp : App
         a.UseSetting("RateLimit:AuthStrict:WindowMinutes", Invariant(WindowMinutes));
         a.UseSetting("RateLimit:EmailSend:PermitLimit", Invariant(EmailSendPermitLimit));
         a.UseSetting("RateLimit:EmailSend:WindowMinutes", Invariant(WindowMinutes));
+        a.UseSetting("RateLimit:EmailSend:AddressPermitLimit", Invariant(EmailSendAddressPermitLimit));
+        a.UseSetting("RateLimit:EmailSend:AddressWindowMinutes", Invariant(WindowMinutes));
         a.UseSetting("RateLimit:Export:PermitLimit", Invariant(ExportPermitLimit));
         a.UseSetting("RateLimit:Export:WindowMinutes", Invariant(WindowMinutes));
         a.UseSetting("RateLimit:Public:PermitLimit", Invariant(PublicPermitLimit));

@@ -19,7 +19,7 @@ namespace Backend.Processors;
 /// <para>
 /// The limiter is the keyed singleton <see cref="RateLimitPolicies.AddAppRateLimiter"/> registers under
 /// <see cref="RateLimitPolicies.ExportLimiterKey"/>, resolved from the request's services because a global
-/// processor is built once. A refusal does no database work (<see cref="RateLimitRejection.WriteAsync"/>),
+/// processor is built once. A refusal does no database work (<see cref="RateLimitRejection.RefuseAsync"/>),
 /// and the response is marked started whatever the write did, so FastEndpoints never runs the handler.
 /// </para>
 /// </remarks>
@@ -43,15 +43,8 @@ public sealed class ExportRateLimitProcessor : IGlobalPreProcessor
             return;
         }
 
-        try
-        {
-            await RateLimitRejection.WriteAsync(context.HttpContext, lease, ct);
-        }
-        finally
-        {
-            // FastEndpoints skips the handler once the response is marked started; mark it whatever the
-            // write did, so a refused export never runs - not even when the body could not be written.
-            context.HttpContext.MarkResponseStart();
-        }
+        // Marks the response started whatever the write did, so FastEndpoints never runs the handler of a
+        // refused export - not even when the body could not be written.
+        await RateLimitRejection.RefuseAsync(context.HttpContext, lease, ct);
     }
 }

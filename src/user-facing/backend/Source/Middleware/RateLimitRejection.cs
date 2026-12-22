@@ -36,8 +36,8 @@ public static class RateLimitRejection
 
     /// <summary>
     /// Answers <paramref name="httpContext"/> with the refusal for <paramref name="lease"/>: for a limit
-    /// checked outside the limiter middleware (<c>ExportRateLimitProcessor</c>), which must answer exactly
-    /// as the middleware does.
+    /// checked outside the limiter middleware, which must answer exactly as the middleware does (see
+    /// <see cref="RefuseAsync"/>, which callers inside FastEndpoints use).
     /// </summary>
     /// <param name="httpContext">The refused request.</param>
     /// <param name="lease">The lease the limiter could not grant.</param>
@@ -65,6 +65,27 @@ public static class RateLimitRejection
                 httpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
                 httpContext.Response.ContentType = null;
             }
+        }
+    }
+
+    /// <summary>
+    /// Refuses a request from inside FastEndpoints - a pre-processor or a handler - for a limit checked
+    /// outside the limiter middleware: writes the refusal (<see cref="WriteAsync"/>) and marks the response
+    /// started whatever the write did, so FastEndpoints runs no handler after a pre-processor and sends
+    /// nothing more after a handler.
+    /// </summary>
+    /// <param name="httpContext">The refused request.</param>
+    /// <param name="lease">The lease the limiter could not grant.</param>
+    /// <param name="cancellationToken">Token used to cancel the write.</param>
+    public static async Task RefuseAsync(HttpContext httpContext, RateLimitLease lease, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await WriteAsync(httpContext, lease, cancellationToken);
+        }
+        finally
+        {
+            httpContext.MarkResponseStart();
         }
     }
 

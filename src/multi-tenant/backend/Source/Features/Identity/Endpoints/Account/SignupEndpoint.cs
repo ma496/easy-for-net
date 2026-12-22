@@ -33,6 +33,11 @@ namespace Backend.Features.Identity.Endpoints.Account;
 /// <c>signupDisabled</c>, before anything is looked up or written. The verification email links to the new tenant's origin
 /// (<c>Web:DefaultDomain</c> when host resolution is off).
 /// </para>
+/// <para>
+/// Each sign-up whose username and tenant identifier are free is counted against the new account's
+/// email address (<see cref="EmailAddressRateLimiter"/>) before the address is looked up, and refused with
+/// 429 <c>tooManyRequests</c> past the address's allowance; a taken username or identifier spends none of it.
+/// </para>
 /// </remarks>
 sealed class SignupEndpoint(IUserService userService,
                             ITenantService tenantService,
@@ -40,7 +45,8 @@ sealed class SignupEndpoint(IUserService userService,
                             ITenantHostResolver tenantHostResolver,
                             ISettingProvider settingProvider,
                             ITenantContext tenantContext,
-                            AppDbContext dbContext)
+                            AppDbContext dbContext,
+                            EmailAddressRateLimiter emailAddressRateLimiter)
     : Endpoint<SignupRequest, SignupResponse>
 {
     public override void Configure()
@@ -77,20 +83,28 @@ sealed class SignupEndpoint(IUserService userService,
             this.ThrowError(x => x.Username, ErrorCodes.UsernameAlreadyExists);
         }
 
-        var emailExists = await dbContext.Users
-            .AsNoTracking()
-            .AnyAsync(x => x.EmailNormalized == request.Email.Trim().ToLowerInvariant(), cancellationToken);
-        if (emailExists)
-        {
-            this.ThrowError(x => x.Email, ErrorCodes.EmailAlreadyExists);
-        }
-
         // Asked before anything is written, so a taken identifier is a field-level failure on this
         // request rather than a unique-index violation surfacing as a database error. The index is
         // still the backstop for two sign-ups racing for the same identifier.
         if (await tenantService.IdentifierExistsAsync(request.TenantIdentifier, cancellationToken: cancellationToken))
         {
             this.ThrowError(x => x.TenantIdentifier, ErrorCodes.TenantIdentifierAlreadyExists);
+        }
+
+        // The new account's address is mailed, so it is counted before it is looked up - the same whether
+        // or not it is already taken - but only once everything that does not depend on it has passed, so a
+        // mistyped username or tenant identifier spends none of the address's allowance.
+        if (!await emailAddressRateLimiter.TryAcquireAsync(HttpContext, request.Email, cancellationToken))
+        {
+            return;
+        }
+
+        var emailExists = await dbContext.Users
+            .AsNoTracking()
+            .AnyAsync(x => x.EmailNormalized == request.Email.Trim().ToLowerInvariant(), cancellationToken);
+        if (emailExists)
+        {
+            this.ThrowError(x => x.Email, ErrorCodes.EmailAlreadyExists);
         }
 
         // Platform scope is established for the whole handler rather than for the account alone. Saving

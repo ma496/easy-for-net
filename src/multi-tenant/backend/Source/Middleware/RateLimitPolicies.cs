@@ -40,6 +40,12 @@ namespace Backend.Middleware;
 /// request of the same list is never counted.
 /// </para>
 /// <para>
+/// <b>Email addresses.</b> The <c>email-send</c> policy counts the address a request came from; the address
+/// it mails is counted by <see cref="EmailAddressRateLimiter"/>, registered here as a singleton and
+/// asked by each mail-sending handler, with its own figures in the same section
+/// (<c>RateLimit:EmailSend:AddressPermitLimit</c>, <c>RateLimit:EmailSend:AddressWindowMinutes</c>).
+/// </para>
+/// <para>
 /// <b>Partitions.</b> Each limiter keeps its own partitions, so the same key in two of them is two
 /// separate buckets and needs no policy prefix. Keys are <c>u:&lt;userId&gt;</c> or <c>ip:&lt;address&gt;</c>
 /// (<see cref="RateLimitPartitionKey"/>); the global limiter's unlimited partition is keyed by the empty
@@ -51,7 +57,11 @@ public static class RateLimitPolicies
     /// <summary>Sign-in and every endpoint redeeming a one-time secret: 10 a minute per address.</summary>
     public const string AuthStrict = "auth-strict";
 
-    /// <summary>Endpoints that send mail to an address the caller names: 10 per 15 minutes per address the request came from.</summary>
+    /// <summary>
+    /// Endpoints that send mail to an address the caller names: 10 per 15 minutes per address the request
+    /// came from. Its per-email-address half - 3 per 15 minutes per address mailed, known or not - is
+    /// <see cref="EmailAddressRateLimiter"/>, which each such handler asks once the body is read.
+    /// </summary>
     public const string EmailSend = "email-send";
 
     /// <summary>File uploads: a token bucket of 30 per caller, refilled one token every 2 seconds (30 a minute).</summary>
@@ -73,7 +83,8 @@ public static class RateLimitPolicies
 
     /// <summary>
     /// Registers the rate limiter - the global limit, the named policies and the coded 429 every refusal
-    /// is answered with - and the <c>export</c> limiter its pre-processor counts in (<see cref="ExportLimiterKey"/>).
+    /// is answered with - the <c>export</c> limiter its pre-processor counts in (<see cref="ExportLimiterKey"/>),
+    /// and the per-address <c>email-send</c> limiter (<see cref="EmailAddressRateLimiter"/>).
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configuration">The configuration holding the <c>RateLimit</c> section.</param>
@@ -87,6 +98,7 @@ public static class RateLimitPolicies
         var global = figures.FixedWindow(null, permitLimit: 300, windowMinutes: 1);
         var authStrict = figures.FixedWindow("AuthStrict", permitLimit: 10, windowMinutes: 1);
         var emailSend = figures.FixedWindow("EmailSend", permitLimit: 10, windowMinutes: 15);
+        var emailAddress = figures.FixedWindow("EmailSend", permitLimit: 3, windowMinutes: 15, keyPrefix: "Address");
         var export = figures.FixedWindow("Export", permitLimit: 5, windowMinutes: 1);
         var publicReads = figures.FixedWindow("Public", permitLimit: 600, windowMinutes: 1);
         var upload = figures.TokenBucket("Upload", tokenLimit: 30, tokensPerPeriod: 1, replenishmentPeriodSeconds: 2);
@@ -113,6 +125,7 @@ public static class RateLimitPolicies
 
         services.AddKeyedSingleton(ExportLimiterKey, (_, _) => PartitionedRateLimiter.Create<HttpContext, string>(context =>
             RateLimitPartition.GetFixedWindowLimiter(RateLimitPartitionKey.For(context), _ => export())));
+        services.AddSingleton(_ => new EmailAddressRateLimiter(emailAddress));
 
         return services;
     }
@@ -124,11 +137,19 @@ public static class RateLimitPolicies
     /// <summary>Reads a limiter's figures, each from configuration or else its default.</summary>
     private sealed class Figures(IConfigurationSection section, bool testing)
     {
-        public Func<FixedWindowRateLimiterOptions> FixedWindow(string? policySection, int permitLimit, double windowMinutes)
+        /// <summary>A fixed window's figures, each from configuration or else its default.</summary>
+        /// <param name="policySection">The policy's section under <c>RateLimit</c>, or null for the global figures.</param>
+        /// <param name="permitLimit">The default permits per window.</param>
+        /// <param name="windowMinutes">The default window, in minutes.</param>
+        /// <param name="keyPrefix">
+        /// Prefixed to the key names, for a second limiter in the same section
+        /// (<c>Address</c> reads <c>AddressPermitLimit</c> and <c>AddressWindowMinutes</c>).
+        /// </param>
+        public Func<FixedWindowRateLimiterOptions> FixedWindow(string? policySection, int permitLimit, double windowMinutes, string keyPrefix = "")
         {
             var source = policySection is null ? section : section.GetSection(policySection);
-            var permits = Permits(source, "PermitLimit", permitLimit);
-            var window = TimeSpan.FromMinutes(Positive(source, "WindowMinutes", windowMinutes));
+            var permits = Permits(source, keyPrefix + "PermitLimit", permitLimit);
+            var window = TimeSpan.FromMinutes(Positive(source, keyPrefix + "WindowMinutes", windowMinutes));
             return () => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = permits,

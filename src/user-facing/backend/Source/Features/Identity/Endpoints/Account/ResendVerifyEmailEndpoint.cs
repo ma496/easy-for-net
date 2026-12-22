@@ -12,11 +12,18 @@ namespace Backend.Features.Identity.Endpoints.Account;
 /// </summary>
 /// <remarks>
 /// The emailed link points at the site origin, <c>Web:DefaultDomain</c>.
+/// <para>
+/// While verification is required, each request is counted against the email address or username it
+/// names (<see cref="EmailAddressRateLimiter"/>) before any account is looked up, and refused with 429
+/// <c>tooManyRequests</c> past that identifier's allowance - the same refusal whether or not an account
+/// holds it.
+/// </para>
 /// </remarks>
 sealed class ResendVerifyEmailEndpoint(IUserService userService,
                                IEmailBackgroundJobs emailBackgroundJobs,
                                IOptions<WebSetting> webSetting,
-                               ISettingProvider settingProvider)
+                               ISettingProvider settingProvider,
+                               EmailAddressRateLimiter emailAddressRateLimiter)
     : Endpoint<ResendVerifyEmailRequest, EmptyResponse>
 {
     public override void Configure()
@@ -36,9 +43,16 @@ sealed class ResendVerifyEmailEndpoint(IUserService userService,
             return;
         }
 
+        // Counted once a mail could be sent and before the account is looked up, so a refusal is the same
+        // for an identifier with an account and one without: it reveals nothing.
+        if (!await emailAddressRateLimiter.TryAcquireAsync(HttpContext, request.EmailOrUsername, cancellationToken))
+        {
+            return;
+        }
+
         // Only what this flow reads: the account the mail is about and whether it is already verified; the
         // job loads the address when it runs.
-        var emailOrUsername = request.EmailOrUsername.ToLowerInvariant();
+        var emailOrUsername = request.EmailOrUsername.Trim().ToLowerInvariant();
         var user = await userService.Users()
             .AsNoTracking()
             .Where(u => u.EmailNormalized == emailOrUsername || u.UsernameNormalized == emailOrUsername)
