@@ -48,4 +48,6 @@ public partial class Allow
 
     public const string Settings_View = "Settings.View";
     public const string Settings_Update = "Settings.Update";
+
+    public const string Hangfire_Dashboard = "Hangfire.Dashboard";
 }

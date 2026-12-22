@@ -177,7 +177,7 @@ public async Task RecalculateAsync(Guid tenantId, CancellationToken ct)
 `User` is global — one identity across tenants, reached through `TenantMembership` rows. `IsPlatform`
 names the account's tier and travels as the `is_platform` claim (`ICurrentUserService.IsPlatform()`).
 It is **not** authority: authorize on permissions. It is read only where the tier is the question —
-sign-in (a platform account naming no tenant signs in with none), `HangfireAuthorizationFilter`,
+sign-in (a platform account naming no tenant signs in with none),
 `POST /tenants/exit`, `UserCreateEndpoint` (`IsPlatform = tenantContext.IsPlatformScope()`, never from
 the request), which scope `GET /permissions/define` answers for, and `RoleListEndpoint` naming another
 tenant from platform scope. A platform account enters only tenants it is a member of and acts there on

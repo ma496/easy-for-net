@@ -1,6 +1,6 @@
 ---
 name: background-jobs
-description: Run work off the request thread with Hangfire — fire-and-forget enqueues, recurring jobs registered in Program.cs, establishing the tenant scope a job acts in, the email-sending pattern, the platform-only dashboard, and what runs under Testing. Use when a request should not wait for slow work (email, cleanup, external calls) or when adding a scheduled task.
+description: Run work off the request thread with Hangfire — fire-and-forget enqueues, recurring jobs registered in Program.cs, establishing the tenant scope a job acts in, the email-sending pattern, the permission-gated dashboard, and what runs under Testing. Use when a request should not wait for slow work (email, cleanup, external calls) or when adding a scheduled task.
 ---
 
 # Background jobs
@@ -9,8 +9,9 @@ Hangfire is configured in `Program.cs` with PostgreSQL storage (`Hangfire:Storag
 falling back to `ConnectionStrings:DefaultConnection`). The worker is registered with
 `AddHangfireServer()` in every environment **except `Testing`** — storage, the dashboard and the
 recurring-job registrations stay, but nothing is executed during a test run. The dashboard is served
-at `/hangfire`, guarded by `HangfireAuthorizationFilter`, which admits only a platform-tier account
-(the `is_platform` claim) — never a role name or a permission.
+at `/hangfire`, guarded by `HangfireAuthorizationFilter`, which admits only a session holding
+`Allow.Hangfire_Dashboard` (`Hangfire.Dashboard`) — a `Platform`-scoped permission, so only a platform
+account granted it and acting in no tenant gets in; never a role name or the account tier.
 
 ## Fire-and-forget
 
@@ -183,7 +184,7 @@ the pattern.
 The Hangfire server runs in-process with the API, so jobs execute as soon as `dotnet run` is up.
 A failed job is retried 3 times (the global `AutomaticRetryAttribute` in `Program.cs`, replacing
 Hangfire's default of 10) and then stays in Failed; a job that needs another count declares its own
-`[AutomaticRetry(Attempts = n)]`. Watch `/hangfire` (signed in as a platform account) for failures and retries; a job that keeps
+`[AutomaticRetry(Attempts = n)]`. Watch `/hangfire` (signed in as a platform account holding `Hangfire.Dashboard`, such as the seeded `admin`) for failures and retries; a job that keeps
 failing there is usually a serialization problem (a captured non-serializable argument), a missing
 DI registration, or a tenant scope that was never established.
 

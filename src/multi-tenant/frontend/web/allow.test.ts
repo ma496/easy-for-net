@@ -51,6 +51,14 @@ const settingsPermissions = {
   Settings_Update: 'Settings.Update',
 } as const
 
+/**
+ * The job dashboard's permission, scoped `Platform`: only a platform account acting in no tenant,
+ * whose role holds it, opens /hangfire.
+ */
+const hangfirePermissions = {
+  Hangfire_Dashboard: 'Hangfire.Dashboard',
+} as const
+
 describe('Allow', () => {
   it.each(Object.entries(tenancyPermissions))('mirrors %s as %s', (name, value) => {
     expect(Allow[name as keyof typeof tenancyPermissions]).toBe(value)
@@ -102,6 +110,19 @@ describe('Allow', () => {
       .sort()
 
     expect(carried).toEqual(settingsNames)
+  })
+
+  it.each(Object.entries(hangfirePermissions))('mirrors %s as %s', (name, value) => {
+    expect(Allow[name as keyof typeof hangfirePermissions]).toBe(value)
+  })
+
+  it('carries every job dashboard permission the API enforces, and no others', () => {
+    const hangfireNames = Object.keys(hangfirePermissions).sort()
+    const carried = Object.keys(Allow)
+      .filter((name) => name.startsWith('Hangfire'))
+      .sort()
+
+    expect(carried).toEqual(hangfireNames)
   })
 
   it('gives no two permissions the same value', () => {

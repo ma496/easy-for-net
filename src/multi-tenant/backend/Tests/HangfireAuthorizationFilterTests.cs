@@ -4,46 +4,47 @@ using Backend.Features.Identity.Core;
 namespace Backend.Tests;
 
 /// <summary>
-/// Tests that the background-job dashboard is a platform-tier surface: an unauthenticated caller and a
-/// caller holding only a tenant's own authority are both refused, and what opens it is the account tier
-/// and nothing else - a tenant-defined role named <c>Admin</c> and any permission a tenant could grant
-/// included.
+/// Tests that the background-job dashboard opens to an authenticated caller holding
+/// <see cref="Allow.Hangfire_Dashboard"/> and to nobody else - a role name, the platform tier on its own
+/// and any other permission included.
 /// </summary>
 /// <remarks>
-/// The rule is exercised over principals rather than through a fabricated dashboard request, which is
-/// what makes the case that matters - a tenant administrator whose role happens to be called
-/// <c>Admin</c> - expressible at all: the point of the gate is that a role name is never what opens a
-/// platform-wide operational surface, because every tenant may define a role of any name inside its own
-/// scope. The tier is read rather than a permission for a second reason: a permission would be narrowed
-/// away the moment a platform account entered a tenant, and the dashboard is not a tenant's to grant.
+/// The rule is exercised over principals rather than through a fabricated dashboard request, so each
+/// case reads as the caller it describes. That the permission never reaches a session acting inside a
+/// tenant is the session's doing, not the filter's, so it is proved over HTTP with real sessions in
+/// <c>HangfireDashboardTests</c>, which also proves the rule is wired into the pipeline.
 /// </remarks>
 public class HangfireAuthorizationFilterTests
 {
     /// <summary>
-    /// Verifies that the dashboard is open to an authenticated platform account and to nobody else
-    ///.
+    /// Verifies that the dashboard is open to an authenticated holder of the dashboard permission and to
+    /// nobody else.
     /// </summary>
     [Fact]
-    public void Dashboard_Requires_Platform_Account()
+    public void Dashboard_Requires_The_Dashboard_Permission()
     {
         HangfireAuthorizationFilter.IsAuthorized(Principal(authenticated: false))
             .Should().BeFalse("an unauthenticated caller carries no claim at all");
 
         HangfireAuthorizationFilter.IsAuthorized(
-                Principal(authenticated: false, PlatformTier()))
+                Principal(authenticated: false, Permission(Allow.Hangfire_Dashboard)))
             .Should().BeFalse("the claim is not what authenticates a caller: an unauthenticated principal opens nothing");
 
         HangfireAuthorizationFilter.IsAuthorized(
                 Principal(authenticated: true, new Claim(ClaimTypes.Role, "Admin")))
-            .Should().BeFalse("a tenant may define a role named Admin, so a role name is never a platform tier");
-
-        HangfireAuthorizationFilter.IsAuthorized(
-                Principal(authenticated: true, Permission(Allow.Tenant_View), new Claim(ClaimTypes.Role, "Admin")))
-            .Should().BeFalse("no permission opens the dashboard, whatever tier it belongs to, and an Administrator role inside a tenant is the same answer");
+            .Should().BeFalse("a tenant may define a role named Admin, so a role name is never an authorization input");
 
         HangfireAuthorizationFilter.IsAuthorized(
                 Principal(authenticated: true, PlatformTier()))
-            .Should().BeTrue("the platform tier is the one standing the dashboard is gated on");
+            .Should().BeFalse("the platform tier names the account's tier, not what it may do");
+
+        HangfireAuthorizationFilter.IsAuthorized(
+                Principal(authenticated: true, PlatformTier(), Permission(Allow.Tenant_View), Permission(Allow.Settings_Update)))
+            .Should().BeFalse("no other permission opens the dashboard, whatever tier it belongs to");
+
+        HangfireAuthorizationFilter.IsAuthorized(
+                Principal(authenticated: true, Permission(Allow.Hangfire_Dashboard)))
+            .Should().BeTrue("the dashboard permission is what the dashboard is gated on");
     }
 
     /// <summary>

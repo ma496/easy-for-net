@@ -43,4 +43,6 @@ export const Allow = {
 
   Settings_View: 'Settings.View',
   Settings_Update: 'Settings.Update',
+
+  Hangfire_Dashboard: 'Hangfire.Dashboard',
 } as const

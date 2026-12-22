@@ -5,14 +5,15 @@ using Hangfire.Dashboard;
 namespace Backend;
 
 /// <summary>
-/// Restricts the Hangfire dashboard to authenticated callers belonging to the platform tier, keeping
-/// the background-job surface on the platform so it cannot be reached from inside a tenant.
+/// Restricts the Hangfire dashboard to authenticated callers whose session holds
+/// <see cref="Allow.Hangfire_Dashboard"/>, a platform-scoped permission, so the background-job surface
+/// opens only to a platform account granted it and acting in no tenant.
 /// </summary>
 public sealed class HangfireAuthorizationFilter : IDashboardAuthorizationFilter
 {
     /// <summary>
-    /// Grants dashboard access only when the request comes from an authenticated platform account;
-    /// returns <c>false</c> for everyone else.
+    /// Grants dashboard access only when the request comes from an authenticated caller holding the
+    /// dashboard permission; returns <c>false</c> for everyone else.
     /// </summary>
     /// <param name="context">The current Hangfire dashboard context.</param>
     /// <returns><c>true</c> if the request should be allowed; otherwise <c>false</c>.</returns>
@@ -35,10 +36,12 @@ public sealed class HangfireAuthorizationFilter : IDashboardAuthorizationFilter
             return false;
         }
 
-        // The tier claim, never a role name: role names are per tenant, so any tenant could otherwise
-        // define a role called "Admin" and reach a platform-wide operational surface from inside its
-        // own scope. Nor is it a permission: the dashboard is not a tenant's to grant, and a permission
-        // would in any case be narrowed away the moment a platform account entered a tenant.
-        return user.HasClaim(ClaimConstants.IsPlatform, bool.TrueString);
+        // A permission, never a role name or the account tier: permissions are the only authorization
+        // input. The claim is the one the session projects onto the principal, so a revoked or changed
+        // grant reaches the dashboard as it reaches every endpoint. The permission is platform-scoped,
+        // and the session is narrowed to the scope it acts in when it is created, so a session acting
+        // inside a tenant never carries it - not even a platform account's, and not even when a tenant
+        // role's rows name it - which is what keeps the dashboard off every tenant's surface.
+        return user.HasClaim(ClaimConstants.Permission, Allow.Hangfire_Dashboard);
     }
 }

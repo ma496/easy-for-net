@@ -135,8 +135,8 @@ Run these from the new project's root.
    ```
 
    It listens on `http://localhost:5000` (routes under `/api`). Swagger is served in Development,
-   health at `/health`, and the Hangfire dashboard at `/hangfire` (multi-tenant: a signed-in platform
-   account only; user-facing: a caller holding `Hangfire.Dashboard`). Every start — in every
+   health at `/health`, and the Hangfire dashboard at `/hangfire` (a caller holding `Hangfire.Dashboard`;
+   multi-tenant: a platform-scoped permission, held by the seeded `admin`). Every start — in every
    environment — reconciles the permission catalogue and seeds, when absent:
 
    **Multi-tenant:**
