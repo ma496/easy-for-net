@@ -61,6 +61,8 @@ const apps = APPS.map((app) => {
     testsRe: new RegExp(`^${backend}/(?!Source/Features/Localization/Core/Resources/)`),
     appSettingsRe: new RegExp(`^${backend}/Source/appsettings[^/]*\\.json$`),
     webRe: new RegExp(`^${web}/`),
+    // What Dependabot updates in this app. Only here: elsewhere such a file is watched by no step, and so runs them all.
+    manifestsRe: new RegExp(`^(?:${backend}|${web})/(?:.*/)?(?:[^/]+\\.csproj|pnpm-lock\\.yaml|[^/]*dockerfile[^/]*)$`, "i"),
   };
 });
 
@@ -90,7 +92,14 @@ const DOTNET_SHARED = [
   /^\.editorconfig$/,
 ];
 const DOTNET = [...apps.map((a) => a.backendRe), ...DOTNET_SHARED];
+// The deployment's files: engine tests run the backup scripts and hold the compose files and
+// .env.docker.example to each other, and the tool's tests look for the Dockerfiles and compose files.
+const DEPLOY = [/^docker\//, /(^|\/)docker-compose[^/]*\.ya?ml$/, /(^|\/)\.env\.docker\.example$/, /^src\/[^/]+\/overlay\/docker\//];
+// What dependabot.yml's directories are held to, by the engine tests and the tool's.
+const MANIFESTS = [...apps.map((a) => a.manifestsRe), /^tool\/.*\.csproj$/];
 const TOOL_PATHS = [
+  ...DEPLOY,
+  ...MANIFESTS,
   /^tool\//,
   /^global\.json$/,
   /^[^/]+\.slnx?$/,
@@ -103,12 +112,10 @@ const TOOL_PATHS = [
   /^src\/[^/]+\/overlay\//,
   /^\.github\//,
 ];
-// Some engine tests read the deployment's files: the backup scripts run, and the compose files and
-// .env.docker.example are held to each other.
-const DEPLOY = [/^docker\//, /(^|\/)docker-compose[^/]*\.ya?ml$/, /(^|\/)\.env\.docker\.example$/, /^src\/[^/]+\/overlay\/docker\//];
-// The engine tests also read the agentic layer's instruction files, an overlay's too (harness-neutral wording), and
-// every AGENTS.md (whether Codex can read them whole), and hold the GitHub workflows to pinned actions.
-const ENGINE = [...DEPLOY, /^\.github\//, /^scripts\//, /^agentic\.config\.json$/, /^package(-lock)?\.json$/, /^\.mcp\.json$/, /^(?:src\/[^/]+\/overlay\/)?\.claude\/(commands|agents|skills)\//, /(^|\/)AGENTS\.md$/];
+// The engine tests read the agentic layer's instruction files, an overlay's too (harness-neutral wording), and
+// every AGENTS.md (whether Codex can read them whole), hold the GitHub workflows to pinned actions, and
+// hold dependabot.yml to the directories that have a project, lockfile, Dockerfile or compose file.
+const ENGINE = [...DEPLOY, ...MANIFESTS, /^\.github\//, /^scripts\//, /^agentic\.config\.json$/, /^package(-lock)?\.json$/, /^\.mcp\.json$/, /^(?:src\/[^/]+\/overlay\/)?\.claude\/(commands|agents|skills)\//, /(^|\/)AGENTS\.md$/];
 const HOOKS = [/^\.claude\/hooks\//, /^\.codex\/hooks\.json$/, /^\.opencode\/plugins\//, /^scripts\/agents\/harness-files\//, /^\.agents-sync\.json$/, /^\.claude\/settings\.json$/, /^\.claude\/statusline\.mjs$/, /^scripts\/lib\//, /^agentic\.config\.json$/];
 
 /** Paths no step needs to see: prose, run records, editor settings. */

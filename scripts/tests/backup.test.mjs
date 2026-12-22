@@ -315,3 +315,9 @@ test("the backup image's base is the database's own, pinned by digest", () => {
   assert.ok(image);
   for (const dir of DIRS) assert.ok(readFileSync(join(dir, "docker-compose.prod.yml"), "utf8").includes(`image: ${image}`));
 });
+
+test("the proxy image Coolify builds is the compose files' own, pinned by digest", () => {
+  const image = /^FROM (caddy:2-alpine@sha256:[0-9a-f]{64})$/m.exec(readFileSync(join(REPO_ROOT, "docker", "coolify-proxy.Dockerfile"), "utf8"))?.[1];
+  assert.ok(image);
+  for (const dir of DIRS) assert.ok(readFileSync(join(dir, "docker-compose.prod.yml"), "utf8").includes(`image: ${image}`));
+});

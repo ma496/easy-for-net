@@ -177,6 +177,11 @@ On GitHub, `.github/workflows/ci.yml` runs the gate on every pull request and on
 `audit.yml` runs the dependency audit, weekly as well. Neither needs a secret. Commit the initial
 migration before the first push: the backend tests build their database from it, so CI fails without it.
 
+Dependabot (`.github/dependabot.yml`) opens weekly pull requests for npm, NuGet, Docker and Actions
+updates. Nothing merges by itself. A major PostgreSQL image needs a data migration: do not merge it as
+an ordinary update. A PostgreSQL or Caddy update comes as two pull requests, one for the Dockerfiles in
+`docker/` and one for the compose files. Each fails CI alone, so put both on one branch and merge that.
+
 ## Build With AI Agents
 
 Describe a feature and the agents in `.claude/agents` build it the way the codebase expects:

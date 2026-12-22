@@ -48,6 +48,12 @@ public sealed record ProjectTemplate(
     /// </summary>
     public const string ClaudeResource = "project-claude.md";
 
+    /// <summary>
+    /// The embedded file written as every project's <c>.github/dependabot.yml</c>: it names the
+    /// directories of the generated layout, which is the same whichever template it came from.
+    /// </summary>
+    public const string DependabotResource = "project-dependabot.yml";
+
     /// <summary>Every template, the default first.</summary>
     public static readonly IReadOnlyList<ProjectTemplate> All = [MultiTenant, UserFacing];
 

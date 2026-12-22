@@ -232,6 +232,7 @@ public class TemplateLayoutTests
         Assert.Contains($"EasyForNetTool.{template.AgentsResource}", names);
         Assert.Contains($"EasyForNetTool.{ProjectTemplate.ClaudeResource}", names);
         Assert.Contains($"EasyForNetTool.{template.ReadmeResource}", names);
+        Assert.Contains($"EasyForNetTool.{ProjectTemplate.DependabotResource}", names);
     }
 
     /// <summary>

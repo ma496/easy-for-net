@@ -473,6 +473,7 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
             CopyDirectory($"{versionedTemplateDir}/.config", $"{targetPath}/.config", true);
             CopyDirectory($"{versionedTemplateDir}/.vscode", $"{targetPath}/.vscode", true);
             CopyWorkflows(versionedTemplateDir, targetPath);
+            WriteEmbeddedFile(ProjectTemplate.DependabotResource, Path.Combine(targetPath, ".github", "dependabot.yml"));
             // the agentic layer for Claude Code (.claude) and the Codex and OpenCode copies of the harnesses asked for
             var harnesses = argument.SelectedHarnesses;
             Console.WriteLine($"Agent harnesses: {harnesses}");
@@ -1096,7 +1097,8 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
 
     /// <summary>
     /// Copies the GitHub Actions workflows, which read their paths from <c>agentic.config.json</c> and so
-    /// suit any layout. The rest of <c>.github</c> describes the template repository and stays behind.
+    /// suit any layout. The rest of <c>.github</c> describes the template repository and stays behind;
+    /// a project's <c>dependabot.yml</c> is <see cref="ProjectTemplate.DependabotResource"/>.
     /// </summary>
     internal static void CopyWorkflows(string templateDir, string targetPath) =>
         CopyDirectory(Path.Combine(templateDir, ".github", "workflows"), Path.Combine(targetPath, ".github", "workflows"), true);

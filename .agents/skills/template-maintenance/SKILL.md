@@ -89,8 +89,10 @@ would want. The templates share no code, so a fix that applies to both is made i
   `agentic.config.json`, `docker-compose.yml`, `docker-compose.prod.yml`, `docker-compose.coolify.yml`
   (what `pnpm deploy:vps` points Coolify at), `.env.docker.example`, `.mcp.json`,
   `.envrc` (direnv: exports the chosen GitHub account's token as `GH_TOKEN`) (`CopyFiles` throws if one is missing)
-- `.github/workflows` (`CopyWorkflows`), as they are: a workflow names no template path, and nothing
-  else under `.github` ships
+- `.github/workflows` (`CopyWorkflows`), as they are: a workflow names no template path.
+  `.github/dependabot.yml` is written from the embedded `project-dependabot.yml`
+  (`ProjectTemplate.DependabotResource`), which names the generated layout's directories, so a change to
+  this repository's own `dependabot.yml` is made there too. Nothing else under `.github` ships
 - directories `.config`, `.vscode`, `docker`, `scripts` (whole), and the agentic layer
   (`CopyAgentLayer`): `.claude` and the sync manifest `.agents-sync.json` always, and the copies of the
   harnesses `--harness` (`-H`) chose (`HarnessSelection`: `claude`, the default, `codex`, `opencode`

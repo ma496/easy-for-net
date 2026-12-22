@@ -1,0 +1,72 @@
+# Weekly dependency updates. Minor and patch updates come as one pull request per ecosystem; a major
+# update comes on its own. Nothing merges by itself.
+#
+# A new project, Dockerfile or compose file belongs in its ecosystem's list:
+# scripts/tests/dependabot.test.mjs fails until it is.
+#
+# PostgreSQL and Caddy are pinned both in docker/*.Dockerfile (docker) and in the compose files
+# (docker-compose), so an update of one comes as two pull requests. Each fails backup.test.mjs alone:
+# combine them on one branch, and merge that. A major is no ordinary update: that test also names the
+# tag, so it is edited too, and a PostgreSQL major needs a data migration first.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories:
+      - /src/frontend/web
+    schedule:
+      interval: weekly
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: nuget
+    directories:
+      - /src/backend/Source
+      - /src/backend/Tests
+    schedule:
+      interval: weekly
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      major:
+        patterns: ["*"]
+        update-types: [major]
+        group-by: dependency-name
+
+  - package-ecosystem: docker
+    directories:
+      - /docker
+      - /src/backend
+      - /src/frontend/web
+    schedule:
+      interval: weekly
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      major:
+        patterns: ["*"]
+        update-types: [major]
+        group-by: dependency-name
+
+  - package-ecosystem: docker-compose
+    directories:
+      - /
+    schedule:
+      interval: weekly
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directories:
+      - /
+    schedule:
+      interval: weekly
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]

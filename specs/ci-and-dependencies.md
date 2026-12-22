@@ -1,5 +1,5 @@
 Run the gate and a dependency audit in GitHub Actions, and let Dependabot propose updates
-Status: building
+Status: done
 
 No CI exists: a change is only as checked as the machine it was built on. This runs `pnpm gate` on
 every pull request and on `main`, runs a separate audit for packages with known vulnerabilities, and
