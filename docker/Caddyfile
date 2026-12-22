@@ -11,7 +11,8 @@
 # anyone can create tenants. An installation expecting more new tenants than that, or exposed to
 # sign-ups made only to use that allowance up, should obtain a DNS-01 wildcard certificate for
 # *.{$DOMAIN} instead (a Caddy build with its DNS provider's module, and
-# `tls { dns <provider> <token> }` on the tenant site).
+# `tls { dns <provider> <token> }` on the tenant site), which also covers the platform host, so its
+# `tls force_automate` can then go.
 {
 	on_demand_tls {
 		ask http://api:8080/api/tenants/tls-allowed
@@ -45,6 +46,10 @@
 }
 
 {$PLATFORM_SUBDOMAIN:app}.{$DOMAIN} {
+	# Caddy skips a host that a wildcard site covers, expecting the wildcard's certificate to serve it.
+	# The one below is on demand and never obtains a wildcard certificate, so without this the platform
+	# host would have none and every handshake for it would fail.
+	tls force_automate
 	import app_routes
 }
 

@@ -224,6 +224,9 @@ for (const { name, dir, mode } of SHAPES) {
       assert.match(routes, /@api path \/api\/\* \/hubs\/\* \/hangfire \/hangfire\/\* \/health\n\s*handle @api \{\s*reverse_proxy api:8080\s*\}/);
       assert.match(routes, /handle \{\s*reverse_proxy web:3000\s*\}/);
       assert.match(blocks["{$PLATFORM_SUBDOMAIN:app}.{$DOMAIN}"], /import app_routes/);
+      // Without force_automate Caddy leaves the platform host to the wildcard site, whose certificates
+      // are on demand, and never obtains one for it.
+      assert.match(blocks["{$PLATFORM_SUBDOMAIN:app}.{$DOMAIN}"], /^\ttls force_automate$/m);
       assert.doesNotMatch(blocks["{$PLATFORM_SUBDOMAIN:app}.{$DOMAIN}"], /on_demand/);
       assert.match(blocks["*.{$DOMAIN}"], /tls \{\s*on_demand\s*\}/);
       assert.match(blocks["*.{$DOMAIN}"], /import app_routes/);
