@@ -115,12 +115,6 @@ delete has no `DeletedBy`, and `ExecuteUpdate`/`ExecuteDelete` skip stamping.
 - `app/[lang]/error.tsx`, `app/global-error.tsx`, per-group error boundaries and `loading.tsx`.
 - A11y: keyboard-reachable clear buttons (`form-select.tsx`, `select.tsx`, `form-multi-select.tsx`,
   `form-lazy-select.tsx`), `treeview.tsx` clickable span → button, skip-to-content link.
-- Remove unused dependencies (`easymde`, `react-simplemde-editor`, `highlight.js`, `@fullcalendar/*`,
-  `react-countup`, `react-images-uploading`, `yet-another-react-lightbox`,
-  `@x1mrdonut1x/nouislider-react`, `react-click-away-listener`, `react-hook-form`,
-  `@hookform/resolvers`, `@emotion/react`, `@tanstack/match-sorter-utils`, `jwt-decode`,
-  `sweetalert2-react-content`, `@types/react-redux`); move `typescript` to devDependencies.
-  Verify each with a grep before removing.
 - Optional TOTP two-factor sign-in (builds on 2.3 and 5).
 
 ## Phase 7 — CI, dependencies and observability (spec: `ci-and-observability`)
