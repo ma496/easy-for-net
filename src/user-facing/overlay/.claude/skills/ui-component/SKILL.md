@@ -20,7 +20,7 @@ Screen-specific pieces do **not** go here — they live in the route's `_compone
 area's `_components/` when several screens of one area share them: `app/[lang]/(site)/_components/`
 (`SiteHeader`, `SiteFooter`) for the public site, `app/[lang]/(account)/_components/` (`AuthShell`,
 `AccountShell`) for the account screens, `app/[lang]/admin/_components/` (`form-layout`) for the admin
-area, and `app/[lang]/_components/` (`BrandMark`, `SiteControls`, `StatusScreen`) for what all three
+area, and `app/[lang]/_components/` (`BrandMark`, `SiteControls`, `StatusScreen`, `ErrorScreen`) for what all three
 share. Promote a component to `components/` only once a second feature needs it.
 
 A component rendered on a **public page** must not hold the page's content back: it renders on the

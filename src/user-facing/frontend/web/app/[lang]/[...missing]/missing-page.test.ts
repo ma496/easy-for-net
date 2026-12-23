@@ -23,8 +23,10 @@ describe('what wraps the catch-all', () => {
   // turning every 404 into a 200 with `noindex` (a soft 404).
   const source = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
 
-  it('has no loading boundary on the locale segment', () => {
-    expect(existsSync(new URL('../loading.tsx', import.meta.url))).toBe(false)
+  // The public site is held to the same rule: search engines see the status of its pages.
+  it.each(['../', '../(site)/'])('has no loading boundary on %s', (segment) => {
+    expect(existsSync(new URL(`${segment}layout.tsx`, import.meta.url))).toBe(true)
+    expect(existsSync(new URL(`${segment}loading.tsx`, import.meta.url))).toBe(false)
   })
 
   it.each(['../layout.tsx', '../../../components/layouts/provider-component.tsx', '../../../components/layouts/translation-provider.tsx'])('has no Suspense boundary in %s', (path) => {

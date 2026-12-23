@@ -35,10 +35,15 @@ area sits in that area's own `_components/` (`admin/_components/form-layout.tsx`
 
 **No loading boundary above a page.** Put no `loading.tsx` on `[lang]` and no `<Suspense>` in the root
 layout or `ProviderComponent`. A loading state goes in its own area's `loading.tsx` (as
-`admin/loading.tsx` does). `notFound()`, the `[...missing]` catch-all's included, answers 404 only if
+`admin/loading.tsx` and `(account)/loading.tsx` do), never on `(site)`. `notFound()`, the `[...missing]` catch-all's included, answers 404 only if
 nothing above the page has started the response. Once a boundary above it has started the stream, the
 404 view ships as a 200 with `noindex`, a soft 404, which search engines see on every page that should
 not exist. `app/[lang]/[...missing]/missing-page.test.ts` checks both.
+
+**A page that throws is already handled.** `admin`, `(site)` and `(account)` each have an `error.tsx`,
+`[lang]/error.tsx` covers the rest and `app/global-error.tsx` a failure of the root layout. A new shell gets
+its own `error.tsx` rendering `ErrorScreen` (`app/[lang]/_components/error-screen.tsx`). Never render an
+error's message, name or stack; only its digest.
 
 ## The page component (server)
 

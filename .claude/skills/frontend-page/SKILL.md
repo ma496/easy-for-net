@@ -36,6 +36,11 @@ layout or `ProviderComponent`. A screen's loading state goes in its route group'
 above it has started the stream, the 404 view ships as a 200 with `noindex`, a soft 404.
 `app/[lang]/[...missing]/missing-page.test.ts` checks both.
 
+**A page that throws is already handled.** `(app)/error.tsx` shows the failure inside the shell,
+`[lang]/error.tsx` everywhere else and `app/global-error.tsx` when the root layout fails. A new shell gets
+its own `error.tsx` rendering `ErrorScreen` (`app/[lang]/_components/error-screen.tsx`). Never render an
+error's message, name or stack; only its digest.
+
 ## The page component (server)
 
 `page.tsx` is a **server** component. It awaits `params`, resolves the title with

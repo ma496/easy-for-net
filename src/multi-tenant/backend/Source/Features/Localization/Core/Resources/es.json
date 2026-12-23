@@ -205,6 +205,12 @@
       "title": "Error Interno del Servidor",
       "message": "Ocurrió un error al procesar la solicitud."
     },
+    "page": {
+      "title": "Algo salió mal",
+      "message": "No se pudo mostrar esta página. Es posible que se solucione al intentarlo de nuevo.",
+      "retry": "Intentar de nuevo",
+      "reference": "Si el problema continúa, envíe esta referencia al soporte:"
+    },
     "connection": {
       "title": "Error de Conexión",
       "message": "No se puede conectar al servidor. Verifique su conexión o intente más tarde."

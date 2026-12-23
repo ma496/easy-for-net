@@ -205,6 +205,12 @@
       "title": "Internal Server Error",
       "message": "An error occurred while processing the request."
     },
+    "page": {
+      "title": "Something went wrong",
+      "message": "This page could not be shown. Trying again may fix it.",
+      "retry": "Try again",
+      "reference": "If this keeps happening, send this reference to support:"
+    },
     "connection": {
       "title": "Connection Error",
       "message": "Unable to connect to the server. Please check your connection or try again later."

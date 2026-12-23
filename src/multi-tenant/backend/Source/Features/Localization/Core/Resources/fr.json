@@ -205,6 +205,12 @@
       "title": "Erreur interne du serveur",
       "message": "Une erreur est survenue lors du traitement de la requête."
     },
+    "page": {
+      "title": "Une erreur s'est produite",
+      "message": "Cette page n'a pas pu être affichée. Réessayer peut résoudre le problème.",
+      "retry": "Réessayer",
+      "reference": "Si le problème persiste, envoyez cette référence au support :"
+    },
     "connection": {
       "title": "Erreur de connexion",
       "message": "Impossible de se connecter au serveur. Veuillez vérifier votre connexion ou réessayer plus tard."
