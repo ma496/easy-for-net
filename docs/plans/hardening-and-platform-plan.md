@@ -88,7 +88,7 @@ and say so.
 - Localized email channel (subjects are hard-coded English today, e.g. "Reset Password").
 - Optional `ActionUrl` so a notification opens the thing it is about; mark read on open.
 - Toast on arrival (the pushed payload is ignored in `hooks/use-notification-hub.ts`).
-- Bulk delete / "delete all read" / dismiss an audience row for oneself.
+- "Delete all read" / dismiss an audience row for oneself.
 - Optional: one socket per browser via a BroadcastChannel leader tab.
 
 ## Phase 5 — Audit and activity log ("actions") (spec: `audit-log`)
@@ -106,15 +106,8 @@ delete has no `DeletedBy`, and `ExecuteUpdate`/`ExecuteDelete` skip stamping.
   (actor, action, entity, date) and export; its own retention job and setting.
 - Tests: isolation (tenant A never sees B's audit rows), redaction of secrets.
 
-## Phase 6 — Bulk actions and UX robustness (spec: `bulk-actions-and-ux`)
+## Phase 6 — Two-factor sign-in
 
-- **Bulk actions**: every table sets `enableRowSelection={false}`; `checkbox-cell.tsx` is unused; no
-  endpoint takes a list of ids. Add selection + a bulk toolbar (delete, activate/deactivate users,
-  mark notifications read/delete) with `ids[]` endpoints that check permission and tenant per row
-  and revoke sessions where required.
-- `app/[lang]/error.tsx`, `app/global-error.tsx`, per-group error boundaries and `loading.tsx`.
-- A11y: keyboard-reachable clear buttons (`form-select.tsx`, `select.tsx`, `form-multi-select.tsx`,
-  `form-lazy-select.tsx`), `treeview.tsx` clickable span → button, skip-to-content link.
 - Optional TOTP two-factor sign-in (builds on 2.3 and 5).
 
 ## Phase 7 — CI, dependencies and observability (spec: `ci-and-observability`)
@@ -142,7 +135,7 @@ delete has no `DeletedBy`, and `ExecuteUpdate`/`ExecuteDelete` skip stamping.
 | 4 | 7 CI (workflow + Dependabot only) | S | Protects everything after it |
 | 5 | 5 Audit log | L | Foundation for security notifications and incident response |
 | 6 | 4 Notifications v2 | L | Uses audit/security events as triggers |
-| 7 | 6 Bulk actions + UX | M | Product polish |
+| 7 | 6 Two-factor sign-in | M | Product polish |
 | 8 | 7 Observability | M | Once the surface is stable |
 
 ## Open questions

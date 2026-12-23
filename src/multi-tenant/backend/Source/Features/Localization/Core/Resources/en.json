@@ -47,6 +47,9 @@
     "noOptions": "No options",
     "scrollToTop": "Scroll to top",
     "collapseSidebar": "Collapse sidebar",
+    "clearField": "Clear ${name}",
+    "removeItem": "Remove ${name}",
+    "itemsIn": "Items in ${name}",
     "opensInNewTab": "(opens in a new tab)"
   },
   "navigation": {
@@ -929,5 +932,8 @@
       "title": "Added to a tenant",
       "message": "You have been added to ${tenantName}"
     }
+  },
+  "site": {
+    "skipToContent": "Skip to content"
   }
 }

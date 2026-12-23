@@ -47,6 +47,9 @@
     "noOptions": "Нет вариантов",
     "scrollToTop": "Наверх",
     "collapseSidebar": "Свернуть боковую панель",
+    "clearField": "Очистить: ${name}",
+    "removeItem": "Удалить: ${name}",
+    "itemsIn": "Элементы: ${name}",
     "opensInNewTab": "(откроется в новой вкладке)",
     "goHome": "На главную страницу"
   },

@@ -47,6 +47,9 @@
     "noOptions": "کوئی اختیار نہیں",
     "scrollToTop": "اوپر جائیں",
     "collapseSidebar": "سائیڈبار سمیٹیں",
+    "clearField": "${name} صاف کریں",
+    "removeItem": "${name} ہٹائیں",
+    "itemsIn": "${name} کے آئٹمز",
     "opensInNewTab": "(نئے ٹیب میں کھلتا ہے)",
     "goHome": "ہوم پیج پر جائیں"
   },

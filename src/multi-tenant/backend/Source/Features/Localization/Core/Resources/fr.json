@@ -47,6 +47,9 @@
     "noOptions": "Aucune option",
     "scrollToTop": "Revenir en haut",
     "collapseSidebar": "Réduire la barre latérale",
+    "clearField": "Effacer ${name}",
+    "removeItem": "Retirer ${name}",
+    "itemsIn": "Éléments de ${name}",
     "opensInNewTab": "(s'ouvre dans un nouvel onglet)"
   },
   "navigation": {
@@ -929,5 +932,8 @@
       "title": "Ajouté à un locataire",
       "message": "Vous avez été ajouté à ${tenantName}"
     }
+  },
+  "site": {
+    "skipToContent": "Aller au contenu"
   }
 }

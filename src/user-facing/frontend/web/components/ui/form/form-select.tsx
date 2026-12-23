@@ -4,10 +4,11 @@ import { useState, useMemo, useRef, useEffect, useId } from 'react'
 import { useField, useFormikContext } from 'formik'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'
-import { ChevronDown, Search, X } from 'lucide-react'
+import { ChevronDown, Search } from 'lucide-react'
 import { Portal } from '@headlessui/react'
 import { Input } from './input'
 import { OptionsScrollArea } from './options-scroll-area'
+import { SelectClearButton, ignoreHeldEnter } from './select-controls'
 import { useAppSelector } from '@/store/hooks'
 import { useDropdownPosition } from '@/hooks'
 
@@ -65,6 +66,7 @@ export const FormSelect = ({
   const [search, setSearch] = useState('')
   const containerRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
   const dropdownRef = useRef<HTMLDivElement>(null)
   const isRTL = useAppSelector((s) => s.theme.rtlClass) === 'rtl'
   const generatedId = useId()
@@ -105,8 +107,7 @@ export const FormSelect = ({
     setSearch('')
   }
 
-  const handleClear = (e: React.MouseEvent) => {
-    e.stopPropagation()
+  const handleClear = () => {
     helpers.setValue('')
     setSearch('')
   }
@@ -118,8 +119,10 @@ export const FormSelect = ({
     return selectedOption?.label || ''
   }
 
+  const showClear = clearable && !!field.value
+
   return (
-    <div className={cn(className, (isDirty || submitCount > 0) && hasError && 'has-error')} ref={containerRef}>
+    <div className={cn('min-w-0', className, (isDirty || submitCount > 0) && hasError && 'has-error')} ref={containerRef}>
       {label && (
         <label htmlFor={controlId} className="form-label">
           {label}
@@ -128,29 +131,28 @@ export const FormSelect = ({
       )}
       <div className={cn('relative text-muted-foreground', 'custom-select')} ref={triggerRef}>
         <button
+          ref={buttonRef}
           type="button"
           className={cn(
             'form-input flex h-auto min-h-9 w-full cursor-pointer items-center gap-1 bg-transparent pe-10 text-start',
             icon && 'ps-10',
             size === 'sm' && 'min-h-8 py-1 text-[13px]',
+            showClear && 'pe-14',
             size === 'lg' && 'py-2.5 text-base',
           )}
           id={controlId}
           disabled={disabled}
           style={{ backgroundImage: 'none' }}
+          onKeyDown={ignoreHeldEnter}
           onClick={() => setOpen((v) => !v)}
         >
           {icon && <span className="pointer-events-none absolute inset-s-3 top-1/2 -translate-y-1/2">{icon}</span>}
           <span className={cn('flex-1 truncate ltr:text-left rtl:text-right', !field.value && 'text-subtle-foreground')}>{field.value ? getSelectedLabel() : placeholder}</span>
-          {clearable && field.value && (
-            <div role="button" className="absolute inset-e-8 top-1/2 -translate-y-1/2 text-subtle-foreground hover:text-muted-foreground focus:outline-hidden" tabIndex={-1} onClick={handleClear}>
-              <X size={16} />
-            </div>
-          )}
           <span className="pointer-events-none absolute inset-e-3 top-1/2 -translate-y-1/2">
             <ChevronDown className={cn('h-4 w-4 transition-transform', open && 'rotate-180')} />
           </span>
         </button>
+        {showClear && <SelectClearButton name={label || getSelectedLabel()} disabled={disabled} onClear={handleClear} buttonRef={buttonRef} />}
         {/* Rendered through a portal so a container that clips its overflow - a modal panel, a card, a scrolling table -
             cannot cut the panel off; inside a headless-ui Dialog the portal is registered as part of the dialog, so
             clicking the panel neither closes the modal nor fights its focus trap. */}

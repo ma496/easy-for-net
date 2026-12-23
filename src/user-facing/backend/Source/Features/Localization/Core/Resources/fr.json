@@ -47,6 +47,9 @@
     "noOptions": "Aucune option",
     "scrollToTop": "Revenir en haut",
     "collapseSidebar": "Réduire la barre latérale",
+    "clearField": "Effacer ${name}",
+    "removeItem": "Retirer ${name}",
+    "itemsIn": "Éléments de ${name}",
     "opensInNewTab": "(s'ouvre dans un nouvel onglet)",
     "goHome": "Aller à la page d'accueil"
   },

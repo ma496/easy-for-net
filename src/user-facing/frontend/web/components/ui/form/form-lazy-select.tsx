@@ -4,13 +4,14 @@ import { useState, useMemo, useRef, useEffect, useCallback, useId } from 'react'
 import { useField, useFormikContext } from 'formik'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'
-import { ChevronDown, Search, X } from 'lucide-react'
+import { ChevronDown, Search } from 'lucide-react'
 import { TypedUseLazyQuery } from '@reduxjs/toolkit/query/react'
 import { ListDto } from '@/store/api'
 import { Loader } from '..'
 import { useDebounce, useDropdownPosition } from '@/hooks'
 import { Input } from './input'
 import { OptionsScrollArea } from './options-scroll-area'
+import { SelectClearButton, ignoreHeldEnter } from './select-controls'
 import { Portal } from '@headlessui/react'
 import { useAppSelector } from '@/store/hooks'
 
@@ -84,6 +85,7 @@ export const FormLazySelect = <TItem, TRequest>({
   const [isLoadingMore, setIsLoadingMore] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
   const dropdownRef = useRef<HTMLDivElement>(null)
   const isRTL = useAppSelector((s) => s.theme.rtlClass) === 'rtl'
   const generatedId = useId()
@@ -261,14 +263,10 @@ export const FormLazySelect = <TItem, TRequest>({
     [field.value, helpers, storedOptions],
   )
 
-  const handleClear = useCallback(
-    (e: React.MouseEvent) => {
-      e.stopPropagation()
-      helpers.setValue(undefined)
-      setSearch('')
-    },
-    [helpers],
-  )
+  const handleClear = useCallback(() => {
+    helpers.setValue(undefined)
+    setSearch('')
+  }, [helpers])
 
   // The panel is drawn in a portal at viewport coordinates, so the height it would like is decided here and the
   // height it actually gets comes back from the positioning hook, capped to the room on the side it opened into.
@@ -277,16 +275,11 @@ export const FormLazySelect = <TItem, TRequest>({
   const panelMaxHeight = position?.maxHeight ?? preferredMaxHeight
   const listMaxHeight = Math.max(panelMaxHeight - (searchable ? 50 : 0) - 8, 40)
 
-  const renderValue = () => {
-    const selectedOption = allOptions.find((opt) => opt.value === field.value)
-    if (selectedOption) {
-      return selectedOption.label
-    }
-    return placeholder || ''
-  }
+  const selectedOption = allOptions.find((opt) => opt.value === field.value)
+  const showClear = !!field.value
 
   return (
-    <div className={cn(className, (isDirty || submitCount > 0) && hasError && 'has-error')} ref={containerRef}>
+    <div className={cn('min-w-0', className, (isDirty || submitCount > 0) && hasError && 'has-error')} ref={containerRef}>
       {label && (
         <label htmlFor={controlId} className="form-label">
           {label}
@@ -295,11 +288,13 @@ export const FormLazySelect = <TItem, TRequest>({
       )}
       <div className={cn('relative text-muted-foreground', 'custom-select')} ref={triggerRef}>
         <button
+          ref={buttonRef}
           type="button"
           className={cn(
             'form-input flex h-auto min-h-9 w-full cursor-pointer flex-wrap items-center gap-1 bg-transparent py-0.5 pe-10 text-start',
             icon && 'ps-10',
             size === 'sm' && 'min-h-8 py-0.5 text-[13px]',
+            showClear && 'pe-14',
             size === 'lg' && 'py-1.75 text-base',
             !field.value && 'text-subtle-foreground'
           )
@@ -307,21 +302,18 @@ export const FormLazySelect = <TItem, TRequest>({
           id={controlId}
           disabled={disabled}
           style={{ backgroundImage: 'none' }}
+          onKeyDown={ignoreHeldEnter}
           onClick={() => setOpen((v) => !v)}
         >
           {icon && <span className="pointer-events-none absolute inset-s-3 top-1/2 -translate-y-1/2">{icon}</span>}
           <span className="flex flex-1 items-center truncate">
-            {renderValue()}
+            {selectedOption ? selectedOption.label : placeholder}
           </span>
-          {field.value && (
-            <div role="button" className="absolute inset-e-8 top-1/2 -translate-y-1/2 text-subtle-foreground hover:text-muted-foreground focus:outline-hidden" tabIndex={-1} onClick={handleClear}>
-              <X size={16} />
-            </div>
-          )}
           <span className="pointer-events-none absolute inset-e-3 top-1/2 -translate-y-1/2">
             <ChevronDown className={cn('h-4 w-4 transition-transform', open && 'rotate-180')} />
           </span>
         </button>
+        {showClear && <SelectClearButton name={label || selectedOption?.label} disabled={disabled} onClear={handleClear} buttonRef={buttonRef} />}
         {/* Rendered through a portal so a container that clips its overflow - a modal panel, a card, a scrolling table -
             cannot cut the panel off; inside a headless-ui Dialog the portal is registered as part of the dialog, so
             clicking the panel neither closes the modal nor fights its focus trap. */}

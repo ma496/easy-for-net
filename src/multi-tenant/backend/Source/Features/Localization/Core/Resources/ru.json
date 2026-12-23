@@ -47,6 +47,9 @@
     "noOptions": "Нет вариантов",
     "scrollToTop": "Наверх",
     "collapseSidebar": "Свернуть боковую панель",
+    "clearField": "Очистить: ${name}",
+    "removeItem": "Удалить: ${name}",
+    "itemsIn": "Элементы: ${name}",
     "opensInNewTab": "(откроется в новой вкладке)"
   },
   "navigation": {
@@ -929,5 +932,8 @@
       "title": "Добавлены в арендатора",
       "message": "Вас добавили в ${tenantName}"
     }
+  },
+  "site": {
+    "skipToContent": "Перейти к содержимому"
   }
 }

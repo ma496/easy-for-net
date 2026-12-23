@@ -47,6 +47,9 @@
     "noOptions": "कोई विकल्प नहीं",
     "scrollToTop": "ऊपर जाएँ",
     "collapseSidebar": "साइडबार छोटा करें",
+    "clearField": "${name} साफ़ करें",
+    "removeItem": "${name} हटाएँ",
+    "itemsIn": "${name} के आइटम",
     "opensInNewTab": "(नए टैब में खुलता है)"
   },
   "navigation": {
@@ -929,5 +932,8 @@
       "title": "एक टेनेंट में जोड़ा गया",
       "message": "आपको ${tenantName} में जोड़ा गया है"
     }
+  },
+  "site": {
+    "skipToContent": "सामग्री पर जाएँ"
   }
 }

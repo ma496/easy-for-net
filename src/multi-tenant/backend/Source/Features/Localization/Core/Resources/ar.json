@@ -47,6 +47,9 @@
     "noOptions": "لا توجد خيارات",
     "scrollToTop": "العودة إلى الأعلى",
     "collapseSidebar": "طي الشريط الجانبي",
+    "clearField": "مسح ${name}",
+    "removeItem": "إزالة ${name}",
+    "itemsIn": "العناصر داخل ${name}",
     "opensInNewTab": "(يفتح في علامة تبويب جديدة)"
   },
   "navigation": {
@@ -929,5 +932,8 @@
       "title": "تمت إضافتك إلى مستأجر",
       "message": "تمت إضافتك إلى ${tenantName}"
     }
+  },
+  "site": {
+    "skipToContent": "تخطَّ إلى المحتوى"
   }
 }

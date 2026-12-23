@@ -47,6 +47,9 @@
     "noOptions": "无选项",
     "scrollToTop": "回到顶部",
     "collapseSidebar": "收起侧边栏",
+    "clearField": "清除 ${name}",
+    "removeItem": "移除 ${name}",
+    "itemsIn": "${name} 中的项目",
     "opensInNewTab": "（在新标签页中打开）",
     "goHome": "前往首页"
   },

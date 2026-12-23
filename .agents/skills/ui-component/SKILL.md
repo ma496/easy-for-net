@@ -98,6 +98,12 @@ Rules that fall out of this:
   permanent. It folds its buttons into a menu by its own width (`@container`, `@3xl:`), its change is
   announced by an `aria-live` region that is always mounted, and when it goes away focus moves to a
   control that remains.
+- A control inside another control is a real `<button type="button">` placed **beside** it, never a
+  `role="button"` element inside it: a select's clear and chip buttons lie over the trigger
+  (`form/select-controls.tsx`). Each is reached with Tab, is named after what it acts on ("Clear Color",
+  "Remove Red") and has a `focus-visible` ring; when it removes itself, focus first moves to a control that
+  remains. These sit too close together for a tooltip, so `aria-label` alone names them.
+- Text is a button only when a click on it does something; otherwise it is a plain `<span>` (`TreeView`).
 - Any link inside a component is a `LocalizedLink` taking an unprefixed path.
 
 ## Form fields

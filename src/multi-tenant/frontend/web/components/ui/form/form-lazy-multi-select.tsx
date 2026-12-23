@@ -4,13 +4,14 @@ import { useState, useMemo, useRef, useEffect, useCallback, useId } from 'react'
 import { useField, useFormikContext } from 'formik'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'
-import { ChevronDown, Search, X } from 'lucide-react'
+import { ChevronDown, Search } from 'lucide-react'
 import { TypedUseLazyQuery } from '@reduxjs/toolkit/query/react'
 import { ListDto } from '@/store/api'
 import { Loader } from '..'
 import { useDebounce, useDropdownPosition } from '@/hooks'
 import { Input } from './input'
 import { OptionsScrollArea } from './options-scroll-area'
+import { MultiSelectField } from './select-controls'
 import { Portal } from '@headlessui/react'
 import { useAppSelector } from '@/store/hooks'
 
@@ -86,6 +87,7 @@ export const FormLazyMultiSelect = <TItem, TRequest>({
   const [isLoadingMore, setIsLoadingMore] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
   const dropdownRef = useRef<HTMLDivElement>(null)
   const isRTL = useAppSelector((s) => s.theme.rtlClass) === 'rtl'
   const generatedId = useId()
@@ -267,14 +269,10 @@ export const FormLazyMultiSelect = <TItem, TRequest>({
     [field.value, helpers, storedOptions, debouncedSearch, hasMore, fetchedOptions],
   )
 
-  const handleClear = useCallback(
-    (e: React.MouseEvent) => {
-      e.stopPropagation()
-      helpers.setValue([])
-      setSearch('')
-    },
-    [helpers],
-  )
+  const handleClear = useCallback(() => {
+    helpers.setValue([])
+    setSearch('')
+  }, [helpers])
 
   // The panel is drawn in a portal at viewport coordinates, so the height it would like is decided here and the
   // height it actually gets comes back from the positioning hook, capped to the room on the side it opened into.
@@ -283,37 +281,11 @@ export const FormLazyMultiSelect = <TItem, TRequest>({
   const panelMaxHeight = position?.maxHeight ?? preferredMaxHeight
   const listMaxHeight = Math.max(panelMaxHeight - (searchable ? 50 : 0) - 8, 40)
 
-  const renderValue = () => {
-    if (Array.isArray(field.value) && field.value.length > 0) {
-      return (
-        <div className="flex flex-wrap items-center gap-1">
-          {field.value
-            .map((val) => allOptions.find((opt) => opt.value === val))
-            .filter((opt): opt is Option => !!opt)
-            .map((opt) => (
-              <span key={opt.value} className="badge flex items-center gap-1 badge-outline-secondary pe-1">
-                {opt.label}
-                <div
-                  role="button"
-                  className="ms-1 text-xs text-primary hover:text-danger focus:outline-hidden"
-                  tabIndex={-1}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    handleSelect(opt)
-                  }}
-                >
-                  <X size={12} />
-                </div>
-              </span>
-            ))}
-        </div>
-      )
-    }
-    return <div className="flex flex-wrap items-center gap-1">{placeholder}</div>
-  }
+  // The selected options in the order they were picked; a value whose label has not loaded yet is left out.
+  const selectedOptions = Array.isArray(field.value) ? field.value.map((val) => allOptions.find((opt) => opt.value === val)).filter((opt): opt is Option => !!opt) : []
 
   return (
-    <div className={cn(className, (isDirty || submitCount > 0) && hasError && 'has-error')} ref={containerRef}>
+    <div className={cn('min-w-0', className, (isDirty || submitCount > 0) && hasError && 'has-error')} ref={containerRef}>
       {label && (
         <label htmlFor={controlId} className="form-label">
           {label}
@@ -321,34 +293,22 @@ export const FormLazyMultiSelect = <TItem, TRequest>({
         </label>
       )}
       <div className={cn('relative text-muted-foreground', 'custom-select')} ref={triggerRef}>
-        <button
-          type="button"
-          className={cn(
-            'form-input flex h-auto min-h-9 w-full cursor-pointer flex-wrap items-center gap-1 bg-transparent py-0.5 pe-10 text-start',
-            icon && 'ps-10',
-            size === 'sm' && 'min-h-8 py-0.5 text-[13px]',
-            size === 'lg' && 'py-1.75 text-base',
-            !field.value?.length && 'text-subtle-foreground'
-          )
-          }
+        <MultiSelectField
           id={controlId}
+          label={label}
+          selected={selectedOptions}
+          hasValue={(field.value?.length ?? 0) > 0}
+          placeholder={placeholder}
+          icon={icon}
+          chevron={<ChevronDown className={cn('h-4 w-4 transition-transform', open && 'rotate-180')} />}
           disabled={disabled}
-          style={{ backgroundImage: 'none' }}
-          onClick={() => setOpen((v) => !v)}
-        >
-          {icon && <span className="pointer-events-none absolute inset-s-3 top-1/2 -translate-y-1/2">{icon}</span>}
-          <span className="flex flex-1 items-center truncate">
-            {renderValue()}
-          </span>
-          {(field.value?.length ?? 0) > 0 && (
-            <div role="button" className="absolute inset-e-8 top-1/2 -translate-y-1/2 text-subtle-foreground hover:text-muted-foreground focus:outline-hidden" tabIndex={-1} onClick={handleClear}>
-              <X size={16} />
-            </div>
-          )}
-          <span className="pointer-events-none absolute inset-e-3 top-1/2 -translate-y-1/2">
-            <ChevronDown className={cn('h-4 w-4 transition-transform', open && 'rotate-180')} />
-          </span>
-        </button>
+          size={size}
+          quietWhenEmpty
+          buttonRef={buttonRef}
+          onToggle={() => setOpen((v) => !v)}
+          onRemove={handleSelect}
+          onClear={handleClear}
+        />
         {/* Rendered through a portal so a container that clips its overflow - a modal panel, a card, a scrolling table -
             cannot cut the panel off; inside a headless-ui Dialog the portal is registered as part of the dialog, so
             clicking the panel neither closes the modal nor fights its focus trap. */}

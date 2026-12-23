@@ -47,6 +47,9 @@
     "noOptions": "Sin opciones",
     "scrollToTop": "Volver arriba",
     "collapseSidebar": "Contraer barra lateral",
+    "clearField": "Limpiar ${name}",
+    "removeItem": "Quitar ${name}",
+    "itemsIn": "Elementos de ${name}",
     "opensInNewTab": "(se abre en una pestaña nueva)"
   },
   "navigation": {
@@ -929,5 +932,8 @@
       "title": "Añadido a un inquilino",
       "message": "Se te ha añadido a ${tenantName}"
     }
+  },
+  "site": {
+    "skipToContent": "Saltar al contenido"
   }
 }

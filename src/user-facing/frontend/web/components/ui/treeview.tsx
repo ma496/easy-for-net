@@ -3,6 +3,7 @@
 import * as React from 'react'
 import AnimateHeight from 'react-animate-height'
 import { ChevronDown, ChevronUp } from 'lucide-react'
+import { useTranslation } from '@/i18n'
 import { cn } from '@/lib/utils'
 
 /** A single node in the TreeView data structure, optionally carrying child nodes and arbitrary attached data. */
@@ -70,6 +71,9 @@ const TreeViewItem = ({
   expandAll,
   show = true,
 }: TreeViewItemProps) => {
+  const { t } = useTranslation()
+  // Generated, not taken from the node: two trees on one page may use the same node ids.
+  const labelId = React.useId()
   const [isOpen, setIsOpen] = React.useState(defaultExpanded || !!expandAll)
   const [height, setHeight] = React.useState<'auto' | number>(defaultExpanded || expandAll ? 'auto' : 0)
 
@@ -120,18 +124,29 @@ const TreeViewItem = ({
                 }
               }}
               onChange={handleCheckboxChange}
+              aria-labelledby={labelId}
               className="form-checkbox"
             />
           )}
           {hasChildren && (
-            <button onClick={toggleOpen} className="flex w-4 cursor-pointer items-center justify-center text-muted-foreground hover:text-foreground">
+            <button
+              type="button"
+              onClick={toggleOpen}
+              aria-expanded={isOpen}
+              aria-label={t('common.itemsIn', { name: label }) || `Items in ${label}`}
+              className="-m-1 grid size-6 shrink-0 cursor-pointer place-content-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-hidden"
+            >
               {isOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
             </button>
           )}
           {!hasChildren && <span className="w-4" />}
-          <span onClick={handleClick}>
-            {label}
-          </span>
+          {onNodeClick ? (
+            <button type="button" id={labelId} onClick={handleClick} className="cursor-pointer rounded-sm text-start focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-hidden">
+              {label}
+            </button>
+          ) : (
+            <span id={labelId}>{label}</span>
+          )}
         </div>
       </div>
       {hasChildren && (

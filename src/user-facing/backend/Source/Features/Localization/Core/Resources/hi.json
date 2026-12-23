@@ -47,6 +47,9 @@
     "noOptions": "कोई विकल्प नहीं",
     "scrollToTop": "ऊपर जाएँ",
     "collapseSidebar": "साइडबार छोटा करें",
+    "clearField": "${name} साफ़ करें",
+    "removeItem": "${name} हटाएँ",
+    "itemsIn": "${name} के आइटम",
     "opensInNewTab": "(नए टैब में खुलता है)",
     "goHome": "होम पेज पर जाएँ"
   },

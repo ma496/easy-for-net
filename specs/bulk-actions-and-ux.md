@@ -1,5 +1,5 @@
 Act on many users or notifications at once, recover from page errors, and use every control from the keyboard
-Status: building
+Status: done
 
 Every list acts on one row at a time, a page that throws shows Next.js's bare error screen, and some
 controls cannot be reached without a mouse. This adds row selection with bulk actions to the users and

@@ -3,10 +3,11 @@
 import { useState, useMemo, useRef, useEffect, useId } from 'react'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'
-import { ChevronDown, Search, X } from 'lucide-react'
+import { ChevronDown, Search } from 'lucide-react'
 import { Portal } from '@headlessui/react'
 import { Input } from './input'
 import { OptionsScrollArea } from './options-scroll-area'
+import { MultiSelectField } from './select-controls'
 import { useAppSelector } from '@/store/hooks'
 import { useDropdownPosition } from '@/hooks'
 
@@ -66,6 +67,7 @@ export const MultiSelect = ({
   const [search, setSearch] = useState('')
   const containerRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
   const dropdownRef = useRef<HTMLDivElement>(null)
   const isRTL = useAppSelector((s) => s.theme.rtlClass) === 'rtl'
   const generatedId = useId()
@@ -112,43 +114,15 @@ export const MultiSelect = ({
     if (options.length === 1) setOpen(false)
   }
 
-  const handleClear = (e: React.MouseEvent) => {
-    e.stopPropagation()
+  const handleClear = () => {
     onChange?.([])
     setSearch('')
   }
 
-  // Render selected label(s) as badges
-  const renderValue = () => {
-    if (Array.isArray(value) && value.length > 0) {
-      return (
-        <div className="flex flex-wrap items-center gap-1">
-          {options
-            .filter((opt) => value.includes(opt.value))
-            .map((opt) => (
-              <span key={opt.value} className="badge flex items-center gap-1 badge-outline-secondary pe-1">
-                {opt.label}
-                <div
-                  role="button"
-                  className="ms-1 text-xs text-primary hover:text-danger focus:outline-hidden"
-                  tabIndex={-1}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    handleSelect(opt.value)
-                  }}
-                >
-                  <X size={12} />
-                </div>
-              </span>
-            ))}
-        </div>
-      )
-    }
-    return <div className="flex flex-wrap items-center gap-1">&nbsp;</div>
-  }
+  const selectedOptions = options.filter((opt) => isSelected(opt.value))
 
   return (
-    <div className={cn(className, error && showError && 'has-error')} ref={containerRef}>
+    <div className={cn('min-w-0', className, error && showError && 'has-error')} ref={containerRef}>
       {label && (
         <label htmlFor={controlId} className="form-label">
           {label}
@@ -156,33 +130,21 @@ export const MultiSelect = ({
         </label>
       )}
       <div className={cn('relative text-muted-foreground', 'custom-select')} ref={triggerRef}>
-        <button
-          type="button"
-          className={cn(
-            'form-input flex h-auto min-h-9 w-full cursor-pointer flex-wrap items-center gap-1 bg-transparent py-0.5 pe-10 text-left',
-            icon && 'ps-10',
-            size === 'sm' && 'min-h-8 py-0.5 text-[13px]',
-            size === 'lg' && 'py-1.75 text-base',
-          )
-          }
+        <MultiSelectField
           id={controlId}
+          label={label}
+          selected={selectedOptions}
+          hasValue={Array.isArray(value) && value.length > 0}
+          placeholder={placeholder}
+          icon={icon}
+          chevron={<ChevronDown className={cn('h-4 w-4 transition-transform', open && 'rotate-180')} />}
           disabled={disabled}
-          style={{ backgroundImage: 'none' }}
-          onClick={() => setOpen((v) => !v)}
-        >
-          {icon && <span className="pointer-events-none absolute inset-s-3 top-1/2 -translate-y-1/2">{icon}</span>}
-          <span className={cn('flex flex-1 flex-wrap items-center gap-1', !value?.length && 'text-subtle-foreground')}>
-            {Array.isArray(value) && value.length > 0 ? renderValue() : placeholder && (!value || value.length === 0) && placeholder}
-          </span>
-          {Array.isArray(value) && value.length > 0 && (
-            <div role="button" className="absolute inset-e-8 top-1/2 -translate-y-1/2 text-subtle-foreground hover:text-muted-foreground focus:outline-hidden" tabIndex={-1} onClick={handleClear}>
-              <X size={16} />
-            </div>
-          )}
-          <span className="pointer-events-none absolute inset-e-3 top-1/2 -translate-y-1/2">
-            <ChevronDown className={cn('h-4 w-4 transition-transform', open && 'rotate-180')} />
-          </span>
-        </button>
+          size={size}
+          buttonRef={buttonRef}
+          onToggle={() => setOpen((v) => !v)}
+          onRemove={(opt) => handleSelect(opt.value)}
+          onClear={handleClear}
+        />
         {/* Rendered through a portal so a container that clips its overflow - a modal panel, a card, a scrolling table -
             cannot cut the panel off; inside a headless-ui Dialog the portal is registered as part of the dialog, so
             clicking the panel neither closes the modal nor fights its focus trap. */}
