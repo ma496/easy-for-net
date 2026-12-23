@@ -188,14 +188,17 @@ pnpm verify --autostart                   # only the gate steps your change reac
 pnpm audit:deps                           # known vulnerabilities in the npm and NuGet packages
 ```
 
-On GitHub, `.github/workflows/ci.yml` runs the gate on every pull request and on `main`, and
-`audit.yml` runs the dependency audit, weekly as well. Neither needs a secret. Commit the initial
-migration before the first push: the backend tests build their database from it, so CI fails without it.
+On GitHub, `.github/workflows/ci.yml` runs the gate and builds every Docker image on every pull
+request and on `main`, and `audit.yml` runs the dependency audit, weekly as well. Neither needs a
+secret. Commit the initial migration before the first push: the backend tests build their database
+from it, so CI fails without it.
 
 Dependabot (`.github/dependabot.yml`) opens weekly pull requests for npm, NuGet, Docker and Actions
-updates. Nothing merges by itself. A major PostgreSQL image needs a data migration: do not merge it as
-an ordinary update. A PostgreSQL or Caddy update comes as two pull requests, one for the Dockerfiles in
-`docker/` and one for the compose files. Each fails CI alone, so put both on one branch and merge that.
+updates. Nothing merges by itself. It does not propose a major PostgreSQL or Node image: move those
+yourself before the version you run stops getting fixes, PostgreSQL with a data migration and the
+service image in `ci.yml`, Node with `node-version` in the workflows. A PostgreSQL or Caddy update
+comes as two pull requests, one for the Dockerfiles in `docker/` and one for the compose files. Each
+fails CI alone, so put both on one branch and merge that.
 
 ## Build With AI Agents
 

@@ -1,7 +1,8 @@
-# The static gate (`pnpm gate`), one job per area, on every pull request and on main.
+# The static gate (`pnpm gate`), one job per area, and a build of every Docker image, on every pull
+# request and on main.
 #
-# Each job runs its whole area. `--changed` compares the working tree, which is clean here, so it would
-# select nothing. The paths come from agentic.config.json, never from this file.
+# Each gate job runs its whole area. `--changed` compares the working tree, which is clean here, so it
+# would select nothing. The paths come from agentic.config.json, never from this file.
 name: CI
 
 on:
@@ -89,3 +90,22 @@ jobs:
         with:
           node-version: 24
       - run: pnpm gate --only engine
+
+  # The gate builds nothing in Docker, so an update that breaks only an image passes it.
+  images:
+    name: Docker images
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Every tracked Dockerfile, with its own directory as the build context, as the compose files have it
+      - name: Build every Dockerfile
+        shell: bash
+        run: |
+          git ls-files '*Dockerfile' | while read -r file; do
+            echo "::group::$file"
+            docker build --file "$file" "$(dirname "$file")" < /dev/null
+            echo "::endgroup::"
+          done

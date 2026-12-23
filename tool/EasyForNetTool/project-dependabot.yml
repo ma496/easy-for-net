@@ -7,7 +7,10 @@
 # PostgreSQL and Caddy are pinned both in docker/*.Dockerfile (docker) and in the compose files
 # (docker-compose), so an update of one comes as two pull requests. Each fails backup.test.mjs alone:
 # combine them on one branch, and merge that. A major is no ordinary update: that test also names the
-# tag, so it is edited too, and a PostgreSQL major needs a data migration first.
+# tag, so it is edited too.
+#
+# PostgreSQL and Node majors are ignored below, so nothing announces one: move them by hand, before
+# the major in use stops getting fixes.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -42,6 +45,13 @@ updates:
       - /src/frontend/web
     schedule:
       interval: weekly
+    ignore:
+      # A major needs a data migration, which is planned work and not an update to merge
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+      # Moved by hand, with the Node version the workflows name
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
     groups:
       minor-and-patch:
         patterns: ["*"]
@@ -56,6 +66,10 @@ updates:
       - /
     schedule:
       interval: weekly
+    ignore:
+      # A major needs a data migration, which is planned work and not an update to merge
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
     groups:
       minor-and-patch:
         patterns: ["*"]
