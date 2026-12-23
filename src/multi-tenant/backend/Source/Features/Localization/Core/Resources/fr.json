@@ -244,6 +244,7 @@
       "systemCreatedRoleCannotBeUpdated": "Le rôle créé par le système ne peut pas être mis à jour",
       "systemCreatedUserCannotBeDeleted": "L'utilisateur créé par le système ne peut pas être supprimé",
       "systemCreatedUserCannotBeUpdated": "L'utilisateur créé par le système ne peut pas être mis à jour",
+      "ownAccountCannotBeChangedInBulk": "Vous ne pouvez pas modifier votre propre compte dans une action groupée",
       "tenantNotFound": "Locataire non trouvé",
       "tenantSuspended": "Ce locataire est suspendu",
       "notTenantMember": "Vous n'êtes pas membre de ce locataire",
@@ -433,6 +434,19 @@
       "deleteTitle": "Supprimer l'utilisateur",
       "deleteConfirm": "Êtes-vous sûr de vouloir supprimer cet utilisateur ?",
       "deleteSuccess": "Utilisateur supprimé avec succès",
+      "bulk": {
+        "activate": "Activer",
+        "deactivate": "Désactiver",
+        "activated": "Utilisateurs activés : ${count}",
+        "deactivated": "Utilisateurs désactivés : ${count}",
+        "deleted": "Utilisateurs supprimés : ${count}",
+        "deleteTitle": "Supprimer les utilisateurs",
+        "deleteConfirm": "Utilisateurs sélectionnés : ${count}. Ils seront déconnectés et supprimés. Cette action est irréversible.",
+        "deactivateTitle": "Désactiver les utilisateurs",
+        "deactivateConfirm": "Utilisateurs sélectionnés : ${count}. Ils seront déconnectés et ne pourront pas se connecter tant qu'ils n'auront pas été réactivés.",
+        "systemAccount": "Les comptes système ne peuvent pas être modifiés",
+        "ownAccount": "Vous ne pouvez pas sélectionner votre propre compte"
+      },
       "seatLimitReached": "La limite d’utilisateurs de votre offre a été atteinte",
       "create": {
         "title": "Créer un utilisateur"

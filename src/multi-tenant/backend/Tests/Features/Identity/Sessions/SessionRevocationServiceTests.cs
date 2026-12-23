@@ -1,4 +1,6 @@
+using Backend.Exceptions;
 using Backend.Features.Identity.Core.Sessions;
+using Backend.Tests.Fakes;
 
 namespace Backend.Tests.Features.Identity.Sessions;
 
@@ -27,6 +29,7 @@ public class SessionRevocationServiceTests(App app) : SessionRevocationTestsBase
             Func<Task>[] calls =
             [
                 () => Revocation.RevokeUserAsync(account.Id, cancellationToken),
+                () => Revocation.RevokeUsersAsync([account.Id], cancellationToken),
                 () => Revocation.RevokeUserInScopeAsync(account.Id, tenant.Id, cancellationToken),
                 () => Revocation.RevokeTenantAsync(tenant.Id, cancellationToken),
                 () => Revocation.RevokeUsersInScopeAsync([account.Id], tenant.Id, cancellationToken),
@@ -159,5 +162,26 @@ public class SessionRevocationServiceTests(App app) : SessionRevocationTestsBase
 
         await AssertEndedAsync(other);
         await AssertAliveAsync(kept);
+    }
+
+    /// <summary>
+    /// Verifies a store outage at the first of several accounts surfaces, and still leaves none of them able to
+    /// renew: every refresh-token row is deleted before the first session is.
+    /// </summary>
+    [Fact]
+    public async Task RevokeUsers_Leaves_Nothing_Renewable_When_The_Store_Fails_Part_Way()
+    {
+        var tenant = await CreateTenantAsync();
+        var first = await CreateTenantUserAsync(tenant.Id);
+        var second = await CreateTenantUserAsync(tenant.Id);
+        var firstSession = await SessionForAsync(first.Username, tenant.Id);
+        var secondSession = await SessionForAsync(second.Username, tenant.Id);
+        Service<SessionStoreFaults>().MakeUnrevocable(first.Id);
+
+        var revoke = () => Revocation.RevokeUsersAsync([first.Id, second.Id], TestContext.Current.CancellationToken);
+
+        await revoke.Should().ThrowAsync<SessionStoreUnavailableException>();
+        (await RefreshStatusAsync(firstSession)).Should().Be(HttpStatusCode.Unauthorized);
+        (await RefreshStatusAsync(secondSession)).Should().Be(HttpStatusCode.Unauthorized);
     }
 }

@@ -1,20 +1,20 @@
 'use client'
 import { useState } from 'react'
-import { useUserListQuery, useLazyUserListQuery, useUserDeleteMutation, useUserSeatsQuery, UserListDto, UserRoleDto } from '@/store/api/identity'
+import { useUserListQuery, useLazyUserListQuery, useUserDeleteMutation, useUserBulkDeleteMutation, useUserBulkSetActiveMutation, useUserSeatsQuery, UserListDto, UserRoleDto } from '@/store/api/identity'
 import { SortDirection } from '@/store/api'
-import { Trash2, Plus, Pencil } from 'lucide-react'
+import { Trash2, Plus, Pencil, UserCheck, UserX } from 'lucide-react'
 import { useTranslation } from '@/i18n'
-import { ExportFormat, successToast, exportData, isAllowed, apiErrorAlert, confirmDeleteAlert, errorAlert } from '@/lib/utils'
+import { ExportFormat, successToast, exportData, isAllowed, apiErrorAlert, confirmAlert, confirmDeleteAlert, errorAlert, showBulkResult } from '@/lib/utils'
 import { ApiErrorMessages, Badge } from '@/components/ui'
 import { useAppSelector } from '@/store/hooks'
 import { Allow } from '@/allow'
-import { DataTableProvider, DataTableToolbar, DataTablePagination, DataTable, DataTableRowActions, DataTableFilterButton, DataTableToolbarButton, DataTableExportButton, createDataTableColumnHelper } from '@/components/ui/data-table'
+import { DataTableProvider, DataTableToolbar, DataTablePagination, DataTable, DataTableRowActions, DataTableFilterButton, DataTableToolbarButton, DataTableExportButton, createDataTableColumnHelper, type DataTableBulkAction, type DataTableBulkActionHelpers } from '@/components/ui/data-table'
 import { UserFilterPanel, UserFilters } from './user-filter-panel'
 import { useTableUrlState } from '@/hooks'
 import { parseAsString, parseAsStringEnum } from 'nuqs'
 
 /**
- * Interactive client-side data table that lists users with sorting, pagination, search, role/active filters synced to the URL, and permission-gated create/update/delete actions.
+ * Interactive client-side data table that lists users with sorting, pagination, search, role/active filters synced to the URL, and permission-gated create/update/delete actions, the last two also for the selected rows (activate, deactivate and delete).
  * Also supports exporting the current page or full filtered set to Excel or CSV.
  */
 export const UserTable = () => {
@@ -82,6 +82,9 @@ export const UserTable = () => {
 
   const [fetchUsers] = useLazyUserListQuery()
   const [deleteUser, { isLoading: isDeletingUser }] = useUserDeleteMutation()
+  const [bulkDelete, { isLoading: isBulkDeleting }] = useUserBulkDeleteMutation()
+  const [bulkSetActive, { isLoading: isBulkSettingActive, originalArgs: bulkSetActiveArgs }] = useUserBulkSetActiveMutation()
+  const isBulkActionPending = isBulkDeleting || isBulkSettingActive
 
   const authState = useAppSelector((state) => state.auth)
   const canCreate = isAllowed(authState, [Allow.User_Create])
@@ -174,6 +177,82 @@ export const UserTable = () => {
     }
   }
 
+  const handleBulkSetActive = async (rows: UserListDto[], isActive: boolean, { clearSelection, focusSelectAll, focusBar }: DataTableBulkActionHelpers) => {
+    if (!isActive) {
+      const result = await confirmAlert({
+        icon: 'warning',
+        titleText: t('page.users.bulk.deactivateTitle') || 'Deactivate users',
+        text: t('page.users.bulk.deactivateConfirm', { count: rows.length }) || `Users selected: ${rows.length}. They will be signed out and cannot sign in until activated again.`,
+        confirmButtonText: t('page.users.bulk.deactivate') || 'Deactivate',
+      })
+      if (!result.isConfirmed) return
+    }
+
+    const { data, error } = await bulkSetActive({ ids: rows.map((row) => row.id), isActive })
+    if (error) {
+      apiErrorAlert(error, undefined, focusBar)
+      return
+    }
+    clearSelection()
+    const count = data.succeeded
+    await showBulkResult({
+      ...data,
+      successText: isActive ? t('page.users.bulk.activated', { count }) || `Users activated: ${count}` : t('page.users.bulk.deactivated', { count }) || `Users deactivated: ${count}`,
+      onClose: focusSelectAll,
+    })
+  }
+
+  const handleBulkDelete = async (rows: UserListDto[], { clearSelection, focusSelectAll, focusBar }: DataTableBulkActionHelpers) => {
+    const result = await confirmDeleteAlert({
+      titleText: t('page.users.bulk.deleteTitle') || 'Delete users',
+      text: t('page.users.bulk.deleteConfirm', { count: rows.length }) || `Users selected: ${rows.length}. They will be signed out and deleted. This cannot be undone.`,
+      confirmButtonText: t('common.delete') || 'Delete',
+    })
+    if (!result.isConfirmed) return
+
+    const { data, error } = await bulkDelete({ ids: rows.map((row) => row.id) })
+    if (error) {
+      apiErrorAlert(error, undefined, focusBar)
+      return
+    }
+    clearSelection()
+    await showBulkResult({ ...data, successText: t('page.users.bulk.deleted', { count: data.succeeded }) || `Users deleted: ${data.succeeded}`, onClose: focusSelectAll })
+  }
+
+  const bulkActions: DataTableBulkAction<UserListDto>[] = [
+    {
+      label: t('page.users.bulk.activate') || 'Activate',
+      icon: <UserCheck className="h-4 w-4" />,
+      onClick: (rows, helpers) => handleBulkSetActive(rows, true, helpers),
+      disabled: (rows) => rows.every((row) => row.isActive),
+      isLoading: isBulkSettingActive && bulkSetActiveArgs?.isActive === true,
+      hidden: !canUpdate,
+    },
+    {
+      label: t('page.users.bulk.deactivate') || 'Deactivate',
+      icon: <UserX className="h-4 w-4" />,
+      onClick: (rows, helpers) => handleBulkSetActive(rows, false, helpers),
+      disabled: (rows) => rows.every((row) => !row.isActive),
+      isLoading: isBulkSettingActive && bulkSetActiveArgs?.isActive === false,
+      hidden: !canUpdate,
+    },
+    {
+      label: t('common.delete') || 'Delete',
+      icon: <Trash2 className="h-4 w-4" />,
+      variant: 'danger',
+      onClick: handleBulkDelete,
+      isLoading: isBulkDeleting,
+      hidden: !canDelete,
+    },
+  ]
+
+  /** Why a user cannot be selected: the API refuses system accounts, and skips the caller's own in a bulk action. */
+  const getSelectBlockedReason = (user: UserListDto) => {
+    if (user.id === authState.user?.id) return t('page.users.bulk.ownAccount') || 'You cannot select your own account'
+    if (user.systemCreated) return t('page.users.bulk.systemAccount') || 'System accounts cannot be changed'
+    return undefined
+  }
+
   const columnHelper = createDataTableColumnHelper<UserListDto>()
   const columns = columnHelper.columns([
     columnHelper.accessor('username', {
@@ -240,6 +319,7 @@ export const UserTable = () => {
               label: t('common.edit') || 'Edit',
               icon: <Pencil className="h-4 w-4" />,
               href: `/users/${info.row.original.id}/update`,
+              disabled: isBulkActionPending,
               hidden: !canUpdate,
             },
             {
@@ -247,7 +327,7 @@ export const UserTable = () => {
               icon: <Trash2 className="h-4 w-4" />,
               variant: 'danger',
               onClick: () => handleDelete(info.row.original.id),
-              disabled: isDeletingUser,
+              disabled: isDeletingUser || isBulkActionPending,
               hidden: !canDelete,
             },
           ]}
@@ -269,7 +349,12 @@ export const UserTable = () => {
       data={userListResponse?.items || []}
       rowCount={userListResponse?.total || 0}
       columns={columns}
-      enableRowSelection={false}
+      enableRowSelection={canUpdate || canDelete}
+      getRowId={(row) => row.id}
+      getRowLabel={(row) => row.username}
+      getSelectBlockedReason={getSelectBlockedReason}
+      selectionScope={JSON.stringify([url.search, appliedFilters.isActive, appliedFilters.roleId])}
+      selectionDisabled={isBulkActionPending}
       sorting={url.sorting}
       setSorting={url.setSorting}
       pagination={url.pagination}
@@ -304,7 +389,7 @@ export const UserTable = () => {
           onClear={handleClear}
         />
       )}
-      <DataTable cardsBelow="lg" />
+      <DataTable cardsBelow="lg" bulkActions={bulkActions} />
 
       <DataTablePagination siblingCount={1} />
     </DataTableProvider>

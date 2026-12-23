@@ -115,9 +115,12 @@ public class UserListTests(App app) : TenancyTestsBase(app)
         var roleService = Service<IRoleService>();
         var testRoleId = TestRoles.TestRoleId;
 
+        // The accounts carry a marker the list is searched by, since other tests add users at the same time.
+        var marker = Guid.NewGuid().ToString("N")[..12];
+
         // Create active users
         var activeFaker = new Faker<UserCreateRequest>()
-            .RuleFor(u => u.Username, f => f.Internet.UserName() + f.UniqueIndex + "_active")
+            .RuleFor(u => u.Username, f => marker + f.UniqueIndex + "_active")
             .RuleFor(u => u.Email, f => f.Internet.Email() + f.UniqueIndex)
             .RuleFor(u => u.Password, f => f.Internet.Password())
             .RuleFor(u => u.FirstName, f => f.Name.FirstName())
@@ -132,7 +135,7 @@ public class UserListTests(App app) : TenancyTestsBase(app)
 
         // Create inactive users
         var inactiveFaker = new Faker<UserCreateRequest>()
-            .RuleFor(u => u.Username, f => f.Internet.UserName() + f.UniqueIndex + "_inactive")
+            .RuleFor(u => u.Username, f => marker + f.UniqueIndex + "_inactive")
             .RuleFor(u => u.Email, f => f.Internet.Email() + f.UniqueIndex)
             .RuleFor(u => u.Password, f => f.Internet.Password())
             .RuleFor(u => u.FirstName, f => f.Name.FirstName())
@@ -151,11 +154,12 @@ public class UserListTests(App app) : TenancyTestsBase(app)
             {
                 Page = 1,
                 PageSize = 10,
+                Search = marker,
                 IsActive = true
             });
 
         activeRsp.StatusCode.Should().Be(HttpStatusCode.OK);
-        activeRes.Items.Should().Contain(x => x.IsActive);
+        activeRes.Items.Should().HaveCount(activeRequests.Count);
         activeRes.Items.Should().NotContain(x => !x.IsActive);
 
         // Get only inactive users
@@ -164,11 +168,12 @@ public class UserListTests(App app) : TenancyTestsBase(app)
             {
                 Page = 1,
                 PageSize = 10,
+                Search = marker,
                 IsActive = false
             });
 
         inactiveRsp.StatusCode.Should().Be(HttpStatusCode.OK);
-        inactiveRes.Items.Should().Contain(x => !x.IsActive);
+        inactiveRes.Items.Should().HaveCount(inactiveRequests.Count);
         inactiveRes.Items.Should().NotContain(x => x.IsActive);
 
         // Get all users (no filter)
@@ -176,7 +181,8 @@ public class UserListTests(App app) : TenancyTestsBase(app)
             new()
             {
                 Page = 1,
-                PageSize = 10
+                PageSize = 10,
+                Search = marker
             });
 
         allRsp.StatusCode.Should().Be(HttpStatusCode.OK);

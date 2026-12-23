@@ -223,6 +223,7 @@
       "systemCreatedRoleCannotBeUpdated": "El rol creado por el sistema no se puede actualizar",
       "systemCreatedUserCannotBeDeleted": "El usuario creado por el sistema no se puede eliminar",
       "systemCreatedUserCannotBeUpdated": "El usuario creado por el sistema no se puede actualizar",
+      "ownAccountCannotBeChangedInBulk": "No puede modificar su propia cuenta en una acción masiva",
       "concurrentModification": "Otra persona modificó este registro. Recargue e inténtelo de nuevo.",
       "sessionStoreUnavailable": "El servicio de sesiones no está disponible temporalmente. Inténtalo de nuevo en un momento.",
       "tooManyRequests": "Demasiadas solicitudes. Espere un momento e inténtelo de nuevo.",
@@ -360,6 +361,19 @@
       "deleteTitle": "Eliminar Usuario",
       "deleteConfirm": "¿Está seguro de que desea eliminar este usuario?",
       "deleteSuccess": "Usuario eliminado exitosamente",
+      "bulk": {
+        "activate": "Activar",
+        "deactivate": "Desactivar",
+        "activated": "Usuarios activados: ${count}",
+        "deactivated": "Usuarios desactivados: ${count}",
+        "deleted": "Usuarios eliminados: ${count}",
+        "deleteTitle": "Eliminar usuarios",
+        "deleteConfirm": "Usuarios seleccionados: ${count}. Se cerrará su sesión y se eliminarán. Esta acción no se puede deshacer.",
+        "deactivateTitle": "Desactivar usuarios",
+        "deactivateConfirm": "Usuarios seleccionados: ${count}. Se cerrará su sesión y no podrán iniciar sesión hasta que se activen de nuevo.",
+        "systemAccount": "Las cuentas del sistema no se pueden modificar",
+        "ownAccount": "No puede seleccionar su propia cuenta"
+      },
       "create": {
         "title": "Crear usuario"
       },

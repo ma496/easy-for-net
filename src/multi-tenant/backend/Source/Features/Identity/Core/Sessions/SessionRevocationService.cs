@@ -35,6 +35,15 @@ public interface ISessionRevocationService
     /// <param name="cancellationToken">Token used to cancel the deletes.</param>
     Task RevokeUserAsync(Guid userId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Ends every session of several accounts, in every tenant and in platform scope. The refresh-token rows
+    /// of all of them are deleted before the first session is, so a store outage part-way through leaves
+    /// nothing able to renew any of them.
+    /// </summary>
+    /// <param name="userIds">The accounts whose sessions are ended.</param>
+    /// <param name="cancellationToken">Token used to cancel the deletes.</param>
+    Task RevokeUsersAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default);
+
     /// <summary>Ends the sessions of one account in one scope, leaving its sessions elsewhere alone.</summary>
     /// <param name="userId">The account whose sessions are ended.</param>
     /// <param name="tenantId">The tenant, or <see langword="null"/> for platform scope.</param>
@@ -76,12 +85,25 @@ public interface ISessionRevocationService
 public sealed class SessionRevocationService(AppDbContext dbContext, ISessionStore sessionStore) : ISessionRevocationService
 {
     /// <inheritdoc />
-    public async Task RevokeUserAsync(Guid userId, CancellationToken cancellationToken = default)
+    public Task RevokeUserAsync(Guid userId, CancellationToken cancellationToken = default)
+        => RevokeUsersAsync([userId], cancellationToken);
+
+    /// <inheritdoc />
+    public async Task RevokeUsersAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default)
     {
         EnsureNoOpenTransaction();
 
-        await Rows().Where(row => row.UserId == userId).ExecuteDeleteAsync(cancellationToken);
-        await sessionStore.RevokeByUserAsync(userId, cancellationToken);
+        var accounts = userIds.Distinct().ToList();
+        if (accounts.Count == 0)
+        {
+            return;
+        }
+
+        await Rows().Where(row => accounts.Contains(row.UserId)).ExecuteDeleteAsync(cancellationToken);
+        foreach (var userId in accounts)
+        {
+            await sessionStore.RevokeByUserAsync(userId, cancellationToken);
+        }
     }
 
     /// <inheritdoc />

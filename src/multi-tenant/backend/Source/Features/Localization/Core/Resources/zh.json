@@ -244,6 +244,7 @@
       "systemCreatedRoleCannotBeUpdated": "无法更新系统创建的角色",
       "systemCreatedUserCannotBeDeleted": "无法删除系统创建的用户",
       "systemCreatedUserCannotBeUpdated": "无法更新系统创建的用户",
+      "ownAccountCannotBeChangedInBulk": "您不能在批量操作中更改自己的账户",
       "tenantNotFound": "租户未找到",
       "tenantSuspended": "此租户已被暂停",
       "notTenantMember": "您不是此租户的成员",
@@ -433,6 +434,19 @@
       "deleteTitle": "删除用户",
       "deleteConfirm": "您确定要删除此用户吗？",
       "deleteSuccess": "用户删除成功",
+      "bulk": {
+        "activate": "启用",
+        "deactivate": "停用",
+        "activated": "已启用用户：${count}",
+        "deactivated": "已停用用户：${count}",
+        "deleted": "已删除用户：${count}",
+        "deleteTitle": "删除用户",
+        "deleteConfirm": "已选择用户：${count}。他们将被注销并删除。此操作无法撤销。",
+        "deactivateTitle": "停用用户",
+        "deactivateConfirm": "已选择用户：${count}。他们将被注销，并且在重新启用之前无法登录。",
+        "systemAccount": "无法更改系统账户",
+        "ownAccount": "您不能选择自己的账户"
+      },
       "seatLimitReached": "已达到您套餐的用户数量上限",
       "create": {
         "title": "创建用户"

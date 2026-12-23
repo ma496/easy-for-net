@@ -89,6 +89,8 @@ export {
   useUserCreateMutation,
   useUserUpdateMutation,
   useUserDeleteMutation,
+  useUserBulkDeleteMutation,
+  useUserBulkSetActiveMutation,
   useUserGetQuery,
   useLazyUserGetQuery,
   useUserListQuery,
@@ -96,6 +98,10 @@ export {
   useUserSeatsQuery,
 } from './users/users-api'
 export type {
+  UserBulkDeleteRequest,
+  UserBulkDeleteResponse,
+  UserBulkSetActiveRequest,
+  UserBulkSetActiveResponse,
   UserCreateRequest,
   UserCreateResponse,
   UserDeleteRequest,

@@ -23,11 +23,17 @@ interface TooltipCoords {
   top: number
   left: number
   position: TooltipPosition
+  /** Where the arrow of a top or bottom tooltip sits, from the tooltip's left edge, so it points at the trigger. */
+  arrowLeft?: number
 }
+
+/** The least space kept between a top or bottom tooltip and the sides of the screen. */
+const VIEWPORT_MARGIN = 8
 
 /**
  * Tooltip is a client component that displays a floating label with a directional arrow on hover, positioning itself with createPortal and recalculating on scroll and resize.
  * It supports a configurable delay, an optional transition animation, and a placement prop (top/bottom/left/right).
+ * A top or bottom tooltip near the side of the screen is moved inside it, its arrow still pointing at the trigger.
  */
 export const Tooltip = ({ content, children, position = 'top', className, delay = 200, animate = false }: TooltipProps) => {
   const [isVisible, setIsVisible] = useState(false)
@@ -59,7 +65,14 @@ export const Tooltip = ({ content, children, position = 'top', className, delay 
         break
     }
 
-    return { top: top + window.scrollY, left: left + window.scrollX, position: currentPosition }
+    let arrowLeft: number | undefined
+    if (currentPosition === 'top' || currentPosition === 'bottom') {
+      const furthestLeft = document.documentElement.clientWidth - tooltipRect.width - VIEWPORT_MARGIN
+      left = Math.max(VIEWPORT_MARGIN, Math.min(left, furthestLeft))
+      arrowLeft = triggerRect.left + triggerRect.width / 2 - left
+    }
+
+    return { top: top + window.scrollY, left: left + window.scrollX, position: currentPosition, arrowLeft }
   }, [])
 
   const updatePosition = useCallback(() => {
@@ -138,18 +151,19 @@ export const Tooltip = ({ content, children, position = 'top', className, delay 
                 position: 'absolute'
               }}
               className={cn(
-                'z-9999 pointer-events-none',
+                'pointer-events-none z-9999 w-max max-w-[calc(100vw-16px)]',
                 className
               )}
             >
               <div className="relative rounded-md bg-foreground px-2.5 py-1.5 text-xs font-medium text-background shadow-md">
                 {content}
                 <div
+                  style={{ left: coords?.arrowLeft }}
                   className={cn(
                     'absolute h-2 w-2 rotate-45 border-transparent bg-foreground',
                     {
-                      '-bottom-1 left-1/2 -ml-1': coords?.position === 'top',
-                      '-top-1 left-1/2 -ml-1': coords?.position === 'bottom',
+                      '-bottom-1 -ml-1': coords?.position === 'top',
+                      '-top-1 -ml-1': coords?.position === 'bottom',
                       '-right-1 top-1/2 -mt-1': coords?.position === 'left',
                       '-left-1 top-1/2 -mt-1': coords?.position === 'right'
                     }

@@ -244,6 +244,7 @@
       "systemCreatedRoleCannotBeUpdated": "سسٹم کا بنایا ہوا کردار اپ ڈیٹ نہیں کیا جا سکتا",
       "systemCreatedUserCannotBeDeleted": "سسٹم کا بنایا ہوا صارف حذف نہیں کیا جا سکتا",
       "systemCreatedUserCannotBeUpdated": "سسٹم کا بنایا ہوا صارف اپ ڈیٹ نہیں کیا جا سکتا",
+      "ownAccountCannotBeChangedInBulk": "آپ اجتماعی کارروائی میں اپنا اکاؤنٹ تبدیل نہیں کر سکتے",
       "tenantNotFound": "ٹیننٹ نہیں ملا",
       "tenantSuspended": "یہ ٹیننٹ معطل ہے",
       "notTenantMember": "آپ اس ٹیننٹ کے رکن نہیں ہیں",
@@ -433,6 +434,19 @@
       "deleteTitle": "صارف کو حذف کریں",
       "deleteConfirm": "کیا آپ واقعی اس صارف کو حذف کرنا چاہتے ہیں؟",
       "deleteSuccess": "صارف کامیابی سے حذف ہو گیا",
+      "bulk": {
+        "activate": "فعال کریں",
+        "deactivate": "غیر فعال کریں",
+        "activated": "فعال کیے گئے صارفین: ${count}",
+        "deactivated": "غیر فعال کیے گئے صارفین: ${count}",
+        "deleted": "حذف کیے گئے صارفین: ${count}",
+        "deleteTitle": "صارفین کو حذف کریں",
+        "deleteConfirm": "منتخب صارفین: ${count}۔ انہیں سائن آؤٹ کر کے حذف کر دیا جائے گا۔ اسے واپس نہیں لایا جا سکتا۔",
+        "deactivateTitle": "صارفین کو غیر فعال کریں",
+        "deactivateConfirm": "منتخب صارفین: ${count}۔ انہیں سائن آؤٹ کر دیا جائے گا اور دوبارہ فعال ہونے تک وہ سائن ان نہیں کر سکیں گے۔",
+        "systemAccount": "سسٹم اکاؤنٹس کو تبدیل نہیں کیا جا سکتا",
+        "ownAccount": "آپ اپنا اکاؤنٹ منتخب نہیں کر سکتے"
+      },
       "seatLimitReached": "آپ کے پلان کی صارفین کی حد پوری ہو گئی ہے",
       "create": {
         "title": "صارف بنائیں"

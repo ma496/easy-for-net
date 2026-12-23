@@ -33,6 +33,7 @@ public static class ErrorCodes
     public static readonly ErrorCode SystemCreatedRoleCannotBeUpdated = new("systemCreatedRoleCannotBeUpdated");
     public static readonly ErrorCode SystemCreatedUserCannotBeDeleted = new("systemCreatedUserCannotBeDeleted");
     public static readonly ErrorCode SystemCreatedUserCannotBeUpdated = new("systemCreatedUserCannotBeUpdated");
+    public static readonly ErrorCode OwnAccountCannotBeChangedInBulk = new("ownAccountCannotBeChangedInBulk");
     public static readonly ErrorCode RoleNotFound = new("roleNotFound");
     public static readonly ErrorCode RoleNameAlreadyExists = new("roleNameAlreadyExists");
     public static readonly ErrorCode TenantNotFound = new("tenantNotFound");

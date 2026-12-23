@@ -223,6 +223,7 @@
       "systemCreatedRoleCannotBeUpdated": "لا يمكن تحديث الدور الذي أنشأه النظام",
       "systemCreatedUserCannotBeDeleted": "لا يمكن حذف المستخدم الذي أنشأه النظام",
       "systemCreatedUserCannotBeUpdated": "لا يمكن تحديث المستخدم الذي أنشأه النظام",
+      "ownAccountCannotBeChangedInBulk": "لا يمكنك تغيير حسابك الخاص في إجراء جماعي",
       "concurrentModification": "تم تغيير هذا السجل بواسطة شخص آخر. أعد التحميل وحاول مرة أخرى.",
       "sessionStoreUnavailable": "خدمة الجلسات غير متاحة مؤقتًا. يرجى المحاولة مرة أخرى بعد قليل.",
       "tooManyRequests": "عدد الطلبات كبير جدًا. يرجى الانتظار قليلًا ثم المحاولة مرة أخرى.",
@@ -360,6 +361,19 @@
       "deleteTitle": "حذف المستخدم",
       "deleteConfirm": "هل أنت متأكد أنك تريد حذف هذا المستخدم؟",
       "deleteSuccess": "تم حذف المستخدم بنجاح",
+      "bulk": {
+        "activate": "تنشيط",
+        "deactivate": "إلغاء التنشيط",
+        "activated": "المستخدمون الذين تم تنشيطهم: ${count}",
+        "deactivated": "المستخدمون الذين تم إلغاء تنشيطهم: ${count}",
+        "deleted": "المستخدمون المحذوفون: ${count}",
+        "deleteTitle": "حذف المستخدمين",
+        "deleteConfirm": "المستخدمون المحددون: ${count}. سيتم تسجيل خروجهم وحذفهم. لا يمكن التراجع عن هذا الإجراء.",
+        "deactivateTitle": "إلغاء تنشيط المستخدمين",
+        "deactivateConfirm": "المستخدمون المحددون: ${count}. سيتم تسجيل خروجهم ولن يتمكنوا من تسجيل الدخول حتى يتم تنشيطهم مرة أخرى.",
+        "systemAccount": "لا يمكن تغيير حسابات النظام",
+        "ownAccount": "لا يمكنك تحديد حسابك الخاص"
+      },
       "create": {
         "title": "إنشاء مستخدم"
       },

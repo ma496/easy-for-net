@@ -15,8 +15,7 @@ namespace Backend.Features.Identity.Endpoints.Users;
 /// </remarks>
 sealed class UserUpdateEndpoint(IUserService userService,
                                 AppDbContext dbContext,
-                                ICurrentUserService currentUserService,
-                                ITenantAuthorizationService tenantAuthorizationService,
+                                IUserChangeRules userChangeRules,
                                 ITenantContext tenantContext,
                                 ISessionRevocationService sessionRevocationService)
     : Endpoint<UserUpdateRequest, UserUpdateResponse>
@@ -41,18 +40,13 @@ sealed class UserUpdateEndpoint(IUserService userService,
             await Send.NotFoundAsync(cancellationToken);
             return;
         }
-        if (entity.SystemCreated)
-            this.ThrowError(ErrorCodes.SystemCreatedUserCannotBeUpdated);
 
-        // An account is one identity across every tenant it belongs to, and the fields written below are
-        // the account's own rather than this tenant's view of it: deactivating it locks it out
-        // everywhere, and renaming it renames it everywhere. Administering one tenant is therefore not
-        // standing enough to write them for an account that also belongs to another tenant or holds a
-        // platform-scoped role - otherwise anyone who can create a tenant could add a member of somebody
-        // else's tenant to it and lock them out of theirs. Such an account is administered by its owner
-        // or by a platform administrator; what it may do *inside this tenant* stays administrable here,
-        // through the tenant's own membership surface.
-        await GuardSharedAccountAsync(entity.Id, cancellationToken);
+        // The fields written below are the account's own rather than this tenant's view of it, so a
+        // system-created account, or one shared beyond the tenant being acted in, is refused.
+        if (await userChangeRules.FindRefusalAsync(entity, ErrorCodes.SystemCreatedUserCannotBeUpdated, cancellationToken) is { } refusal)
+        {
+            this.ThrowError(refusal);
+        }
 
         // The roles this endpoint may hand out and take away are the roles of the tenant being acted in
         // and no others, so they are read straight through the tenant query filter rather than through
@@ -120,30 +114,6 @@ sealed class UserUpdateEndpoint(IUserService userService,
         // assignment the account holds, so the response never names another tenant's role.
         response.Roles = requestedRoleIds;
         await Send.ResponseAsync(response, cancellation: cancellationToken);
-    }
-
-    /// <summary>
-    /// Refuses the request when the account reaches beyond the tenant being acted in. A platform
-    /// account acting in no tenant administers the platform's own accounts and is never refused here;
-    /// inside a tenant it is an actor of that tenant and is refused exactly as its administrators are.
-    /// </summary>
-    /// <param name="userId">The account being written.</param>
-    /// <param name="cancellationToken">Token used to cancel the read.</param>
-    private async Task GuardSharedAccountAsync(Guid userId, CancellationToken cancellationToken)
-    {
-        if (currentUserService.IsPlatform() && tenantContext.IsPlatformScope())
-        {
-            return;
-        }
-
-        // A caller acting in no tenant who is not a platform account administers no accounts at all -
-        // the set this account was read from is empty for them - so reaching this with no tenant means
-        // something above changed; it is refused rather than waved through.
-        if (tenantContext.CurrentTenantId is not { } activeTenantId
-            || await tenantAuthorizationService.ReachesBeyondTenantAsync(userId, activeTenantId, cancellationToken))
-        {
-            this.ThrowError(ErrorCodes.UserSharedAcrossTenants);
-        }
     }
 }
 

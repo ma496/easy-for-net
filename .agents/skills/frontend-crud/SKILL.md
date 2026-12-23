@@ -175,7 +175,7 @@ Export re-fetches with `all: true` through the lazy query, maps rows to a flat o
 
 ## Selecting rows and bulk actions
 
-`NotificationTable` is the reference; the API side is under *Bulk endpoints* in `backend-endpoint`.
+`UserTable` is the reference; the API side is under *Bulk endpoints* in `backend-endpoint`.
 `enableRowSelection` on the provider adds the checkbox column (never declare a `select` column
 yourself) and `bulkActions` on `<DataTable>` fills the bar that shows while rows are selected:
 
@@ -189,12 +189,12 @@ const handleBulkDelete = async (rows: UserListDto[], { clearSelection, focusSele
 }
 
 <DataTableProvider
-  enableRowSelection={canDelete}
+  enableRowSelection={canUpdate || canDelete}
   getRowId={(row) => row.id}
   getRowLabel={(row) => row.username}
   getSelectBlockedReason={(row) => (row.systemCreated ? t('…') || '…' : undefined)}
-  selectionScope={JSON.stringify([url.search, appliedFilters.isActive])}
-  selectionDisabled={isBulkDeleting}
+  selectionScope={JSON.stringify([url.search, appliedFilters.isActive, appliedFilters.roleId])}
+  selectionDisabled={isBulkActionPending}
   …
 >
   <DataTable bulkActions={[{ label, icon, variant: 'danger', onClick: handleBulkDelete, isLoading: isBulkDeleting, hidden: !canDelete }]} />

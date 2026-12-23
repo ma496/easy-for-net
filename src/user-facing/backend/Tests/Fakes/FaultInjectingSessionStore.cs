@@ -13,6 +13,7 @@ public sealed class SessionStoreFaults
 {
     private readonly ConcurrentDictionary<string, byte> _unreachableSessions = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Guid, byte> _unwritableUsers = new();
+    private readonly ConcurrentDictionary<Guid, byte> _unrevocableUsers = new();
 
     /// <summary>Makes every read and delete of one session fail as an outage.</summary>
     /// <param name="sessionId">The session to make unreachable.</param>
@@ -22,9 +23,15 @@ public sealed class SessionStoreFaults
     /// <param name="userId">The account whose new sessions cannot be stored.</param>
     public void MakeUnwritable(Guid userId) => _unwritableUsers[userId] = 0;
 
+    /// <summary>Makes every attempt to end all of one account's sessions fail as an outage.</summary>
+    /// <param name="userId">The account whose sessions cannot be ended.</param>
+    public void MakeUnrevocable(Guid userId) => _unrevocableUsers[userId] = 0;
+
     internal bool IsUnreachable(string sessionId) => _unreachableSessions.ContainsKey(sessionId);
 
     internal bool IsUnwritable(Guid userId) => _unwritableUsers.ContainsKey(userId);
+
+    internal bool IsUnrevocable(Guid userId) => _unrevocableUsers.ContainsKey(userId);
 }
 
 /// <summary>
@@ -54,7 +61,7 @@ public sealed class FaultInjectingSessionStore(ISessionStore inner, SessionStore
 
     /// <inheritdoc />
     public Task<IReadOnlyList<string>> RevokeByUserAsync(Guid userId, CancellationToken cancellationToken = default)
-        => inner.RevokeByUserAsync(userId, cancellationToken);
+        => faults.IsUnrevocable(userId) ? throw Outage() : inner.RevokeByUserAsync(userId, cancellationToken);
 
 
     private static SessionStoreUnavailableException Outage()

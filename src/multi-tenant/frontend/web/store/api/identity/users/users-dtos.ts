@@ -1,4 +1,4 @@
-import { BaseDto, RequestBase, GenericAuditableDto, ListRequestDto, ListDto, SystemCreatedDto } from '@/store/api'
+import { BaseDto, RequestBase, GenericAuditableDto, ListRequestDto, ListDto, SystemCreatedDto, BulkRequestDto, BulkResponseDto } from '@/store/api'
 
 /** Request body for creating a new user, supplying credentials, profile fields, active flag, and assigned role ids. */
 export interface UserCreateRequest extends RequestBase {
@@ -31,6 +31,20 @@ export interface UserDeleteResponse extends BaseDto<string> {
   success: boolean
   message: string
 }
+
+/** Request body for deleting many users. */
+export interface UserBulkDeleteRequest extends BulkRequestDto<string>, RequestBase {}
+
+/** Response from deleting many users: how many succeeded, and which were skipped and why. */
+export interface UserBulkDeleteResponse extends BulkResponseDto<string> {}
+
+/** Request body for activating or deactivating many users. */
+export interface UserBulkSetActiveRequest extends BulkRequestDto<string>, RequestBase {
+  isActive: boolean
+}
+
+/** Response from activating or deactivating many users: how many succeeded, and which were skipped and why. */
+export interface UserBulkSetActiveResponse extends BulkResponseDto<string> {}
 
 /** Request parameters for fetching a single user by id. */
 export interface UserGetRequest extends BaseDto<string>, RequestBase {}

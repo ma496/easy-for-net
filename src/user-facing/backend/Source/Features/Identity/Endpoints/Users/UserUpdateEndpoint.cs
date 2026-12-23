@@ -14,6 +14,7 @@ namespace Backend.Features.Identity.Endpoints.Users;
 /// </remarks>
 sealed class UserUpdateEndpoint(IUserService userService,
                                 AppDbContext dbContext,
+                                IUserChangeRules userChangeRules,
                                 ISessionRevocationService sessionRevocationService)
     : Endpoint<UserUpdateRequest, UserUpdateResponse>
 {
@@ -34,8 +35,11 @@ sealed class UserUpdateEndpoint(IUserService userService,
             await Send.NotFoundAsync(cancellationToken);
             return;
         }
-        if (entity.SystemCreated)
-            this.ThrowError(ErrorCodes.SystemCreatedUserCannotBeUpdated);
+
+        if (userChangeRules.FindRefusal(entity, ErrorCodes.SystemCreatedUserCannotBeUpdated) is { } refusal)
+        {
+            this.ThrowError(refusal);
+        }
 
         // One query answers both halves: the roles named by the request and the roles the account
         // already holds, as long as they exist. An assignment to a deleted role is left alone.

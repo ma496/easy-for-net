@@ -1,6 +1,5 @@
 using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Sessions;
-using Backend.Features.Tenancy.Core;
 
 namespace Backend.Features.Identity.Endpoints.Users;
 
@@ -8,9 +7,7 @@ namespace Backend.Features.Identity.Endpoints.Users;
 /// This endpoint that handles <c>DELETE /users/{id}</c> to remove an existing user (refusing to delete a system-created user).
 /// </summary>
 sealed class UserDeleteEndpoint(IUserService userService,
-                                ICurrentUserService currentUserService,
-                                ITenantAuthorizationService tenantAuthorizationService,
-                                ITenantContext tenantContext,
+                                IUserChangeRules userChangeRules,
                                 ISessionRevocationService sessionRevocationService) : Endpoint<UserDeleteRequest, UserDeleteResponse>
 {
     public override void Configure()
@@ -32,20 +29,11 @@ sealed class UserDeleteEndpoint(IUserService userService,
             await Send.NotFoundAsync(cancellationToken);
             return;
         }
-        if (entity.SystemCreated)
-            this.ThrowError(ErrorCodes.SystemCreatedUserCannotBeDeleted);
 
-        // An account is one identity across every tenant it belongs to, and deleting it ends it in all
-        // of them. Administering one tenant is therefore not standing enough to delete an account that
-        // also belongs to another tenant or holds a platform-scoped role: that account is deleted from
-        // platform scope, while this tenant removes it from its own membership instead.
-        if (!(currentUserService.IsPlatform() && tenantContext.IsPlatformScope()))
+        // A system-created account, or one shared beyond the tenant being acted in, is refused.
+        if (await userChangeRules.FindRefusalAsync(entity, ErrorCodes.SystemCreatedUserCannotBeDeleted, cancellationToken) is { } refusal)
         {
-            if (tenantContext.CurrentTenantId is not { } activeTenantId
-                || await tenantAuthorizationService.ReachesBeyondTenantAsync(entity.Id, activeTenantId, cancellationToken))
-            {
-                this.ThrowError(ErrorCodes.UserSharedAcrossTenants);
-            }
+            this.ThrowError(refusal);
         }
 
         // Delete the entity from the db - the account already read above, so the deletion cannot reach

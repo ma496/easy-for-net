@@ -125,16 +125,16 @@ public interface ITenantAuthorizationService
     Task<bool> HoldsTenantPermissionAsync(Guid userId, Guid tenantId, string permission, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Tells whether an account's standing reaches beyond the tenant being acted in: it holds a
-    /// membership of some other tenant, or a platform-scoped role. Such an account is a shared
+    /// Narrows a set of accounts to the ones whose standing reaches beyond the tenant being acted in: they
+    /// hold a membership of some other tenant, or a platform-scoped role. Such an account is a shared
     /// identity, so changes that would follow it everywhere - its name, whether it is active at all,
     /// its deletion - are not one tenant's to make.
     /// </summary>
-    /// <param name="userId">The account being examined.</param>
+    /// <param name="userIds">The accounts being examined.</param>
     /// <param name="tenantId">The tenant being acted in, which is left out of the comparison.</param>
     /// <param name="cancellationToken">Token used to cancel the read.</param>
-    /// <returns><see langword="true"/> when the account belongs to more than this one tenant.</returns>
-    Task<bool> ReachesBeyondTenantAsync(Guid userId, Guid tenantId, CancellationToken cancellationToken = default);
+    /// <returns>The accounts that belong to more than this one tenant.</returns>
+    Task<IReadOnlyCollection<Guid>> FindUsersReachingBeyondTenantAsync(IReadOnlyCollection<Guid> userIds, Guid tenantId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Returns one page of the accounts holding an active membership of a tenant, each carrying the
@@ -427,29 +427,27 @@ public class TenantAuthorizationService(AppDbContext dbContext,
     }
 
     /// <inheritdoc />
-    public async Task<bool> ReachesBeyondTenantAsync(Guid userId, Guid tenantId, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyCollection<Guid>> FindUsersReachingBeyondTenantAsync(IReadOnlyCollection<Guid> userIds, Guid tenantId, CancellationToken cancellationToken = default)
     {
         // A membership of another tenant makes the account that tenant's member too. The read relaxes
         // tenant restriction by name, because the rows being looked for deliberately belong to tenants
         // other than the one being acted in.
-        var belongsElsewhere = await dbContext.TenantMemberships
-            .AsNoTracking()
+        var belongElsewhere = dbContext.TenantMemberships
             .AcrossAllTenants()
-            .AnyAsync(membership => membership.UserId == userId && membership.TenantId != tenantId, cancellationToken);
-
-        if (belongsElsewhere)
-        {
-            return true;
-        }
+            .Where(membership => userIds.Contains(membership.UserId) && membership.TenantId != tenantId)
+            .Select(membership => membership.UserId);
 
         // A platform-scoped role belongs to no tenant and grants authority over the platform itself, so
         // an account holding it is the platform's rather than any single tenant's.
-        return await dbContext.Roles
-            .AsNoTracking()
+        var platformRoleIds = dbContext.Roles
             .AcrossAllTenants()
-            .AnyAsync(role => role.TenantId == null
-                              && dbContext.UserRoles.Any(assignment => assignment.UserId == userId && assignment.RoleId == role.Id),
-                cancellationToken);
+            .Where(role => role.TenantId == null)
+            .Select(role => role.Id);
+        var holdPlatformRole = dbContext.UserRoles
+            .Where(assignment => userIds.Contains(assignment.UserId) && platformRoleIds.Contains(assignment.RoleId))
+            .Select(assignment => assignment.UserId);
+
+        return await belongElsewhere.Union(holdPlatformRole).ToListAsync(cancellationToken);
     }
 
     /// <inheritdoc />

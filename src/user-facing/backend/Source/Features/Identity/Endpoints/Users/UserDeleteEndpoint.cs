@@ -7,6 +7,7 @@ namespace Backend.Features.Identity.Endpoints.Users;
 /// This endpoint that handles <c>DELETE /users/{id}</c> to remove an existing user (refusing to delete a system-created user).
 /// </summary>
 sealed class UserDeleteEndpoint(IUserService userService,
+                                IUserChangeRules userChangeRules,
                                 ISessionRevocationService sessionRevocationService) : Endpoint<UserDeleteRequest, UserDeleteResponse>
 {
     public override void Configure()
@@ -25,8 +26,11 @@ sealed class UserDeleteEndpoint(IUserService userService,
             await Send.NotFoundAsync(cancellationToken);
             return;
         }
-        if (entity.SystemCreated)
-            this.ThrowError(ErrorCodes.SystemCreatedUserCannotBeDeleted);
+
+        if (userChangeRules.FindRefusal(entity, ErrorCodes.SystemCreatedUserCannotBeDeleted) is { } refusal)
+        {
+            this.ThrowError(refusal);
+        }
 
         await userService.DeleteAsync(entity);
 

@@ -38,6 +38,7 @@ public class IdentityFeature : IFeature
         
         // configure services
         services.AddScoped<IUserService, UserService>();
+        services.AddScoped<IUserChangeRules, UserChangeRules>();
         services.AddScoped<IRoleService, RoleService>();
         services.AddScoped<IPermissionService, PermissionService>();
         services.AddScoped<ICurrentUserService, CurrentUserService>();

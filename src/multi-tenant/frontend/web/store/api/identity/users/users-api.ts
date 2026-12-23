@@ -1,5 +1,9 @@
 import { appApi } from '@/store/api/_app-api'
 import {
+  UserBulkDeleteRequest,
+  UserBulkDeleteResponse,
+  UserBulkSetActiveRequest,
+  UserBulkSetActiveResponse,
   UserCreateRequest,
   UserCreateResponse,
   UserDeleteRequest,
@@ -14,7 +18,7 @@ import {
 } from './users-dtos'
 
 /**
- * RTK Query API for user management: CRUD on users and a paginated
+ * RTK Query API for user management: CRUD on users, the bulk actions on selected ones and a paginated
  * listing endpoint that supports filtering by isActive/roleId. Uses
  * the 'Users' tag type for cache invalidation across the feature.
  */
@@ -47,6 +51,22 @@ export const usersApi = appApi
           method: 'DELETE',
         }),
         invalidatesTags: (result, error, arg) => ['Users', { type: 'Users', id: arg.id }],
+      }),
+      userBulkDelete: builder.mutation<UserBulkDeleteResponse, UserBulkDeleteRequest>({
+        query: (input) => ({
+          url: '/users/bulk-delete',
+          method: 'POST',
+          body: input,
+        }),
+        invalidatesTags: ['Users'],
+      }),
+      userBulkSetActive: builder.mutation<UserBulkSetActiveResponse, UserBulkSetActiveRequest>({
+        query: (input) => ({
+          url: '/users/bulk-set-active',
+          method: 'POST',
+          body: input,
+        }),
+        invalidatesTags: ['Users'],
       }),
       userGet: builder.query<UserGetResponse, UserGetRequest>({
         query: (input) => ({
@@ -85,4 +105,4 @@ export const usersApi = appApi
     }),
   })
 
-export const { useUserCreateMutation, useUserUpdateMutation, useUserDeleteMutation, useUserGetQuery, useLazyUserGetQuery, useUserListQuery, useLazyUserListQuery, useUserSeatsQuery } = usersApi
+export const { useUserCreateMutation, useUserUpdateMutation, useUserDeleteMutation, useUserBulkDeleteMutation, useUserBulkSetActiveMutation, useUserGetQuery, useLazyUserGetQuery, useUserListQuery, useLazyUserListQuery, useUserSeatsQuery } = usersApi

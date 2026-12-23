@@ -1,0 +1,258 @@
+using Backend.Base.Dto;
+using Backend.Features.Identity.Core.Entities;
+using Backend.Features.Identity.Core.Sessions;
+using Backend.Features.Identity.Endpoints.Users;
+
+namespace Backend.Tests.Features.Identity.Endpoints.Users;
+
+/// <summary>
+/// Tests for the <see cref="UserBulkSetActiveEndpoint"/> covering the users it changes, the ones it skips and with which
+/// code, the sessions it ends, its permission and the limits on what it accepts.
+/// </summary>
+public class UserBulkSetActiveTests(App app) : SessionRevocationTestsBase(app)
+{
+    /// <summary>
+    /// Verifies that every user named is deactivated under a new security stamp and loses its sessions, and
+    /// that a repeated identifier counts once.
+    /// </summary>
+    [Fact]
+    public async Task Users_Are_Deactivated_And_Signed_Out()
+    {
+        var (_, client) = await ArrangeAsync(Allow.User_Update);
+        var first = await CreateUserAsync();
+        var second = await CreateUserAsync();
+        var untouched = await CreateUserAsync();
+        var firstSession = await SessionForAsync(first.Username);
+        var otherFirstSession = await SessionForAsync(first.Username);
+        var secondSession = await SessionForAsync(second.Username);
+        var bystander = await SessionForAsync(untouched.Username);
+        var stamps = (await StoredAsync(first.Id, second.Id)).ToDictionary(user => user.Id, user => user.SecurityStamp);
+
+        var (rsp, res) = await BulkAsync(client, false, first.Id, second.Id, first.Id);
+
+        rsp.StatusCode.Should().Be(HttpStatusCode.OK);
+        res.Succeeded.Should().Be(2, "the repeated identifier names one user");
+        res.Skipped.Should().BeEmpty();
+        var stored = await StoredAsync(first.Id, second.Id);
+        stored.Should().HaveCount(2).And.OnlyContain(user => !user.IsActive && user.SecurityStamp != stamps[user.Id]);
+        await AssertEndedAsync(firstSession);
+        await AssertEndedAsync(otherFirstSession);
+        await AssertEndedAsync(secondSession);
+        await AssertAliveAsync(bystander);
+    }
+
+    /// <summary>
+    /// Verifies that every user named is activated, under the security stamp it had, and that no session ends:
+    /// neither one an inactive account still held nor that of an account that was active already.
+    /// </summary>
+    [Fact]
+    public async Task Users_Are_Activated_And_No_Session_Ends()
+    {
+        var (_, client) = await ArrangeAsync(Allow.User_Update);
+        var first = await CreateUserAsync();
+        var second = await CreateUserAsync();
+        var alreadyActive = await CreateUserAsync();
+        var firstSession = await SessionForAsync(first.Username);
+        var activeSession = await SessionForAsync(alreadyActive.Username);
+        await DeactivateDirectlyAsync(first.Id, second.Id);
+        var before = await StoredAsync(first.Id, second.Id, alreadyActive.Id);
+
+        var (rsp, res) = await BulkAsync(client, true, first.Id, second.Id, alreadyActive.Id);
+
+        rsp.StatusCode.Should().Be(HttpStatusCode.OK);
+        res.Succeeded.Should().Be(3, "an account already active is in the requested state");
+        res.Skipped.Should().BeEmpty();
+        var after = await StoredAsync(first.Id, second.Id, alreadyActive.Id);
+        after.Should().OnlyContain(user => user.IsActive);
+        after.Select(user => user.SecurityStamp).Should().Equal(before.Select(user => user.SecurityStamp));
+        after.Single(user => user.Id == alreadyActive.Id).UpdatedAt
+            .Should().Be(before.Single(user => user.Id == alreadyActive.Id).UpdatedAt, "an account already active is not written");
+        await AssertAliveAsync(firstSession);
+        await AssertAliveAsync(activeSession);
+    }
+
+    /// <summary>
+    /// Verifies that deactivating an account that is inactive already succeeds without writing it or ending a
+    /// session it still holds.
+    /// </summary>
+    [Fact]
+    public async Task An_Already_Inactive_User_Succeeds_And_Is_Left_Alone()
+    {
+        var (_, client) = await ArrangeAsync(Allow.User_Update);
+        var inactive = await CreateUserAsync();
+        var session = await SessionForAsync(inactive.Username);
+        await DeactivateDirectlyAsync(inactive.Id);
+        var before = (await StoredAsync(inactive.Id)).Single();
+
+        var (rsp, res) = await BulkAsync(client, false, inactive.Id);
+
+        rsp.StatusCode.Should().Be(HttpStatusCode.OK);
+        res.Succeeded.Should().Be(1);
+        res.Skipped.Should().BeEmpty();
+        var after = (await StoredAsync(inactive.Id)).Single();
+        after.IsActive.Should().BeFalse();
+        (after.SecurityStamp, after.UpdatedAt).Should().Be((before.SecurityStamp, before.UpdatedAt), "nothing was written");
+        (await Service<ISessionStore>().GetAsync(SessionIdOf(session), TestContext.Current.CancellationToken))
+            .Should().NotBeNull("nothing about the account changed, so no session of it is ended");
+    }
+
+    /// <summary>
+    /// Verifies that a request mixing users changes the ones it may, and skips the caller's own account, a
+    /// system-created one and an unknown identifier with a code each, leaving them and their
+    /// sessions as they were.
+    /// </summary>
+    [Fact]
+    public async Task Users_That_May_Not_Be_Changed_Are_Skipped()
+    {
+        var (caller, client) = await ArrangeAsync(Allow.User_Update);
+        var allowed = await CreateUserAsync();
+        var systemCreated = await CreateUserAsync();
+        await MarkAsSystemCreatedAsync(systemCreated.Id);
+        var systemCreatedSession = await SessionForAsync(systemCreated.Username);
+        var callerSession = await SessionForAsync(caller.Username);
+        var unknownId = Guid.NewGuid();
+
+        var (rsp, res) = await BulkAsync(client, false, systemCreated.Id, caller.Id, allowed.Id, unknownId);
+
+        rsp.StatusCode.Should().Be(HttpStatusCode.OK);
+        res.Succeeded.Should().Be(1);
+        res.Skipped.Select(row => (row.Id, row.Code)).Should().Equal(
+            (systemCreated.Id, ErrorCodes.SystemCreatedUserCannotBeUpdated.Value),
+            (caller.Id, ErrorCodes.OwnAccountCannotBeChangedInBulk.Value),
+            (unknownId, ErrorCodes.ReferencedRecordNotFound.Value));
+        (await StoredAsync(allowed.Id)).Single().IsActive.Should().BeFalse();
+        (await StoredAsync(systemCreated.Id, caller.Id)).Should().HaveCount(2).And.OnlyContain(user => user.IsActive);
+        await AssertAliveAsync(systemCreatedSession);
+        await AssertAliveAsync(callerSession);
+    }
+
+    /// <summary>
+    /// Verifies which reason is reported when several apply: the caller's own account before a system-created
+    /// one.
+    /// </summary>
+    [Fact]
+    public async Task The_First_Reason_That_Applies_Is_Reported()
+    {
+        var (caller, client) = await ArrangeAsync(Allow.User_Update);
+        await MarkAsSystemCreatedAsync(caller.Id);
+
+        var (rsp, res) = await BulkAsync(client, false, caller.Id);
+
+        rsp.StatusCode.Should().Be(HttpStatusCode.OK);
+        res.Succeeded.Should().Be(0);
+        res.Skipped.Select(row => row.Code).Should().Equal(
+            ErrorCodes.OwnAccountCannotBeChangedInBulk.Value);
+    }
+
+    /// <summary>
+    /// Verifies that a caller holding only the other user permissions is refused with 403, and nothing changes.
+    /// </summary>
+    [Fact]
+    public async Task Without_The_Permission_Is_Forbidden()
+    {
+        var (_, client) = await ArrangeAsync(Allow.User_View, Allow.User_Create, Allow.User_Delete);
+        var target = await CreateUserAsync();
+
+        var (rsp, _) = await BulkAsync(client, false, target.Id);
+
+        rsp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await StoredAsync(target.Id)).Should().ContainSingle().Which.IsActive.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Verifies that a request leaving out the state is refused rather than read as a deactivation.
+    /// </summary>
+    [Fact]
+    public async Task A_Missing_State_Is_Refused()
+    {
+        var (_, client) = await ArrangeAsync(Allow.User_Update);
+        var target = await CreateUserAsync();
+
+        // The base request carries the identifiers alone, so the property is absent from the body.
+        var (rsp, problem) = await client.POSTAsync<BulkRequestDto<Guid>, ProblemDetails>("api/users/bulk-set-active", new() { Ids = [target.Id] });
+
+        rsp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        problem.Errors.Select(error => error.Name).Should().Equal("isActive");
+        (await StoredAsync(target.Id)).Single().IsActive.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Verifies that a missing or empty list, an empty identifier and more than 100 identifiers are refused -
+    /// repeats counting towards the limit - and that exactly 100 are accepted.
+    /// </summary>
+    [Fact]
+    public async Task Identifier_Limits()
+    {
+        var (_, client) = await ArrangeAsync(Allow.User_Update);
+        var repeated = Guid.NewGuid();
+        List<Guid>?[] refused =
+        [
+            null,
+            [],
+            [Guid.NewGuid(), Guid.Empty],
+            [.. Enumerable.Range(0, BulkRequestDto<Guid>.MaxIds + 1).Select(_ => Guid.NewGuid())],
+            [.. Enumerable.Repeat(repeated, BulkRequestDto<Guid>.MaxIds + 1)]
+        ];
+
+        foreach (var ids in refused)
+        {
+            var (rsp, problem) = await client.POSTAsync<UserBulkSetActiveEndpoint, UserBulkSetActiveRequest, ProblemDetails>(new() { Ids = ids!, IsActive = true });
+
+            rsp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            problem.Errors.Select(error => error.Name).Should().Equal("ids");
+        }
+
+        var (acceptedRsp, accepted) = await BulkAsync(client, false, [.. Enumerable.Range(0, BulkRequestDto<Guid>.MaxIds).Select(_ => Guid.NewGuid())]);
+
+        acceptedRsp.StatusCode.Should().Be(HttpStatusCode.OK);
+        accepted.Succeeded.Should().Be(0);
+        accepted.Skipped.Should().HaveCount(BulkRequestDto<Guid>.MaxIds);
+    }
+
+    /// <summary>
+    /// Verifies that unauthenticated requests return 401 Unauthorized.
+    /// </summary>
+    [Fact]
+    public async Task Unauthenticated()
+    {
+        ClearAuthToken();
+
+        var (rsp, _) = await BulkAsync(Client, false, Guid.NewGuid());
+
+        rsp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    /// <summary>
+    /// Creates a caller holding exactly the permissions named, and a client signed in as it.
+    /// </summary>
+    private async Task<(User Caller, HttpClient Client)> ArrangeAsync(params string[] permissions)
+    {
+        var caller = await CreateUserAsync(await CreateRoleAsync(permissions));
+
+        return (caller, await ClientForAsync(caller.Username));
+    }
+
+    /// <summary>Reads the accounts named that still exist, as stored, ordered by identifier.</summary>
+    private async Task<List<User>> StoredAsync(params Guid[] ids)
+        => await DbContext.Users
+            .AsNoTracking()
+            .Where(user => ids.Contains(user.Id))
+            .OrderBy(user => user.Id)
+            .ToListAsync(TestContext.Current.CancellationToken);
+
+    /// <summary>Marks an account the test created as system-created, which no endpoint can do.</summary>
+    private async Task MarkAsSystemCreatedAsync(Guid userId)
+        => await DbContext.Users
+            .Where(user => user.Id == userId)
+            .ExecuteUpdateAsync(set => set.SetProperty(user => user.SystemCreated, true), TestContext.Current.CancellationToken);
+
+    /// <summary>Deactivates accounts straight in the database, which ends no session of theirs.</summary>
+    private async Task DeactivateDirectlyAsync(params Guid[] ids)
+        => await DbContext.Users
+            .Where(user => ids.Contains(user.Id))
+            .ExecuteUpdateAsync(set => set.SetProperty(user => user.IsActive, false), TestContext.Current.CancellationToken);
+
+    /// <summary>Sends the bulk request through a caller's own client.</summary>
+    private static async Task<TestResult<UserBulkSetActiveResponse>> BulkAsync(HttpClient client, bool isActive, params Guid[] ids)
+        => await client.POSTAsync<UserBulkSetActiveEndpoint, UserBulkSetActiveRequest, UserBulkSetActiveResponse>(new() { Ids = [.. ids], IsActive = isActive });
+}

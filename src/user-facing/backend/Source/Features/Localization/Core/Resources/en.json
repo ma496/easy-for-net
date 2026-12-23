@@ -223,6 +223,7 @@
       "systemCreatedRoleCannotBeUpdated": "System-created role cannot be updated",
       "systemCreatedUserCannotBeDeleted": "System-created user cannot be deleted",
       "systemCreatedUserCannotBeUpdated": "System-created user cannot be updated",
+      "ownAccountCannotBeChangedInBulk": "You cannot change your own account in a bulk action",
       "concurrentModification": "This record was changed by someone else. Reload and try again.",
       "sessionStoreUnavailable": "The session service is temporarily unavailable. Please try again in a moment.",
       "tooManyRequests": "Too many requests. Please wait a moment and try again.",
@@ -360,6 +361,19 @@
       "deleteTitle": "Delete User",
       "deleteConfirm": "Are you sure you want to delete this user?",
       "deleteSuccess": "User deleted successfully",
+      "bulk": {
+        "activate": "Activate",
+        "deactivate": "Deactivate",
+        "activated": "Users activated: ${count}",
+        "deactivated": "Users deactivated: ${count}",
+        "deleted": "Users deleted: ${count}",
+        "deleteTitle": "Delete users",
+        "deleteConfirm": "Users selected: ${count}. They will be signed out and deleted. This cannot be undone.",
+        "deactivateTitle": "Deactivate users",
+        "deactivateConfirm": "Users selected: ${count}. They will be signed out and cannot sign in until activated again.",
+        "systemAccount": "System accounts cannot be changed",
+        "ownAccount": "You cannot select your own account"
+      },
       "create": {
         "title": "Create User"
       },
