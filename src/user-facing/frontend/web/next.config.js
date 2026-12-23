@@ -12,6 +12,10 @@ const nextConfig = {
   typedRoutes: true,
 
   experimental: {
+    // No upgrade reminders: they add a section to AGENTS.md on every `next dev`, and can stop a coding
+    // agent's `next dev` or `next build`. Dependabot and `pnpm audit:deps` cover updates and advisories
+    agentUpgrade: false,
+
     // Optional: Enable Turbopack for development (beta)
     // turbo: {
     //   rules: {
