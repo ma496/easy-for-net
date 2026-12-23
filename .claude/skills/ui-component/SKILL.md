@@ -11,7 +11,7 @@ description: Build or extend a shared React component in src/frontend/web/compon
 | --- | --- | --- |
 | `components/ui/` | Generic, app-agnostic primitives | `Button`, `IconButton`, `Badge`, `Card`, `Modal`, `Dropdown`, `Loader`, `Tabs`, `Tooltip`, `TreeView`, `Truncated`, `DateView`, `PriceView`, `Breadcrumbs`, `LocalizedLink`, `ApiErrorMessages` |
 | `components/ui/form/` | Inputs — a bare one and, for most, a Formik-bound `Form*` twin | `Input`/`FormInput`, `Select`/`FormSelect`, `MultiSelect`/`FormMultiSelect`, `Checkbox`/`FormCheckbox`, `DatePicker`/`FormDatePicker`, `FormLazySelect`, `FormLazyMultiSelect`, `FileUpload`, `MultiFileUpload` |
-| `components/ui/data-table/` | The table system | `DataTableProvider`, `DataTable`, `DataTableToolbar`, `DataTableToolbarButton`, `DataTableFilterButton`, `DataTableExportButton`, `DataTableRowActions`, `DataTablePagination`, `DataTableSortIcon`, `DataTableCheckboxCell` |
+| `components/ui/data-table/` | The table system | `DataTableProvider`, `DataTable`, `DataTableToolbar`, `DataTableToolbarButton`, `DataTableFilterButton`, `DataTableExportButton`, `DataTableRowActions`, `DataTablePagination`, `DataTableSortIcon`, `DataTableCheckboxCell`, `DataTableBulkBar` |
 | `components/layouts/` | App shell and page chrome | `PageContent`, `Sidebar`, `Header`, `Footer`, `MainContainer`, `SearchComponent`, `ServiceUnavailableView`, `ProviderComponent`, `TranslationProvider` |
 | `components/custom/` | App-specific composites tied to domain concepts | `NavUser`, `TenantLink`, `LanguageDropdown`, `ThemeChanger`, `ImagePreview`, `BackLink`, `CookieConsentDialog` |
 | `components/notifications/` | The notification bell/panel/item trio | `NotificationBell`, `NotificationPanel`, `NotificationItem` |
@@ -91,6 +91,13 @@ Rules that fall out of this:
   `anchor={isRTL ? 'bottom start' : 'bottom end'}` (`DataTableRowActions`, `DataTableExportButton`).
 - A list of actions a caller filters by permission takes a `hidden` flag per entry and renders nothing
   when all are hidden, so call sites list every action and gate each inline.
+- A checkbox with no visible text gets an `aria-label` naming its record and sits in a
+  `<label className="-m-3 flex p-3">`, a 40px target that takes no extra room. When it is disabled for a
+  reason, the reason goes in a `Tooltip` and in `sr-only` text linked with `aria-describedby`.
+- A bar that appears over content (`DataTableBulkBar`) must not move it: overlay it, or keep its row
+  permanent. It folds its buttons into a menu by its own width (`@container`, `@3xl:`), its change is
+  announced by an `aria-live` region that is always mounted, and when it goes away focus moves to a
+  control that remains.
 - Any link inside a component is a `LocalizedLink` taking an unprefixed path.
 
 ## Form fields

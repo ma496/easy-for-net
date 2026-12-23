@@ -81,4 +81,5 @@ public static class ErrorCodes
     public static readonly ErrorCode ProfileImageInvalid = new("profileImageInvalid");
     public static readonly ErrorCode FileExtensionInvalid = new("fileExtensionInvalid");
     public static readonly ErrorCode FileExtensionDenied = new("fileExtensionDenied");
+    public static readonly ErrorCode SharedNotificationCannotBeDeleted = new("sharedNotificationCannotBeDeleted");
 }

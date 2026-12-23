@@ -240,6 +240,7 @@
       "profileImageInvalid": "لا يمكن استخدام هذه الصورة كصورة ملفك الشخصي. ارفع صورة خاصة بك.",
       "fileExtensionInvalid": "يجب أن يتكون كل نوع ملف من 1 إلى 16 حرفًا لاتينيًا صغيرًا أو رقمًا، دون نقطة.",
       "fileExtensionDenied": "لا يمكن السماح بهذا النوع من الملفات أبدًا، لأن المتصفحات أو الحواسيب يمكنها تشغيله.",
+      "sharedNotificationCannotBeDeleted": "لا يمكن حذف إشعار مشترك مع أشخاص آخرين",
       "seoPageNotFound": "لم يتم العثور على إعدادات تحسين محركات البحث هذه.",
       "seoPageAlreadyExists": "لهذه الصفحة إعدادات تحسين محركات البحث لهذه اللغة بالفعل.",
       "invalidJsonLd": "البيانات المنظمة ليست JSON صالحًا."
@@ -305,7 +306,21 @@
       "clear": "مسح"
     },
     "loadFailed": "تعذر تحميل السجلات",
-    "loadFailedHint": "تحقق من الاتصال وحاول مرة أخرى."
+    "loadFailedHint": "تحقق من الاتصال وحاول مرة أخرى.",
+    "selection": {
+      "selectRow": "تحديد ${name}",
+      "selectAll": "تحديد الكل في هذه الصفحة",
+      "count": "المحدد: ${count}",
+      "clear": "مسح التحديد",
+      "cleared": "تم مسح التحديد",
+      "bulkActions": "إجراءات جماعية",
+      "goToActions": "الانتقال إلى الإجراءات الجماعية"
+    },
+    "bulk": {
+      "skipped": "تم التخطي: ${count}",
+      "reason": "${reason} (${count})",
+      "nothingChanged": "لم يتم تغيير أي شيء"
+    }
   },
   "file": {
     "upload": "رفع الملف",
@@ -718,6 +733,13 @@
     "deleted": "تم حذف الإشعار",
     "deleteTitle": "حذف الإشعار",
     "deleteConfirm": "هل أنت متأكد أنك تريد حذف هذا الإشعار؟",
+    "bulk": {
+      "markedAsRead": "تم التحديد كمقروء: ${count}",
+      "markedAsUnread": "تم التحديد كغير مقروء: ${count}",
+      "deleted": "الإشعارات المحذوفة: ${count}",
+      "deleteTitle": "حذف الإشعارات",
+      "deleteConfirm": "الإشعارات المحددة: ${count}. لا يمكن التراجع عن هذا الإجراء. سيتم تخطي الإشعارات المشتركة مع أشخاص آخرين."
+    },
     "markAllReadConfirmTitle": "تحديد الكل كمقروء",
     "markAllReadConfirmText": "هل أنت متأكد أنك تريد تحديد جميع الإشعارات كمقروءة؟",
     "filterByGroup": "تصفية حسب المجموعة",

@@ -1,5 +1,5 @@
 import { NotificationType } from '../enums'
-import { BaseDto, RequestBase, GenericAuditableDto, ListRequestDto, ListDto } from '@/store/api'
+import { BaseDto, RequestBase, GenericAuditableDto, ListRequestDto, ListDto, BulkRequestDto, BulkResponseDto } from '@/store/api'
 
 /** Request body for creating a notification, using i18n keys for title/message and optional group/metadata. */
 export interface NotificationCreateRequest extends RequestBase {
@@ -90,6 +90,24 @@ export interface NotificationMarkAllAsReadResponse extends BaseDto<string> {
   success: boolean
   message: string
 }
+
+/** Request body for marking many notifications as read. */
+export interface NotificationBulkMarkAsReadRequest extends BulkRequestDto<string>, RequestBase { }
+
+/** Response from marking many notifications as read: how many succeeded, and which were skipped and why. */
+export interface NotificationBulkMarkAsReadResponse extends BulkResponseDto<string> { }
+
+/** Request body for marking many notifications as unread. */
+export interface NotificationBulkMarkAsUnreadRequest extends BulkRequestDto<string>, RequestBase { }
+
+/** Response from marking many notifications as unread: how many succeeded, and which were skipped and why. */
+export interface NotificationBulkMarkAsUnreadResponse extends BulkResponseDto<string> { }
+
+/** Request body for deleting many notifications (personal ones only; a shared one is skipped). */
+export interface NotificationBulkDeleteRequest extends BulkRequestDto<string>, RequestBase { }
+
+/** Response from deleting many notifications: how many succeeded, and which were skipped and why. */
+export interface NotificationBulkDeleteResponse extends BulkResponseDto<string> { }
 
 /** Request parameters for the unread-count endpoint (currently empty). */
 export interface NotificationGetUnreadCountRequest extends RequestBase { }

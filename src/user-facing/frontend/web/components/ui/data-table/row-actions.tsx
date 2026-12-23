@@ -9,7 +9,8 @@ import { useTranslation } from '@/i18n'
 import { useAppSelector } from '@/store/hooks'
 import { LocalizedLink } from '../localized-link'
 
-const rowActionItemVariants = cva(
+/** Classes of one entry in a table's action menu, shared by the row menu and the bulk bar's. */
+export const rowActionItemVariants = cva(
   'flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm whitespace-nowrap data-disabled:cursor-not-allowed data-disabled:opacity-50 ltr:text-left rtl:text-right [&_svg]:size-4 [&_svg]:shrink-0',
   {
     variants: {

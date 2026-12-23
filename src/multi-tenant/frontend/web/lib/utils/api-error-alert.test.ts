@@ -106,6 +106,19 @@ describe('apiErrorAlert', () => {
     expect(options.titleText).toBe(payload)
   })
 
+  it('runs onClose when the dialog closes, or at once when there is no error to show', async () => {
+    const { apiErrorAlert } = await import('./api-error-alert')
+    const onClose = vi.fn()
+    apiErrorAlert({ status: 500, data: undefined }, undefined, onClose)
+    await vi.waitFor(() => expect(fire).toHaveBeenCalledTimes(1))
+    expect(lastOptions().didClose).toBe(onClose)
+    expect(onClose).not.toHaveBeenCalled()
+
+    apiErrorAlert(null, undefined, onClose)
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(fire).toHaveBeenCalledTimes(1)
+  })
+
   it('passes no html when there is no message to list', async () => {
     const { errorMessageList } = await import('./api-error-alert')
     expect(errorMessageList([])).toBeUndefined()

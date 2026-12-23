@@ -1,9 +1,9 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { useTranslation, humanizeKey } from '@/i18n'
-import { DataTableProvider, DataTableToolbar, DataTablePagination, DataTable, DataTableRowActions, DataTableFilterButton, DataTableToolbarButton, createDataTableColumnHelper } from '@/components/ui/data-table'
+import { DataTableProvider, DataTableToolbar, DataTablePagination, DataTable, DataTableRowActions, DataTableFilterButton, DataTableToolbarButton, createDataTableColumnHelper, type DataTableBulkAction, type DataTableBulkActionHelpers } from '@/components/ui/data-table'
 import { ApiErrorMessages, Badge, LocalizedLink, Truncated } from '@/components/ui'
-import { apiErrorAlert, cn, confirmAlert, confirmDeleteAlert, notificationVariables, successToast, formatRelativeTime } from '@/lib/utils'
+import { apiErrorAlert, cn, confirmAlert, confirmDeleteAlert, notificationVariables, showBulkResult, successToast, formatRelativeTime } from '@/lib/utils'
 import {
   NotificationDto,
   NotificationType,
@@ -12,6 +12,9 @@ import {
   useNotificationMarkAsUnreadMutation,
   useNotificationMarkAllAsReadMutation,
   useNotificationDeleteMutation,
+  useNotificationBulkMarkAsReadMutation,
+  useNotificationBulkMarkAsUnreadMutation,
+  useNotificationBulkDeleteMutation,
 } from '@/store/api/notifications'
 import { Check, Trash2, Mail, CheckCheck, AlertCircle, AlertTriangle, CheckCircle, Info } from 'lucide-react'
 import { NotificationFilterPanel, NotificationFilters } from './notification-filter-panel'
@@ -19,7 +22,7 @@ import { useTableUrlState } from '@/hooks'
 import { parseAsString, parseAsStringEnum } from 'nuqs'
 
 /**
- * Interactive client-side data table that lists notifications with pagination, search, read/group filters synced to the URL, and per-row mark-as-read/mark-as-unread/delete plus a bulk mark-all-as-read action.
+ * Interactive client-side data table that lists notifications with pagination, search, read/group filters synced to the URL, and mark-as-read/mark-as-unread/delete per row and for the selected rows, plus a mark-all-as-read action.
  */
 export const NotificationTable = () => {
   const url = useTableUrlState({
@@ -81,6 +84,10 @@ export const NotificationTable = () => {
   const [markAsUnread, { isLoading: isMarkingAsUnread }] = useNotificationMarkAsUnreadMutation()
   const [markAllAsRead, { isLoading: isMarkingAllAsRead }] = useNotificationMarkAllAsReadMutation()
   const [deleteNotification, { isLoading: isDeletingNotification }] = useNotificationDeleteMutation()
+  const [bulkMarkAsRead, { isLoading: isBulkMarkingAsRead }] = useNotificationBulkMarkAsReadMutation()
+  const [bulkMarkAsUnread, { isLoading: isBulkMarkingAsUnread }] = useNotificationBulkMarkAsUnreadMutation()
+  const [bulkDelete, { isLoading: isBulkDeleting }] = useNotificationBulkDeleteMutation()
+  const isBulkActionPending = isBulkMarkingAsRead || isBulkMarkingAsUnread || isBulkDeleting
 
   const handleSearch = () => {
     url.filters.setMany({
@@ -162,6 +169,72 @@ export const NotificationTable = () => {
     }
   }
 
+  const handleBulkMarkAsRead = async (rows: NotificationDto[], { clearSelection, focusSelectAll, focusBar }: DataTableBulkActionHelpers) => {
+    const { data, error } = await bulkMarkAsRead({ ids: rows.map((row) => row.id) })
+    if (error) {
+      apiErrorAlert(error, undefined, focusBar)
+      return
+    }
+    clearSelection()
+    await showBulkResult({ ...data, successText: t('notifications.bulk.markedAsRead', { count: data.succeeded }) || `Marked as read: ${data.succeeded}`, onClose: focusSelectAll })
+  }
+
+  const handleBulkMarkAsUnread = async (rows: NotificationDto[], { clearSelection, focusSelectAll, focusBar }: DataTableBulkActionHelpers) => {
+    const { data, error } = await bulkMarkAsUnread({ ids: rows.map((row) => row.id) })
+    if (error) {
+      apiErrorAlert(error, undefined, focusBar)
+      return
+    }
+    clearSelection()
+    await showBulkResult({ ...data, successText: t('notifications.bulk.markedAsUnread', { count: data.succeeded }) || `Marked as unread: ${data.succeeded}`, onClose: focusSelectAll })
+  }
+
+  const handleBulkDelete = async (rows: NotificationDto[], { clearSelection, focusSelectAll, focusBar }: DataTableBulkActionHelpers) => {
+    const result = await confirmDeleteAlert({
+      titleText: t('notifications.bulk.deleteTitle') || 'Delete notifications',
+      text:
+        t('notifications.bulk.deleteConfirm', { count: rows.length }) ||
+        `Notifications selected: ${rows.length}. This cannot be undone. Notifications shared with other people will be skipped.`,
+      confirmButtonText: t('common.delete') || 'Delete',
+    })
+    if (!result.isConfirmed) return
+
+    const { data, error } = await bulkDelete({ ids: rows.map((row) => row.id) })
+    if (error) {
+      apiErrorAlert(error, undefined, focusBar)
+      return
+    }
+    clearSelection()
+    await showBulkResult({ ...data, successText: t('notifications.bulk.deleted', { count: data.succeeded }) || `Notifications deleted: ${data.succeeded}`, onClose: focusSelectAll })
+  }
+
+  const bulkActions: DataTableBulkAction<NotificationDto>[] = [
+    {
+      label: t('notifications.markAsRead') || 'Mark as read',
+      icon: <Check className="h-4 w-4" />,
+      onClick: handleBulkMarkAsRead,
+      disabled: (rows) => rows.every((row) => row.isRead),
+      isLoading: isBulkMarkingAsRead,
+    },
+    {
+      label: t('notifications.markAsUnread') || 'Mark as unread',
+      icon: <Mail className="h-4 w-4" />,
+      onClick: handleBulkMarkAsUnread,
+      disabled: (rows) => rows.every((row) => !row.isRead),
+      isLoading: isBulkMarkingAsUnread,
+    },
+    {
+      label: t('notifications.delete') || 'Delete',
+      icon: <Trash2 className="h-4 w-4" />,
+      variant: 'danger',
+      onClick: handleBulkDelete,
+      isLoading: isBulkDeleting,
+    },
+  ]
+
+  /** The notification's title in the current language, with its variables filled in. */
+  const getTitle = ({ titleKey, metadata }: NotificationDto) => t(titleKey, notificationVariables(metadata)) || humanizeKey(titleKey)
+
   /** The type's badge, carrying its icon so the column reads at a glance. */
   const getTypeBadge = (type: NotificationType) => {
     switch (type) {
@@ -196,7 +269,7 @@ export const NotificationTable = () => {
     }
   }
 
-  const isRowActionPending = isMarkingAsRead || isMarkingAsUnread || isMarkingAllAsRead || isDeletingNotification
+  const isRowActionPending = isMarkingAsRead || isMarkingAsUnread || isMarkingAllAsRead || isDeletingNotification || isBulkActionPending
 
   const columnHelper = createDataTableColumnHelper<NotificationDto>()
   const columns = columnHelper.columns([
@@ -216,7 +289,7 @@ export const NotificationTable = () => {
             href={`/notifications/${info.row.original.id}`}
             className={cn('text-foreground hover:text-primary hover:underline', info.row.original.isRead ? 'font-normal' : 'font-semibold')}
           >
-            {t(info.getValue(), notificationVariables(info.row.original.metadata)) || humanizeKey(info.getValue())}
+            {getTitle(info.row.original)}
           </LocalizedLink>
         </span>
       ),
@@ -297,7 +370,11 @@ export const NotificationTable = () => {
       data={notificationResponse?.items || []}
       rowCount={notificationResponse?.total || 0}
       columns={columns}
-      enableRowSelection={false}
+      enableRowSelection
+      getRowId={(row) => row.id}
+      getRowLabel={getTitle}
+      selectionScope={JSON.stringify([url.search, appliedFilters.isRead, appliedFilters.group])}
+      selectionDisabled={isBulkActionPending}
       sorting={url.sorting}
       setSorting={url.setSorting}
       pagination={url.pagination}
@@ -313,7 +390,7 @@ export const NotificationTable = () => {
       </DataTableToolbar>
 
       {filtersOpen && <NotificationFilterPanel filters={pendingFilters} onChange={handleFilterChange} onSearch={handleSearch} onClear={handleClear} />}
-      <DataTable cardsBelow="lg" />
+      <DataTable cardsBelow="lg" bulkActions={bulkActions} />
       <DataTablePagination siblingCount={1} />
     </DataTableProvider>
   )

@@ -132,11 +132,72 @@ internal static class NotificationQueries
     /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
     /// <returns>The number of rows written.</returns>
     internal static Task<int> SetAudienceReadStateAsync(AppDbContext dbContext, Guid notificationId, Guid userId, bool isRead, CancellationToken cancellationToken)
+        => SetAudienceReadStateAsync(dbContext, [notificationId], userId, isRead, cancellationToken);
+
+    /// <summary>
+    /// Records one user's explicit read state for many audience notifications in a single statement, under the same
+    /// rules as the overload for one: the caller must already have found every one of them through
+    /// <see cref="VisibleTo"/>.
+    /// </summary>
+    /// <remarks>
+    /// The rows are written in identifier order, so two requests marking overlapping sets lock them in the
+    /// same order and cannot deadlock. The identifiers must be distinct: one statement cannot update the
+    /// same visit row twice.
+    /// </remarks>
+    /// <param name="dbContext">The context to write through.</param>
+    /// <param name="notificationIds">The audience notifications, each named once.</param>
+    /// <param name="userId">The user whose read state is recorded.</param>
+    /// <param name="isRead">Whether the notifications are read for that user.</param>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>The number of rows written.</returns>
+    internal static Task<int> SetAudienceReadStateAsync(AppDbContext dbContext, Guid[] notificationIds, Guid userId, bool isRead, CancellationToken cancellationToken)
         => dbContext.Database.ExecuteSqlAsync($"""
             INSERT INTO notifications."NotificationVisits" ("Id", "UserId", "VisitedAt", "IsRead", "NotificationId")
-            VALUES (gen_random_uuid(), {userId}, NOW(), {isRead}, {notificationId})
+            SELECT gen_random_uuid(), {userId}, NOW(), {isRead}, notification_id
+            FROM unnest({notificationIds}) AS notification_id
+            ORDER BY notification_id
             ON CONFLICT ("NotificationId", "UserId") DO UPDATE SET "IsRead" = EXCLUDED."IsRead", "VisitedAt" = EXCLUDED."VisitedAt"
             """, cancellationToken);
+
+    /// <summary>
+    /// Marks the notifications named read or unread for one user, in one transaction: a personal one through
+    /// its own flag, an audience notification through the user's visit row. Only those <see cref="VisibleTo"/> allows are
+    /// touched, and one already in the requested state counts as marked.
+    /// </summary>
+    /// <param name="dbContext">The context to write through.</param>
+    /// <param name="notificationIds">The notifications to mark, each named once.</param>
+    /// <param name="userId">The user whose read state is recorded.</param>
+    /// <param name="activeTenantId">The tenant the user acts in, or <see langword="null"/> for platform scope.</param>
+    /// <param name="isRead">Whether the notifications are read for that user.</param>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>The identifiers of the notifications marked; any other was not visible to the user.</returns>
+    internal static async Task<HashSet<Guid>> SetReadStateAsync(AppDbContext dbContext, IReadOnlyList<Guid> notificationIds, Guid userId, Guid? activeTenantId, bool isRead, CancellationToken cancellationToken)
+    {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+        var notifications = await dbContext.Notifications
+            .AcrossAllTenants()
+            .VisibleTo(userId, activeTenantId)
+            .Where(notification => notificationIds.Contains(notification.Id))
+            .ToListAsync(cancellationToken);
+
+        foreach (var notification in notifications.Where(notification => notification.UserId != null))
+        {
+            notification.IsRead = isRead;
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        Guid[] audienceIds = [.. notifications.Where(notification => notification.UserId == null).Select(notification => notification.Id)];
+        if (audienceIds.Length > 0)
+        {
+            await SetAudienceReadStateAsync(dbContext, audienceIds, userId, isRead, cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+
+        return [.. notifications.Select(notification => notification.Id)];
+    }
 }
 
 /// <summary>

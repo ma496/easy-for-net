@@ -5,6 +5,7 @@ export { type AuthState, isAllowed, canUploadFile, hasAuthCookie } from './authe
 export { constants } from './constants'
 export { type ApiError, type ValidationError, getApiErrorMessages, getErrorCode, getErrorReason, getRetryAfterSeconds } from './api-error-helpers'
 export { apiErrorAlert } from './api-error-alert'
+export { type BulkResult, type SkippedGroup, groupSkipped, showBulkResult } from './bulk-result'
 export { formatMegabytes } from './upload-limit'
 export { notificationVariables } from './notification-variables'
 export { formatRelativeTime } from './relative-time'

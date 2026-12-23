@@ -220,6 +220,48 @@ public class NotificationHubTests(App app) : NotificationsTestsBase(app)
     }
 
     /// <summary>
+    /// Each bulk request pushes the caller's count exactly once however many rows it changes, and one that
+    /// skips every row pushes nothing.
+    /// </summary>
+    [Fact]
+    public async Task UnreadCountChanged_Is_Published_Once_Per_Bulk_Request()
+    {
+        var caller = await CreateUserAsync();
+        Guid[] ids =
+        [
+            (await CreateUserNotificationAsync(caller.Id)).Id,
+            (await CreateUserNotificationAsync(caller.Id)).Id,
+            (await CreateGlobalNotificationAsync()).Id
+        ];
+        var callerClient = await ClientForAsync(caller.Username);
+        var unreadBefore = await UnreadCountAsync(callerClient);
+
+        await using var probe = await ConnectAsync(caller.Username, caller.Id);
+
+        var (readResponse, _) = await callerClient.POSTAsync<NotificationBulkMarkAsReadEndpoint, NotificationBulkMarkAsReadRequest, NotificationBulkMarkAsReadResponse>(new() { Ids = [.. ids] });
+        readResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        await probe.DrainAsync(Sender);
+        probe.UnreadCounts.Select(message => message.Count).Should().Equal(unreadBefore - 3);
+
+        var (unreadResponse, _) = await callerClient.POSTAsync<NotificationBulkMarkAsUnreadEndpoint, NotificationBulkMarkAsUnreadRequest, NotificationBulkMarkAsUnreadResponse>(new() { Ids = [.. ids] });
+        unreadResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        await probe.DrainAsync(Sender);
+        probe.UnreadCounts.Select(message => message.Count).Should().Equal(unreadBefore - 3, unreadBefore);
+
+        var (deleteResponse, _) = await callerClient.POSTAsync<NotificationBulkDeleteEndpoint, NotificationBulkDeleteRequest, NotificationBulkDeleteResponse>(new() { Ids = [.. ids] });
+        deleteResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        await probe.DrainAsync(Sender);
+        probe.UnreadCounts.Select(message => message.Count).Should().Equal(unreadBefore - 3, unreadBefore, unreadBefore - 2);
+
+        // Only skipped rows are left: the two deleted ones for marking, the shared one for deleting.
+        await callerClient.POSTAsync<NotificationBulkMarkAsReadEndpoint, NotificationBulkMarkAsReadRequest, NotificationBulkMarkAsReadResponse>(new() { Ids = [.. ids[..2]] });
+        await callerClient.POSTAsync<NotificationBulkMarkAsUnreadEndpoint, NotificationBulkMarkAsUnreadRequest, NotificationBulkMarkAsUnreadResponse>(new() { Ids = [.. ids[..2]] });
+        await callerClient.POSTAsync<NotificationBulkDeleteEndpoint, NotificationBulkDeleteRequest, NotificationBulkDeleteResponse>(new() { Ids = [ids[2]] });
+        await probe.DrainAsync(Sender);
+        probe.UnreadCounts.Should().HaveCount(3, "a request that changes nothing publishes nothing");
+    }
+
+    /// <summary>
     /// A connection with no credential, and one whose session was deleted, are refused with 401 - as an HTTP
     /// request with the same credential is.
     /// </summary>

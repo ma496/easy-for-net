@@ -283,6 +283,29 @@ RuleFor(request => request.SortField)
 Search uses the normalized columns: `EF.Functions.Like(x.UsernameNormalized, $"%{search}%")` with
 `search = request.Search?.Trim().ToLowerInvariant()`.
 
+## Bulk endpoints
+
+An endpoint that acts on many rows is `POST <prefix>/bulk-<action>` beside the single-row one, with the
+same group and permission. `NotificationBulkDeleteEndpoint` is the reference.
+
+- **Request** derives from `BulkRequestDto<Guid>` (`Ids`, plus whatever the action needs) and its validator
+  does `Include(new BulkRequestDtoValidator<Guid>());`: 1 to 100 ids, none empty, repeats counted towards
+  the limit. The handler works on `request.DistinctIds()`, so a repeated id counts once.
+- **Response** derives from `BulkResponseDto<Guid>`: always 200, with `succeeded` (a row already in the
+  requested state included) and `skipped`, a list of `{ id, code }` filled by
+  `response.Skip(id, ErrorCodes.X)` — a code, never a message.
+- **Rules are the single-row endpoint's**, row by row. A row that breaks one is skipped with the code that
+  rule has; a new reason gets a new `ErrorCodes` member and its `error.server.<code>` texts.
+- **Unknown and invisible are the same answer.** Look the ids up through the query that decides what the
+  caller may see; whatever it does not return (another user's, no such row) is skipped
+  with `ErrorCodes.ReferencedRecordNotFound`.
+- **Saved together.** Load the rows in one query and change them in one `SaveChangesAsync`, or in one
+  transaction when a hand-written statement is involved, so a failure leaves none of them changed.
+- **Side effects once, after the commit**: one push for the request rather than one per row, and none when
+  every row was skipped.
+- **Tests**: several rows succeed, a mix returns the right codes, a repeat counts once, the limits are
+  refused, and the side effect happens once.
+
 ## Data access
 
 Inject the feature's service (`IUserService`, `IRoleService`) when one exists; inject

@@ -173,6 +173,43 @@ else if (response.data?.message) await errorAlert({ text: response.data.message 
 Export re-fetches with `all: true` through the lazy query, maps rows to a flat object, and calls
 `exportData(format, rows, 'Users', 'users')` (`format` is `'excel' | 'csv'`).
 
+## Selecting rows and bulk actions
+
+`NotificationTable` is the reference; the API side is under *Bulk endpoints* in `backend-endpoint`.
+`enableRowSelection` on the provider adds the checkbox column (never declare a `select` column
+yourself) and `bulkActions` on `<DataTable>` fills the bar that shows while rows are selected:
+
+```tsx
+const handleBulkDelete = async (rows: UserListDto[], { clearSelection, focusSelectAll, focusBar }: DataTableBulkActionHelpers) => {
+  // confirmDeleteAlert first, naming rows.length
+  const { data, error } = await bulkDelete({ ids: rows.map((row) => row.id) })
+  if (error) { apiErrorAlert(error, undefined, focusBar); return }   // the selection stays to retry; focus goes to the bar
+  clearSelection()                              // before the result, which may open a dialog
+  await showBulkResult({ ...data, successText: t('…', { count: data.succeeded }) || `…: ${data.succeeded}`, onClose: focusSelectAll })
+}
+
+<DataTableProvider
+  enableRowSelection={canDelete}
+  getRowId={(row) => row.id}
+  getRowLabel={(row) => row.username}
+  getSelectBlockedReason={(row) => (row.systemCreated ? t('…') || '…' : undefined)}
+  selectionScope={JSON.stringify([url.search, appliedFilters.isActive])}
+  selectionDisabled={isBulkDeleting}
+  …
+>
+  <DataTable bulkActions={[{ label, icon, variant: 'danger', onClick: handleBulkDelete, isLoading: isBulkDeleting, hidden: !canDelete }]} />
+```
+
+- Keep the early return on a query error (above): with selection on, a provider holding no rows and a
+  zero count takes the page for one that was just emptied and goes back to an earlier one.
+- A selection covers the current page. It clears when the page, page size, sort or `selectionScope`
+  changes, so put the **applied** search (`url.search`, not `url.searchInput`) and every filter in it.
+- `getSelectBlockedReason` returns the translated reason a row cannot be selected. Block only what the
+  row's data settles; the API skips the rest, and `showBulkResult` lists why, grouped by code.
+- `disabled` may be a function of the selected rows, for an action that would change none of them.
+- Confirm a delete or anything that shuts someone out (a deactivation), not a change undone as easily. Texts take the form `Label: ${count}`: there are no plurals.
+- The mutation invalidates the collection tag, plus whatever the action changes besides (a count, seats).
+
 ## Filter panel
 
 The shared `DataTableFilterButton` goes in the toolbar (icon-only, shows the active-filter count);

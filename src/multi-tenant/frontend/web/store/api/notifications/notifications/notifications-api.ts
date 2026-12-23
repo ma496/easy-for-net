@@ -12,6 +12,12 @@ import {
   NotificationMarkAsUnreadResponse,
   NotificationMarkAllAsReadRequest,
   NotificationMarkAllAsReadResponse,
+  NotificationBulkMarkAsReadRequest,
+  NotificationBulkMarkAsReadResponse,
+  NotificationBulkMarkAsUnreadRequest,
+  NotificationBulkMarkAsUnreadResponse,
+  NotificationBulkDeleteRequest,
+  NotificationBulkDeleteResponse,
   NotificationGetUnreadCountRequest,
   NotificationGetUnreadCountResponse,
   NotificationGetGroupsRequest,
@@ -28,7 +34,7 @@ export const NOTIFICATIONS_LIST_TAG = { type: 'Notifications' as const, id: 'LIS
 /**
  * RTK Query API for notifications: CRUD endpoints, listing with filters
  * (read state, group), mark-as-read / mark-as-unread for individual
- * notifications, mark-all-as-read, unread count, and grouped listing.
+ * notifications, mark-all-as-read, the bulk actions on selected ones, unread count, and grouped listing.
  * Uses the 'Notifications' tag type for cache invalidation.
  */
 export const notificationsApi = appApi
@@ -107,6 +113,30 @@ export const notificationsApi = appApi
         }),
         invalidatesTags: ['Notifications'],
       }),
+      notificationBulkMarkAsRead: builder.mutation<NotificationBulkMarkAsReadResponse, NotificationBulkMarkAsReadRequest>({
+        query: (input) => ({
+          url: '/notifications/bulk-mark-as-read',
+          method: 'POST',
+          body: input,
+        }),
+        invalidatesTags: ['Notifications'],
+      }),
+      notificationBulkMarkAsUnread: builder.mutation<NotificationBulkMarkAsUnreadResponse, NotificationBulkMarkAsUnreadRequest>({
+        query: (input) => ({
+          url: '/notifications/bulk-mark-as-unread',
+          method: 'POST',
+          body: input,
+        }),
+        invalidatesTags: ['Notifications'],
+      }),
+      notificationBulkDelete: builder.mutation<NotificationBulkDeleteResponse, NotificationBulkDeleteRequest>({
+        query: (input) => ({
+          url: '/notifications/bulk-delete',
+          method: 'POST',
+          body: input,
+        }),
+        invalidatesTags: ['Notifications'],
+      }),
       notificationGetUnreadCount: builder.query<NotificationGetUnreadCountResponse, NotificationGetUnreadCountRequest>({
         query: () => ({
           url: '/notifications/unread-count',
@@ -137,6 +167,9 @@ export const {
   useNotificationMarkAsReadMutation,
   useNotificationMarkAsUnreadMutation,
   useNotificationMarkAllAsReadMutation,
+  useNotificationBulkMarkAsReadMutation,
+  useNotificationBulkMarkAsUnreadMutation,
+  useNotificationBulkDeleteMutation,
   useNotificationGetUnreadCountQuery,
   useNotificationGetGroupsQuery
 } = notificationsApi

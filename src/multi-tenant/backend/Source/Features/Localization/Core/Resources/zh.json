@@ -289,7 +289,8 @@
       "fileTypeNotAllowed": "无法上传此类型的文件。",
       "profileImageInvalid": "此图片不能用作您的头像。请上传您自己的图片。",
       "fileExtensionInvalid": "每种文件类型必须是 1 到 16 个小写字母或数字，且不带点。",
-      "fileExtensionDenied": "此文件类型永远不能被允许，因为浏览器或计算机可以运行它。"
+      "fileExtensionDenied": "此文件类型永远不能被允许，因为浏览器或计算机可以运行它。",
+      "sharedNotificationCannotBeDeleted": "无法删除与其他人共享的通知"
     }
   },
   "table": {
@@ -356,7 +357,21 @@
       "suspended": "已暂停"
     },
     "loadFailed": "无法加载记录",
-    "loadFailedHint": "请检查网络连接后重试。"
+    "loadFailedHint": "请检查网络连接后重试。",
+    "selection": {
+      "selectRow": "选择 ${name}",
+      "selectAll": "全选本页",
+      "count": "已选择：${count}",
+      "clear": "清除选择",
+      "cleared": "已清除选择",
+      "bulkActions": "批量操作",
+      "goToActions": "转到批量操作"
+    },
+    "bulk": {
+      "skipped": "已跳过：${count}",
+      "reason": "${reason}（${count}）",
+      "nothingChanged": "未做任何更改"
+    }
   },
   "file": {
     "upload": "文件上传",
@@ -848,6 +863,13 @@
     "deleted": "通知已删除",
     "deleteTitle": "删除通知",
     "deleteConfirm": "您确定要删除此通知吗？",
+    "bulk": {
+      "markedAsRead": "已标为已读：${count}",
+      "markedAsUnread": "已标为未读：${count}",
+      "deleted": "已删除通知：${count}",
+      "deleteTitle": "删除通知",
+      "deleteConfirm": "已选择通知：${count}。此操作无法撤销。与其他人共享的通知将被跳过。"
+    },
     "markAllReadConfirmTitle": "全部标为已读",
     "markAllReadConfirmText": "您确定要将所有通知标为已读吗？",
     "filterByGroup": "按组筛选",

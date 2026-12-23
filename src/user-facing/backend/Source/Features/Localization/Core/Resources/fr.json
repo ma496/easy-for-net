@@ -240,6 +240,7 @@
       "profileImageInvalid": "Cette image ne peut pas servir de photo de profil. Téléversez votre propre image.",
       "fileExtensionInvalid": "Chaque type de fichier doit compter de 1 à 16 lettres minuscules ou chiffres, sans point.",
       "fileExtensionDenied": "Ce type de fichier ne peut jamais être autorisé, car les navigateurs ou les ordinateurs peuvent l'exécuter.",
+      "sharedNotificationCannotBeDeleted": "Une notification partagée avec d'autres personnes ne peut pas être supprimée",
       "seoPageNotFound": "Ces réglages SEO sont introuvables.",
       "seoPageAlreadyExists": "Cette page a déjà des réglages SEO pour cette langue.",
       "invalidJsonLd": "Les données structurées ne sont pas un JSON valide."
@@ -305,7 +306,21 @@
       "clear": "Effacer"
     },
     "loadFailed": "Impossible de charger les enregistrements",
-    "loadFailedHint": "Vérifiez votre connexion et réessayez."
+    "loadFailedHint": "Vérifiez votre connexion et réessayez.",
+    "selection": {
+      "selectRow": "Sélectionner ${name}",
+      "selectAll": "Tout sélectionner sur cette page",
+      "count": "Sélection : ${count}",
+      "clear": "Effacer la sélection",
+      "cleared": "Sélection effacée",
+      "bulkActions": "Actions groupées",
+      "goToActions": "Aller aux actions groupées"
+    },
+    "bulk": {
+      "skipped": "Éléments ignorés : ${count}",
+      "reason": "${reason} (${count})",
+      "nothingChanged": "Rien n'a été modifié"
+    }
   },
   "file": {
     "upload": "Téléchargement de fichier",
@@ -718,6 +733,13 @@
     "deleted": "Notification supprimée",
     "deleteTitle": "Supprimer la notification",
     "deleteConfirm": "Êtes-vous sûr de vouloir supprimer cette notification?",
+    "bulk": {
+      "markedAsRead": "Marquées comme lues : ${count}",
+      "markedAsUnread": "Marquées comme non lues : ${count}",
+      "deleted": "Notifications supprimées : ${count}",
+      "deleteTitle": "Supprimer les notifications",
+      "deleteConfirm": "Notifications sélectionnées : ${count}. Cette action est irréversible. Les notifications partagées avec d'autres personnes seront ignorées."
+    },
     "markAllReadConfirmTitle": "Tout marquer comme lu",
     "markAllReadConfirmText": "Êtes-vous sûr de vouloir marquer toutes les notifications comme lues?",
     "filterByGroup": "Filtrer par groupe",

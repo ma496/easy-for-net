@@ -20,7 +20,7 @@ interface DataTableCardListProps {
  * and the column header becomes the field's label.
  */
 export function DataTableCardList<TData extends RowData>({ className = '', emptyMessage }: DataTableCardListProps) {
-  const { table, isFetching } = useDataTable<TData>()
+  const { table, isFetching, rowSelection } = useDataTable<TData>()
   const { t } = useTranslation()
 
   const columns = table.getVisibleLeafColumns()
@@ -68,7 +68,7 @@ export function DataTableCardList<TData extends RowData>({ className = '', empty
             key={row.id}
             className={cn(
               'rounded-xl border border-border p-4 shadow-xs',
-              row.getIsSelected() ? 'border-primary/40 bg-primary/10' : 'bg-surface',
+              rowSelection[row.id] ? 'border-primary/40 bg-primary/10' : 'bg-surface',
             )}
           >
             <div className="flex items-start gap-3">

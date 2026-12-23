@@ -20,10 +20,17 @@ export function errorMessageList(messages: string[]): HTMLElement | undefined {
   return list
 }
 
-export function apiErrorAlert(error: ApiError, ignoreStatuses?: number[]) {
+/**
+ * Shows a failed request's messages in an error dialog. `onClose` runs once the dialog is gone and SweetAlert2
+ * has returned focus, so it may move focus itself; it runs at once when there is nothing to show.
+ */
+export function apiErrorAlert(error: ApiError, ignoreStatuses?: number[], onClose?: () => void) {
   const { t } = getTranslation()
   const parsed = getApiErrorMessages(error, t, ignoreStatuses ?? [])
-  if (!parsed) return
+  if (!parsed) {
+    onClose?.()
+    return
+  }
 
-  errorAlert({ titleText: parsed.title, html: errorMessageList(parsed.messages) })
+  errorAlert({ titleText: parsed.title, html: errorMessageList(parsed.messages), ...(onClose && { didClose: onClose }) })
 }

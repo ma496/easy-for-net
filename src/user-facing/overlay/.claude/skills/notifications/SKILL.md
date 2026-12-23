@@ -181,7 +181,9 @@ references this slice. The connection also closes when its access token expires
 
 Under `Features/Notifications/Endpoints/Notifications` with the `notifications` prefix: list
 (`GET ""`, filters `isRead` and `group`), `GET {id}`, `DELETE {id}`, `POST {id}/mark-as-read`,
-`POST {id}/mark-as-unread`, `POST mark-all-as-read`, `GET unread-count`, `GET groups`. There is no
+`POST {id}/mark-as-unread`, `POST mark-all-as-read`, `POST bulk-mark-as-read`,
+`POST bulk-mark-as-unread`, `POST bulk-delete` (each publishes the unread count once per request),
+`GET unread-count`, `GET groups`. There is no
 create endpoint — notifications are raised by server code. They are authenticated but carry **no
 permission** — every signed-in user, a visitor who signed up included, sees their own notifications.
 Follow that when adding one.

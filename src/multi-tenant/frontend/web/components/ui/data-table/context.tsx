@@ -1,6 +1,11 @@
-import React, { createContext, useContext, useState, ReactNode, useMemo } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useState, ReactNode, useMemo } from 'react'
 import { useTable, type ColumnVisibilityState, type PaginationState, type ReactTable, type RowData, type RowSelectionState, type SortingState } from '@tanstack/react-table'
 import { dataTableFeatures, type DataTableColumnDef, type DataTableFeatures } from './features'
+import { createSelectColumn } from './select-column'
+import { pageAfterEmpty, pruneSelection, selectableRowIds, selectionViewKey } from './selection'
+
+/** Sets the page. `replace` corrects the current history entry instead of adding one, for a move the user did not make. */
+export type SetPagination = (updater: React.SetStateAction<PaginationState>, options?: { replace?: boolean }) => void
 
 /** Shape of the data-table context shared by DataTableProvider, exposing the data, columns, sort/pagination/filter/selection state, and the underlying tanstack-react-table instance. */
 interface DataTableContextProps<TData extends RowData> {
@@ -10,7 +15,7 @@ interface DataTableContextProps<TData extends RowData> {
   sorting: SortingState
   setSorting: React.Dispatch<React.SetStateAction<SortingState>>
   pagination: PaginationState
-  setPagination: React.Dispatch<React.SetStateAction<PaginationState>>
+  setPagination: SetPagination
   globalFilter: string
   setGlobalFilter: React.Dispatch<React.SetStateAction<string>>
   columnVisibility: ColumnVisibilityState
@@ -19,6 +24,16 @@ interface DataTableContextProps<TData extends RowData> {
   rowSelection: RowSelectionState
   setRowSelection: React.Dispatch<React.SetStateAction<RowSelectionState>>
   enableRowSelection: boolean
+  /** The selected rows, in the order they are shown. */
+  selectedRows: TData[]
+  /** Ids of the rows on this page that may be selected; empty when selection is off. */
+  selectableIds: string[]
+  /** A bulk request is running, so the selection may not change. */
+  selectionDisabled: boolean
+  getRowLabel?: (row: TData) => string
+  getSelectBlockedReason?: (row: TData) => string | undefined
+  /** Empties the selection and lets the checkboxes work again at once, without waiting for `selectionDisabled` to drop. */
+  resetSelection: () => void
   table: ReactTable<DataTableFeatures, TData>
   isFetching?: boolean
 }
@@ -44,11 +59,22 @@ interface DataTableProviderProps<TData extends RowData> {
   rowCount?: number
   columns: DataTableColumnDef<TData>[]
   pageSizeOptions?: number[]
+  /** Adds the checkbox column and the bulk bar (`bulkActions` on DataTable). Pass `getRowId`, `getRowLabel` and `selectionScope` with it. */
   enableRowSelection?: boolean
+  /** Keys rows by record id rather than position, so a selection follows the record when the list changes. */
+  getRowId?: (row: TData) => string
+  /** What the row's checkbox is called: "Select <label>". */
+  getRowLabel?: (row: TData) => string
+  /** Why a row cannot be selected, already translated; undefined when it can. */
+  getSelectBlockedReason?: (row: TData) => string | undefined
+  /** The applied search and filters, serialised (not the text still being typed); a change clears the selection. */
+  selectionScope?: string
+  /** Set while a bulk request runs, to freeze the selection. */
+  selectionDisabled?: boolean
   sorting: SortingState
   setSorting: React.Dispatch<React.SetStateAction<SortingState>>
   pagination: PaginationState
-  setPagination: React.Dispatch<React.SetStateAction<PaginationState>>
+  setPagination: SetPagination
   globalFilter: string
   setGlobalFilter: React.Dispatch<React.SetStateAction<string>>
   isFetching?: boolean
@@ -56,15 +82,21 @@ interface DataTableProviderProps<TData extends RowData> {
 
 /**
  * DataTableProvider is a context provider that holds a tanstack-react-table instance configured for manual (server-side) sorting and pagination, plus column visibility and row selection state, exposing them to descendant data-table subcomponents.
+ * With `enableRowSelection` it also owns the rules of the selection: it covers the current page only, clears when the page, page size, sort or `selectionScope` changes, and drops rows that left the list.
  * The search text is the caller's (`globalFilter`), filtered by the server, so the table registers no filtering feature and the toolbar reads and writes it through this context.
  */
 export function DataTableProvider<TData extends RowData>({
   children,
   data,
   rowCount,
-  columns,
+  columns: dataColumns,
   pageSizeOptions = [10, 20, 30, 50, 100],
   enableRowSelection = false,
+  getRowId,
+  getRowLabel,
+  getSelectBlockedReason,
+  selectionScope,
+  selectionDisabled = false,
   sorting,
   setSorting,
   pagination,
@@ -75,6 +107,39 @@ export function DataTableProvider<TData extends RowData>({
 }: DataTableProviderProps<TData>) {
   const [columnVisibility, setColumnVisibility] = useState<ColumnVisibilityState>({})
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
+  // A finished action resets the selection before the caller's request flag has reached this component; until it does,
+  // `released` keeps the stale flag from holding the checkboxes disabled.
+  const [released, setReleased] = useState(false)
+  if (released && !selectionDisabled) setReleased(false)
+  const resetSelection = useCallback(() => {
+    setRowSelection({})
+    setReleased(true)
+  }, [])
+
+  // Created once: a new header or cell function is a new component to React, which would remount every checkbox and drop its focus.
+  const selectColumn = useMemo(() => createSelectColumn<TData>(), [])
+  const columns = useMemo(() => (enableRowSelection ? [selectColumn, ...dataColumns] : dataColumns), [enableRowSelection, selectColumn, dataColumns])
+  const rowId = (row: TData, index: number) => getRowId?.(row) ?? String(index)
+  const selectableIds = enableRowSelection ? selectableRowIds(data, rowId, getSelectBlockedReason) : []
+
+  // Both adjustments are made while rendering, so no frame shows or acts on a selection that no longer holds.
+  const viewKey = selectionViewKey({ pagination, sorting, scope: selectionScope })
+  const [selectionView, setSelectionView] = useState(viewKey)
+  if (viewKey !== selectionView) {
+    setSelectionView(viewKey)
+    setRowSelection({})
+  } else {
+    const kept = pruneSelection(rowSelection, selectableIds)
+    if (kept !== rowSelection) setRowSelection(kept)
+  }
+  const selectedRows = data.filter((row, index) => rowSelection[rowId(row, index)])
+
+  // Deleting every row of the last page leaves the list on a page that no longer exists.
+  const existingPage = enableRowSelection && !isFetching ? pageAfterEmpty(data.length, rowCount ?? 0, pagination) : undefined
+  useEffect(() => {
+    if (existingPage !== undefined) setPagination((current) => ({ ...current, pageIndex: existingPage }), { replace: true })
+  }, [existingPage, setPagination])
+
   const table = useTable({
     features: dataTableFeatures,
     data,
@@ -86,7 +151,8 @@ export function DataTableProvider<TData extends RowData>({
       columnVisibility,
       rowSelection,
     },
-    enableRowSelection,
+    enableRowSelection: enableRowSelection && getSelectBlockedReason ? (row) => getSelectBlockedReason(row.original) === undefined : enableRowSelection,
+    getRowId,
     onSortingChange: setSorting,
     onPaginationChange: setPagination,
     onColumnVisibilityChange: setColumnVisibility,
@@ -95,28 +161,32 @@ export function DataTableProvider<TData extends RowData>({
     manualPagination: true,
   })
 
-  const value = useMemo(
-    () => ({
-      data,
-      rowCount,
-      columns,
-      sorting,
-      setSorting,
-      pagination,
-      setPagination,
-      globalFilter,
-      setGlobalFilter,
-      columnVisibility,
-      setColumnVisibility,
-      pageSizeOptions,
-      rowSelection,
-      setRowSelection,
-      enableRowSelection,
-      table,
-      isFetching,
-    }),
-    [data, rowCount, columns, sorting, pagination, globalFilter, columnVisibility, pageSizeOptions, rowSelection, enableRowSelection, table, isFetching, setSorting, setPagination, setGlobalFilter],
-  )
+  // Not memoized: the table instance is new on every render, and each consumer reads it.
+  const value: DataTableContextProps<TData> = {
+    data,
+    rowCount,
+    columns,
+    sorting,
+    setSorting,
+    pagination,
+    setPagination,
+    globalFilter,
+    setGlobalFilter,
+    columnVisibility,
+    setColumnVisibility,
+    pageSizeOptions,
+    rowSelection,
+    setRowSelection,
+    enableRowSelection,
+    selectedRows,
+    selectableIds,
+    selectionDisabled: selectionDisabled && !released,
+    getRowLabel,
+    getSelectBlockedReason,
+    resetSelection,
+    table,
+    isFetching,
+  }
 
   return <DataTableContext.Provider value={value}>{children}</DataTableContext.Provider>
 }

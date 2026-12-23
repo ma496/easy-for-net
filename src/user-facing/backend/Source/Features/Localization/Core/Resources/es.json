@@ -240,6 +240,7 @@
       "profileImageInvalid": "Esta imagen no se puede usar como tu foto de perfil. Sube una imagen propia.",
       "fileExtensionInvalid": "Cada tipo de archivo debe tener de 1 a 16 letras minúsculas o dígitos, sin punto.",
       "fileExtensionDenied": "Este tipo de archivo nunca se puede permitir, porque los navegadores o los equipos pueden ejecutarlo.",
+      "sharedNotificationCannotBeDeleted": "No se puede eliminar una notificación compartida con otras personas",
       "seoPageNotFound": "No se encontraron estos ajustes SEO.",
       "seoPageAlreadyExists": "Esta página ya tiene ajustes SEO para ese idioma.",
       "invalidJsonLd": "Los datos estructurados no son un JSON válido."
@@ -305,7 +306,21 @@
       "clear": "Limpiar"
     },
     "loadFailed": "No se pudieron cargar los registros",
-    "loadFailedHint": "Comprueba tu conexión e inténtalo de nuevo."
+    "loadFailedHint": "Comprueba tu conexión e inténtalo de nuevo.",
+    "selection": {
+      "selectRow": "Seleccionar ${name}",
+      "selectAll": "Seleccionar todo en esta página",
+      "count": "Seleccionados: ${count}",
+      "clear": "Borrar selección",
+      "cleared": "Selección borrada",
+      "bulkActions": "Acciones en lote",
+      "goToActions": "Ir a las acciones en lote"
+    },
+    "bulk": {
+      "skipped": "Omitidos: ${count}",
+      "reason": "${reason} (${count})",
+      "nothingChanged": "No se cambió nada"
+    }
   },
   "file": {
     "upload": "Subir Archivo",
@@ -718,6 +733,13 @@
     "deleted": "Notificación eliminada",
     "deleteTitle": "Eliminar notificación",
     "deleteConfirm": "¿Está seguro de que desea eliminar esta notificación?",
+    "bulk": {
+      "markedAsRead": "Marcadas como leídas: ${count}",
+      "markedAsUnread": "Marcadas como no leídas: ${count}",
+      "deleted": "Notificaciones eliminadas: ${count}",
+      "deleteTitle": "Eliminar notificaciones",
+      "deleteConfirm": "Notificaciones seleccionadas: ${count}. Esta acción no se puede deshacer. Se omitirán las notificaciones compartidas con otras personas."
+    },
     "markAllReadConfirmTitle": "Marcar todo como leído",
     "markAllReadConfirmText": "¿Está seguro de que desea marcar todas las notificaciones como leídas?",
     "filterByGroup": "Filtrar por grupo",

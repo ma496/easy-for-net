@@ -145,15 +145,19 @@ export function useTableUrlState<
   )
 
   // ---- Setter adapters matching TanStack's Dispatch<SetStateAction<...>> ----
-  const setPagination: React.Dispatch<React.SetStateAction<PaginationState>> = useCallback(
-    (updater) => {
+  const setPagination = useCallback(
+    (updater: React.SetStateAction<PaginationState>, options?: { replace?: boolean }) => {
       const next = typeof updater === 'function' ? updater(pagination) : updater
       // pageSize change should reset to page 1; explicit page changes preserve size.
       const pageReset = next.pageSize !== size
-      void setTableMany({
-        page: pageReset ? 1 : next.pageIndex + 1,
-        size: next.pageSize,
-      })
+      void setTableMany(
+        {
+          page: pageReset ? 1 : next.pageIndex + 1,
+          size: next.pageSize,
+        },
+        // A correction of a page that no longer exists must not leave it behind in the history.
+        options?.replace ? { history: 'replace' } : undefined
+      )
     },
     [pagination, size, setTableMany]
   )

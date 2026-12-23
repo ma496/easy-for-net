@@ -4,10 +4,13 @@ import { DataTableSortIcon } from './sort-icon'
 import { Loader } from '..'
 import { useTranslation } from '@/i18n'
 import ScrollBar from 'react-perfect-scrollbar'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { DataTableCardList } from './card-list'
 import { DataTableCardSort } from './card-sort'
 import { DataTableEmpty } from './empty-state'
+import { DataTableBulkBar, type DataTableBulkAction, type DataTableBulkActionHelpers } from './bulk-bar'
+import { focusBulkBar, focusSelectAll, ownsFocus, SELECTION_ROOT_ATTRIBUTE } from './selection-focus'
 
 /** Below which breakpoint rows render as cards rather than a table; `false` keeps the table at every width. */
 export type DataTableCardsBelow = 'sm' | 'md' | 'lg' | false
@@ -20,7 +23,7 @@ const responsiveClasses: Record<'sm' | 'md' | 'lg', { table: string; cards: stri
 }
 
 /** Props for the DataTable, the body component that renders the table's header/rows from the shared DataTable context, with optional scrollbar suppression. */
-interface DataTableProps {
+interface DataTableProps<TData extends RowData> {
   className?: string
   suppressScrollX?: boolean
   suppressScrollY?: boolean
@@ -28,25 +31,97 @@ interface DataTableProps {
   emptyMessage?: string
   /** Below this breakpoint each row renders as a card (placed by `meta.card` on its columns). Defaults to `md`. */
   cardsBelow?: DataTableCardsBelow
+  /** What the bulk bar offers for the selected rows, when the provider has `enableRowSelection`. */
+  bulkActions?: DataTableBulkAction<TData>[]
 }
 
 /**
  * DataTable is the body component of the data-table system that renders the table's headers (with click-to-sort affordance), rows, and either a loading indicator, a localized "no records" message (or a caller-supplied `emptyMessage`), or the data rows themselves from the shared DataTable context.
+ * With `enableRowSelection` on the provider it adds the bulk bar carrying `bulkActions`.
  * Below `cardsBelow` it renders the same rows as a card list with a sort control instead, so a phone never scrolls a record sideways.
  */
-export function DataTable<TData extends RowData>({ cardsBelow = 'md', emptyMessage, ...gridProps }: DataTableProps) {
+export function DataTable<TData extends RowData>({ bulkActions, ...props }: DataTableProps<TData>) {
+  const { enableRowSelection } = useDataTable<TData>()
+  return enableRowSelection ? <SelectableDataTable<TData> bulkActions={bulkActions} {...props} /> : <DataTableLayouts<TData> {...props} />
+}
+
+/** DataTable with row selection on: both layouts with their bulk bars, the announcements, and where focus goes when the selection clears. */
+function SelectableDataTable<TData extends RowData>({ bulkActions = [], ...props }: DataTableProps<TData>) {
+  const { selectedRows, selectableIds, resetSelection } = useDataTable<TData>()
+  const { t } = useTranslation()
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  const count = selectedRows.length
+  // Nothing is announced until a first selection was made.
+  const [hasSelected, setHasSelected] = useState(false)
+  if (count > 0 && !hasSelected) setHasSelected(true)
+
+  const clearSelection = () => {
+    const root = rootRef.current
+    const moveFocus = root !== null && ownsFocus(root)
+    // Flushed so the select-all checkbox is enabled, and the bar gone, before focus moves.
+    flushSync(resetSelection)
+    if (moveFocus) focusSelectAll(root)
+  }
+  const helpers: DataTableBulkActionHelpers = {
+    clearSelection,
+    focusSelectAll: () => {
+      if (rootRef.current) focusSelectAll(rootRef.current)
+    },
+    focusBar: () => {
+      if (rootRef.current) focusBulkBar(rootRef.current)
+    },
+  }
+
+  // A page emptied by an action disables the select-all checkbox that focus was just given.
+  const nothingSelectable = selectableIds.length === 0
+  useEffect(() => {
+    const root = rootRef.current
+    const active = document.activeElement
+    if (nothingSelectable && root && active instanceof HTMLInputElement && active.disabled && root.contains(active)) focusSelectAll(root)
+  }, [nothingSelectable])
+
+  return (
+    <div ref={rootRef} {...{ [SELECTION_ROOT_ATTRIBUTE]: '' }} tabIndex={-1} className="relative rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden">
+      <p className="sr-only" aria-live="polite">
+        {count > 0 ? t('table.selection.count', { count }) || `Selected: ${count}` : hasSelected ? t('table.selection.cleared') || 'Selection cleared' : ''}
+      </p>
+      <DataTableLayouts<TData>
+        {...props}
+        tableBar={<DataTableBulkBar<TData> layout="table" actions={bulkActions} helpers={helpers} />}
+        cardsBar={<DataTableBulkBar<TData> layout="cards" actions={bulkActions} helpers={helpers} />}
+      />
+    </div>
+  )
+}
+
+/** Props for DataTableLayouts: DataTable's own, and the bulk bar of each layout when selection is on. */
+interface DataTableLayoutsProps<TData extends RowData> extends Omit<DataTableProps<TData>, 'bulkActions'> {
+  tableBar?: ReactNode
+  cardsBar?: ReactNode
+}
+
+/** The table, and below `cardsBelow` the card list in its place. */
+function DataTableLayouts<TData extends RowData>({ cardsBelow = 'md', emptyMessage, tableBar, cardsBar, ...gridProps }: DataTableLayoutsProps<TData>) {
   if (!cardsBelow) {
-    return <DataTableGrid<TData> emptyMessage={emptyMessage} {...gridProps} />
+    return (
+      <>
+        {tableBar}
+        <DataTableGrid<TData> emptyMessage={emptyMessage} {...gridProps} />
+      </>
+    )
   }
 
   const classes = responsiveClasses[cardsBelow]
   return (
     <>
       <div className={classes.table}>
+        {tableBar}
         <DataTableGrid<TData> emptyMessage={emptyMessage} {...gridProps} />
       </div>
       <div className={classes.cards}>
         <DataTableCardSort<TData> />
+        {cardsBar}
         <DataTableCardList<TData> emptyMessage={emptyMessage} />
       </div>
     </>
@@ -54,8 +129,8 @@ export function DataTable<TData extends RowData>({ cardsBelow = 'md', emptyMessa
 }
 
 /** The table rendering of DataTable: at every width when cards are off, above `cardsBelow` otherwise. */
-function DataTableGrid<TData extends RowData>({ className = '', suppressScrollX = false, suppressScrollY = true, emptyMessage }: Omit<DataTableProps, 'cardsBelow'>) {
-  const { columns, table, isFetching } = useDataTable<TData>()
+function DataTableGrid<TData extends RowData>({ className = '', suppressScrollX = false, suppressScrollY = true, emptyMessage }: Omit<DataTableProps<TData>, 'cardsBelow' | 'bulkActions'>) {
+  const { columns, table, isFetching, enableRowSelection, rowSelection } = useDataTable<TData>()
   const { t } = useTranslation()
   const scrollBarRef = useRef<ScrollBar>(null)
   const containerRef = useRef<HTMLElement | null>(null)
@@ -120,7 +195,8 @@ function DataTableGrid<TData extends RowData>({ className = '', suppressScrollX 
               table.getRowModel().rows.map((row) => (
                 <tr
                   key={row.id}
-                  className={`border-b border-border transition-colors last:border-b-0 hover:bg-surface-2/60 ${row.getIsSelected() ? 'bg-primary/5' : ''}`}
+                  aria-selected={enableRowSelection ? Boolean(rowSelection[row.id]) : undefined}
+                  className={`border-b border-border transition-colors last:border-b-0 hover:bg-surface-2/60 ${rowSelection[row.id] ? 'bg-primary/5' : ''}`}
                 >
                   {row.getVisibleCells().map((cell) => (
                     <td

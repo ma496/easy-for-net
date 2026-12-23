@@ -51,6 +51,7 @@ public static class ErrorCodes
     public static readonly ErrorCode ProfileImageInvalid = new("profileImageInvalid");
     public static readonly ErrorCode FileExtensionInvalid = new("fileExtensionInvalid");
     public static readonly ErrorCode FileExtensionDenied = new("fileExtensionDenied");
+    public static readonly ErrorCode SharedNotificationCannotBeDeleted = new("sharedNotificationCannotBeDeleted");
     public static readonly ErrorCode SeoPageNotFound = new("seoPageNotFound");
     public static readonly ErrorCode SeoPageAlreadyExists = new("seoPageAlreadyExists");
     public static readonly ErrorCode InvalidJsonLd = new("invalidJsonLd");
