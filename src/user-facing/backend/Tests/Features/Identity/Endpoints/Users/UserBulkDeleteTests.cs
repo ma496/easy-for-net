@@ -1,6 +1,13 @@
 using Backend.Base.Dto;
+using Backend.Exceptions;
+using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Entities;
+using Backend.Features.Identity.Core.Sessions;
 using Backend.Features.Identity.Endpoints.Users;
+using Backend.Tests.Fakes;
+using Hangfire;
+using Hangfire.Common;
+using Microsoft.Extensions.Options;
 
 namespace Backend.Tests.Features.Identity.Endpoints.Users;
 
@@ -41,6 +48,68 @@ public class UserBulkDeleteTests(App app) : SessionRevocationTestsBase(app)
 
         again.Succeeded.Should().Be(0);
         again.Skipped.Should().ContainSingle().Which.Code.Should().Be(ErrorCodes.ReferencedRecordNotFound.Value);
+    }
+
+    /// <summary>
+    /// Verifies that a deletion whose session store was unreachable succeeds, one user or many, since it cannot be
+    /// repeated: no session can be renewed, and the job it stored ends every session left once the store is back.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sessions_The_Store_Failed_To_End_Are_Ended_By_A_Job(bool bulk)
+    {
+        var (_, client) = await ArrangeAsync(Allow.User_Delete);
+        var user = await CreateUserAsync();
+        var session = await SessionForAsync(user.Username);
+        var second = await CreateUserAsync();
+        var secondSession = await SessionForAsync(second.Username);
+        var faults = Service<SessionStoreFaults>();
+        faults.MakeUnrevocable(user.Id);
+
+        var status = bulk
+            ? (await BulkAsync(client, user.Id, second.Id)).Response.StatusCode
+            : (await client.DELETEAsync<UserDeleteEndpoint, UserDeleteRequest, UserDeleteResponse>(new() { Id = user.Id })).Response.StatusCode;
+
+        status.Should().Be(HttpStatusCode.OK);
+        (await StoredAsync(user.Id, second.Id)).Should().HaveCount(bulk ? 0 : 1);
+        (await RefreshStatusAsync(session)).Should().Be(HttpStatusCode.Unauthorized);
+        (await Service<ISessionStore>().GetAsync(SessionIdOf(session), TestContext.Current.CancellationToken))
+            .Should().NotBeNull("the store could not be reached to end it");
+
+        // No Hangfire worker runs under Testing, so the stored job is run here the way the worker would.
+        var job = Service<JobStorage>().GetMonitoringApi().EnqueuedJobs("default", 0, int.MaxValue)
+            .Select(entry => entry.Value.Job)
+            .Should().ContainSingle(job => job != null && job.Type == typeof(ISessionRevocationService) && ((IEnumerable<Guid>)job.Args[0]).Contains(user.Id)).Which;
+        var run = () => AccountMailJobs.RunAsync(App.Services, job);
+        await run.Should().ThrowAsync<SessionStoreUnavailableException>("a job that ends without an error is never retried");
+
+        faults.MakeRevocable(user.Id);
+        await run();
+
+        await AssertEndedAsync(session);
+        if (bulk)
+        {
+            await AssertEndedAsync(secondSession);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that the job is retried for longer than an access token lasts, so an outage of that length leaves
+    /// no session of a deleted account working. The policy is asked of Hangfire, which also holds the shorter one
+    /// every other job gets.
+    /// </summary>
+    [Fact]
+    public void The_Job_Is_Retried_For_Longer_Than_An_Access_Token_Lasts()
+    {
+        var job = Job.FromExpression<ISessionRevocationService>(service => service.RevokeUsersAsync(new List<Guid>(), CancellationToken.None));
+        var retry = JobFilterProviders.Providers.GetFilters(job)
+            .Select(filter => filter.Instance).OfType<AutomaticRetryAttribute>()
+            .Should().ContainSingle().Which;
+
+        var delays = Enumerable.Range(0, retry.Attempts).Select(attempt => retry.DelaysInSeconds[Math.Min(attempt, retry.DelaysInSeconds.Length - 1)]);
+
+        TimeSpan.FromSeconds(delays.Sum()).Should().BeGreaterThan(TimeSpan.FromMinutes(Service<IOptions<AuthSetting>>().Value.AccessTokenValidity));
     }
 
     /// <summary>

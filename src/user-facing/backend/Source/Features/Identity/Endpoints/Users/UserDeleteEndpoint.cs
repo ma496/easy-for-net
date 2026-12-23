@@ -35,7 +35,7 @@ sealed class UserDeleteEndpoint(IUserService userService,
         await userService.DeleteAsync(entity);
 
         // A deleted account keeps no session anywhere, ended once the deletion has been saved.
-        await sessionRevocationService.RevokeUserAsync(entity.Id, cancellationToken);
+        await sessionRevocationService.RevokeDeletedUsersAsync([entity.Id]);
         await Send.ResponseAsync(new() { Success = true }, cancellation: cancellationToken);
     }
 }

@@ -1,4 +1,5 @@
 using Backend.Attributes;
+using Hangfire;
 
 namespace Backend.Features.Identity.Core.Sessions;
 
@@ -32,7 +33,22 @@ public interface ISessionRevocationService
     /// <summary>Ends every session of several accounts - the holders of a role, say.</summary>
     /// <param name="userIds">The accounts whose sessions are ended.</param>
     /// <param name="cancellationToken">Token used to cancel the deletes.</param>
+    /// <remarks>
+    /// It is also the job <see cref="RevokeDeletedUsersAsync"/> stores, so the retry policy here is that job's: it
+    /// keeps trying for over two hours, longer than a session left behind lasts under the default
+    /// <c>Auth:AccessTokenValidity</c>. A direct call is not retried.
+    /// </remarks>
+    [AutomaticRetry(Attempts = 30, DelaysInSeconds = [15, 30, 60, 120, 300])]
     Task RevokeUsersAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Ends every session of accounts that have just been deleted. The deletion cannot be repeated, so when this
+    /// fails, as it does while the session store cannot be reached, it stores a background job that ends the
+    /// sessions once it can, and returns instead of throwing. It takes no cancellation token: the caller going
+    /// away must not leave a deleted account signed in.
+    /// </summary>
+    /// <param name="userIds">The deleted accounts.</param>
+    Task RevokeDeletedUsersAsync(IReadOnlyCollection<Guid> userIds);
 
     /// <summary>
     /// Ends every session of one account except one - the session a caller changing its own password is
@@ -55,7 +71,9 @@ public interface ISessionRevocationService
 /// a session store outage part-way through still leaves nothing able to renew what was revoked.
 /// </summary>
 [NoDirectUse]
-public sealed class SessionRevocationService(AppDbContext dbContext, ISessionStore sessionStore) : ISessionRevocationService
+public sealed class SessionRevocationService(AppDbContext dbContext,
+                                             ISessionStore sessionStore,
+                                             ILogger<SessionRevocationService> logger) : ISessionRevocationService
 {
     /// <inheritdoc />
     public Task RevokeUserAsync(Guid userId, CancellationToken cancellationToken = default)
@@ -76,6 +94,25 @@ public sealed class SessionRevocationService(AppDbContext dbContext, ISessionSto
         foreach (var userId in accounts)
         {
             await sessionStore.RevokeByUserAsync(userId, cancellationToken);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task RevokeDeletedUsersAsync(IReadOnlyCollection<Guid> userIds)
+    {
+        // Checked before the try, so that calling this too early is an error rather than one more failure to retry.
+        EnsureNoOpenTransaction();
+
+        try
+        {
+            await RevokeUsersAsync(userIds, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            // A plain list, so the stored argument reads back as one.
+            var accounts = userIds.ToList();
+            BackgroundJob.Enqueue<ISessionRevocationService>(service => service.RevokeUsersAsync(accounts, CancellationToken.None));
+            logger.LogWarning(exception, "The sessions of {Count} deleted accounts could not be ended now; a background job was stored to end them.", accounts.Count);
         }
     }
 

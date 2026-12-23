@@ -34,9 +34,7 @@ sealed class UserBulkDeleteEndpoint(AppDbContext dbContext,
             dbContext.Users.RemoveRange(users);
             await dbContext.SaveChangesAsync(cancellationToken);
 
-            // Not cancellable: the deletion has committed, so the caller going away must not leave a deleted
-            // account signed in.
-            await sessionRevocationService.RevokeUsersAsync([.. users.Select(user => user.Id)], CancellationToken.None);
+            await sessionRevocationService.RevokeDeletedUsersAsync([.. users.Select(user => user.Id)]);
         }
 
         response.Succeeded = users.Count;
