@@ -49,6 +49,18 @@ describe('proxy auth gate', () => {
     expect(redirectTarget(await proxy(request(`/${otherLocale}/users`, { cookie: `preferred-language=${otherLocale}` })))).toBe(`/${otherLocale}/signin?redirect=%2Fusers`)
   })
 
+  it('keeps the query when it moves a page to its own locale path', async () => {
+    auth.signedIn = true
+
+    expect(redirectTarget(await proxy(request(`/${i18nConfig.defaultLocale}/users?page=2&search=a%26b`)))).toBe('/users?page=2&search=a%26b')
+  })
+
+  it.skipIf(!otherLocale)('keeps the query when it adds the visitor\'s locale to the path', async () => {
+    auth.signedIn = true
+
+    expect(redirectTarget(await proxy(request('/users?page=2', { cookie: `preferred-language=${otherLocale}` })))).toBe(`/${otherLocale}/users?page=2`)
+  })
+
   it('answers a router prefetch with the same redirect, which is why the client must not reuse it once signed in', async () => {
     const response = await proxy(request('/?_rsc=abc', { rsc: '1', 'next-router-prefetch': '1' }))
 

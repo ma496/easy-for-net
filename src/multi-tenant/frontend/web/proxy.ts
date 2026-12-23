@@ -88,7 +88,9 @@ export async function proxy(request: NextRequest) {
 
   const currentLocale = routing.locale
   if (routing.kind === 'redirect') {
-    return NextResponse.redirect(new URL(routing.path, request.url))
+    const target = new URL(routing.path, request.url)
+    target.search = request.nextUrl.search
+    return NextResponse.redirect(target)
   }
 
   // 2. Auth Logic

@@ -66,6 +66,23 @@ describe('proxy auth gate', () => {
   })
 })
 
+describe('proxy locale redirects', () => {
+  // A project generated with English only routes no other locale, so there is nothing to prefix.
+  const otherLocale = i18nConfig.locales.find((locale) => locale !== i18nConfig.defaultLocale)
+
+  it('keeps the query when it moves a page to its own locale path', async () => {
+    auth.signedIn = true
+
+    expect(redirectTarget(await proxy(request(`/${i18nConfig.defaultLocale}/users?page=2&search=a%26b`)))).toBe('/users?page=2&search=a%26b')
+  })
+
+  it.skipIf(!otherLocale)('keeps the query when it adds the visitor\'s locale to the path', async () => {
+    auth.signedIn = true
+
+    expect(redirectTarget(await proxy(request('/users?page=2', { cookie: `preferred-language=${otherLocale}` })))).toBe(`/${otherLocale}/users?page=2`)
+  })
+})
+
 describe('proxy matcher', () => {
   /** The matcher as Next applies it: anchored to the whole pathname. */
   const runsOn = (path: string) => new RegExp(`^${config.matcher[0]}$`).test(path)

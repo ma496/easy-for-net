@@ -4,7 +4,6 @@ import { Menu, MenuButton, MenuItem, MenuItems, MenuSection, MenuHeading } from 
 import { Download, FileSpreadsheet, FileText, Loader2 } from 'lucide-react'
 import { ExportFormat } from '@/lib/utils'
 import { useTranslation, humanizeKey } from '@/i18n'
-import { useAppSelector } from '@/store/hooks'
 import { DataTableToolbarButton } from './toolbar-button'
 
 /** Props for DataTableExportButton, the toolbar control that exports a table's rows. */
@@ -26,7 +25,6 @@ const formats: { format: ExportFormat; labelKey: string; icon: typeof FileText }
  */
 export function DataTableExportButton({ onExport, isExporting = false, disabled = false }: DataTableExportButtonProps) {
   const { t } = useTranslation()
-  const isRTL = useAppSelector((state) => state.theme.rtlClass) === 'rtl'
 
   return (
     <Menu>
@@ -37,7 +35,7 @@ export function DataTableExportButton({ onExport, isExporting = false, disabled 
         disabled={disabled || isExporting}
       />
       <MenuItems
-        anchor={{ to: isRTL ? 'bottom start' : 'bottom end', gap: 6 }}
+        anchor={{ to: 'bottom end', gap: 6 }}
         modal={false}
         className="menu-surface z-50 min-w-52 [--anchor-gap:4px] focus:outline-none"
       >

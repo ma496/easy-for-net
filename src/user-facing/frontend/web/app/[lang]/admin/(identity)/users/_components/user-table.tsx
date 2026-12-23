@@ -226,10 +226,10 @@ export const UserTable = () => {
       hidden: !canUpdate,
     },
     {
+      // Never disabled: repeating it on inactive users ends the sessions a failed attempt left open.
       label: t('page.users.bulk.deactivate') || 'Deactivate',
       icon: <UserX className="h-4 w-4" />,
       onClick: (rows, helpers) => handleBulkSetActive(rows, false, helpers),
-      disabled: (rows) => rows.every((row) => !row.isActive),
       isLoading: isBulkSettingActive && bulkSetActiveArgs?.isActive === false,
       hidden: !canUpdate,
     },

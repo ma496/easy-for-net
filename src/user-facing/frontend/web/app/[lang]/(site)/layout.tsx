@@ -15,7 +15,7 @@ export default async function SiteLayout({ children, params }: { children: React
     <div className="site-theme relative flex min-h-screen flex-col overflow-x-clip bg-background text-foreground">
       <SkipLink />
       <SiteHeader />
-      <main id={MAIN_CONTENT_ID} tabIndex={-1} className="flex-1 outline-none">
+      <main id={MAIN_CONTENT_ID} tabIndex={-1} className="flex-1 scroll-mt-16 outline-none sm:scroll-mt-20">
         {children}
       </main>
       <SiteFooter lang={lang} />

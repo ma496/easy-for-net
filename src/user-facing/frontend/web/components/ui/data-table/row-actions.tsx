@@ -6,7 +6,6 @@ import { ArrowUpRight, MoreHorizontal } from 'lucide-react'
 import { cva } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'
-import { useAppSelector } from '@/store/hooks'
 import { LocalizedLink } from '../localized-link'
 
 /** Classes of one entry in a table's action menu, shared by the row menu and the bulk bar's. */
@@ -55,7 +54,6 @@ interface DataTableRowActionsProps {
  */
 export function DataTableRowActions({ actions, className }: DataTableRowActionsProps) {
   const { t } = useTranslation()
-  const isRTL = useAppSelector((state) => state.theme.rtlClass) === 'rtl'
   const visible = actions.filter((action) => !action.hidden)
 
   if (visible.length === 0) return null
@@ -70,7 +68,7 @@ export function DataTableRowActions({ actions, className }: DataTableRowActionsP
         <MoreHorizontal className="h-4 w-4" />
       </MenuButton>
       <MenuItems
-        anchor={isRTL ? 'bottom start' : 'bottom end'}
+        anchor="bottom end"
         modal={false}
         className="menu-surface z-50 min-w-44 [--anchor-gap:2px] focus:outline-none"
       >

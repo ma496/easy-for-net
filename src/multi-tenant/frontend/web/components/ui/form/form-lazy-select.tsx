@@ -264,9 +264,11 @@ export const FormLazySelect = <TItem, TRequest>({
   )
 
   const handleClear = useCallback(() => {
-    helpers.setValue(undefined)
+    // Back to the empty value the form started with, if it started empty: another one would count as a change
+    // and show a required field's error at once.
+    helpers.setValue(meta.initialValue ? undefined : meta.initialValue)
     setSearch('')
-  }, [helpers])
+  }, [helpers, meta.initialValue])
 
   // The panel is drawn in a portal at viewport coordinates, so the height it would like is decided here and the
   // height it actually gets comes back from the positioning hook, capped to the room on the side it opened into.

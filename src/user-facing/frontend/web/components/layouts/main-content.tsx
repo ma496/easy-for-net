@@ -17,7 +17,7 @@ export const MainContent = ({ children }: { children: React.ReactNode }) => {
     <div className={cn('flex min-h-screen flex-col transition-[padding] duration-200 ease-out', collapsed ? 'lg:ps-[4.5rem]' : 'lg:ps-64')}>
       <Header />
       {/* `content` is where the shell's "Skip to content" link jumps. */}
-      <main id="content" tabIndex={-1} className="flex-1 outline-none">
+      <main id="content" tabIndex={-1} className="flex-1 scroll-mt-14 outline-none">
         <ContentAnimation>{children}</ContentAnimation>
       </main>
       <Footer />

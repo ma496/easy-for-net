@@ -1,3 +1,4 @@
+using Backend.Base.Dto;
 using Backend.Features.Notifications.Endpoints.Notifications;
 
 namespace Backend.Tests.Features.Notifications.Endpoints.Notifications;
@@ -61,6 +62,37 @@ public class NotificationListTests(App app) : NotificationsTestsBase(app)
         item.IsRead.Should().BeFalse();
         item.Group.Should().Be(notification.Group);
         item.Type.Should().Be(notification.Type);
+    }
+
+    /// <summary>
+    /// Verifies that sorting by date orders the whole list by it, in the direction asked for, whether read or unread.
+    /// </summary>
+    [Theory]
+    [InlineData(SortDirection.Asc)]
+    [InlineData(SortDirection.Desc)]
+    public async Task List_Notifications_SortedByDate(SortDirection direction)
+    {
+        await SetAuthTokenAsync();
+        var read = await CreateUserNotificationAsync(TestUsers.TenantAdminUserId);
+        await CreateUserNotificationAsync(TestUsers.TenantAdminUserId);
+        await CreateUserNotificationAsync(TestUsers.TenantAdminUserId);
+        await DbContext.Notifications.IgnoreQueryFilters().Where(x => x.Id == read.Id)
+            .ExecuteUpdateAsync(x => x.SetProperty(n => n.IsRead, true), TestContext.Current.CancellationToken);
+
+        var (rsp, res) = await Client.GETAsync<NotificationListEndpoint, NotificationListRequest, NotificationListResponse>(
+            new() { All = true, SortField = "createdAt", SortDirection = direction });
+
+        rsp.StatusCode.Should().Be(HttpStatusCode.OK);
+        res.Items.Should().Contain(x => x.Id == read.Id && x.IsRead).And.Contain(x => !x.IsRead);
+        var dates = res.Items.Select(x => x.CreatedAt);
+        if (direction == SortDirection.Asc)
+        {
+            dates.Should().BeInAscendingOrder();
+        }
+        else
+        {
+            dates.Should().BeInDescendingOrder();
+        }
     }
 
     /// <summary>

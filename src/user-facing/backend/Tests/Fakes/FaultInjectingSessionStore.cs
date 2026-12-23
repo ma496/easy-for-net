@@ -27,6 +27,10 @@ public sealed class SessionStoreFaults
     /// <param name="userId">The account whose sessions cannot be ended.</param>
     public void MakeUnrevocable(Guid userId) => _unrevocableUsers[userId] = 0;
 
+    /// <summary>Ends the outage <see cref="MakeUnrevocable"/> started for one account.</summary>
+    /// <param name="userId">The account whose sessions can be ended again.</param>
+    public void MakeRevocable(Guid userId) => _unrevocableUsers.TryRemove(userId, out _);
+
     internal bool IsUnreachable(string sessionId) => _unreachableSessions.ContainsKey(sessionId);
 
     internal bool IsUnwritable(Guid userId) => _unwritableUsers.ContainsKey(userId);

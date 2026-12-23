@@ -17,4 +17,8 @@ describe('SkipLink', () => {
   it('comes first in the app shell, before the sidebar', () => {
     expect(read('../(app)/layout.tsx')).toMatch(/<MainContainer>\s*<SkipLink \/>/)
   })
+
+  it('shows above the sidebar, on a scrolled page too', () => {
+    expect(renderToStaticMarkup(createElement(SkipLink))).toMatch(/class="[^"]*focus:fixed [^"]*focus:z-60 /)
+  })
 })

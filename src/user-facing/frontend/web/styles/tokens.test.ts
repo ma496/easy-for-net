@@ -61,6 +61,18 @@ describe('design tokens', () => {
     expect(failing).toEqual([])
   })
 
+  it('keeps the public site\'s accent readable (WCAG AA), as text and under a button\'s label', () => {
+    expect(css).toMatch(/\.site-theme \{\s*--primary: var\(--brand-strong\);\s*--primary-hover: var\(--brand-strong-hover\);\s*\}/)
+    const failing = [':root', '.dark'].flatMap((selector) => {
+      const tokens = palette(css, selector)
+      return ['brand-strong', 'brand-strong-hover'].flatMap((accent) =>
+        ['primary-foreground', 'background', 'surface'].map((other) => ({ selector, accent, other, ratio: contrast(tokens[accent], tokens[other]) })).filter(({ ratio }) => !(ratio >= 4.5)),
+      )
+    })
+
+    expect(failing).toEqual([])
+  })
+
   it('pins the brand palette: orange primary on neutral greys', () => {
     expect(palette(css, ':root')).toMatchObject({
       primary: '#b34a0a',

@@ -87,8 +87,9 @@ Rules that fall out of this:
   `LocalizedLink` instead of a button, `active` marks an on toggle, and a disabled control keeps the
   not-allowed cursor.
 - Menus and popovers use Headless UI (`Menu`/`MenuButton`/`MenuItems`) with `anchor`, so they are
-  portaled and never clipped by a table's scroll container, and pick the anchor side from direction:
-  `anchor={isRTL ? 'bottom start' : 'bottom end'}` (`DataTableRowActions`, `DataTableExportButton`).
+  portaled and never clipped by a table's scroll container, and `start`/`end` in
+  `anchor="bottom end"` follow the page's direction by themselves: never switch them on `isRTL`, which
+  flips them twice (`DataTableRowActions`, `DataTableExportButton`).
 - A list of actions a caller filters by permission takes a `hidden` flag per entry and renders nothing
   when all are hidden, so call sites list every action and gate each inline.
 - A checkbox with no visible text gets an `aria-label` naming its record and sits in a

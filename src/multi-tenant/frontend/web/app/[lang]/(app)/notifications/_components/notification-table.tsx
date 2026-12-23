@@ -16,6 +16,7 @@ import {
   useNotificationBulkMarkAsUnreadMutation,
   useNotificationBulkDeleteMutation,
 } from '@/store/api/notifications'
+import { SortDirection } from '@/store/api'
 import { Check, Trash2, Mail, CheckCheck, AlertCircle, AlertTriangle, CheckCircle, Info } from 'lucide-react'
 import { NotificationFilterPanel, NotificationFilters } from './notification-filter-panel'
 import { useTableUrlState } from '@/hooks'
@@ -75,6 +76,9 @@ export const NotificationTable = () => {
   } = useNotificationListQuery({
     page: url.page,
     pageSize: url.pageSize,
+    // Only Date sorts, and the API refuses any other field an old address may still name.
+    sortField: url.sortField === 'createdAt' ? url.sortField : undefined,
+    sortDirection: url.sortDirection === 'desc' ? SortDirection.Desc : SortDirection.Asc,
     search: url.search || undefined,
     isRead: getIsReadValue(appliedFilters.isRead),
     group: appliedFilters.group || undefined,
@@ -293,6 +297,8 @@ export const NotificationTable = () => {
           </LocalizedLink>
         </span>
       ),
+      // The API knows the translation key, not the text shown, so its order would look random.
+      enableSorting: false,
     }),
     columnHelper.accessor('messageKey', {
       meta: { card: 'subtitle' },
@@ -319,6 +325,8 @@ export const NotificationTable = () => {
             {t('notifications.unread') || 'Unread'}
           </Badge>
         ),
+      // Unread ones come first anyway, and the filter shows either kind alone.
+      enableSorting: false,
     }),
     columnHelper.accessor('createdAt', {
       header: t('table.columns.date') || 'Date',

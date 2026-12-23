@@ -2,6 +2,7 @@ using Backend.Base.Dto;
 using Backend.Features.Identity.Core.Entities;
 using Backend.Features.Identity.Core.Sessions;
 using Backend.Features.Identity.Endpoints.Users;
+using Backend.Tests.Fakes;
 
 namespace Backend.Tests.Features.Identity.Endpoints.Users;
 
@@ -72,11 +73,11 @@ public class UserBulkSetActiveTests(App app) : SessionRevocationTestsBase(app)
     }
 
     /// <summary>
-    /// Verifies that deactivating an account that is inactive already succeeds without writing it or ending a
+    /// Verifies that deactivating an account that is inactive already succeeds without writing it, and ends a
     /// session it still holds.
     /// </summary>
     [Fact]
-    public async Task An_Already_Inactive_User_Succeeds_And_Is_Left_Alone()
+    public async Task An_Already_Inactive_User_Succeeds_Unwritten_And_Is_Signed_Out()
     {
         var (_, client) = await ArrangeAsync(Allow.User_Update);
         var inactive = await CreateUserAsync();
@@ -92,8 +93,38 @@ public class UserBulkSetActiveTests(App app) : SessionRevocationTestsBase(app)
         var after = (await StoredAsync(inactive.Id)).Single();
         after.IsActive.Should().BeFalse();
         (after.SecurityStamp, after.UpdatedAt).Should().Be((before.SecurityStamp, before.UpdatedAt), "nothing was written");
-        (await Service<ISessionStore>().GetAsync(SessionIdOf(session), TestContext.Current.CancellationToken))
-            .Should().NotBeNull("nothing about the account changed, so no session of it is ended");
+        await AssertEndedAsync(session);
+    }
+
+    /// <summary>
+    /// Verifies that a deactivation whose session store was unreachable is reported as an outage, and that
+    /// repeating it once the store is back ends the sessions the first attempt left.
+    /// </summary>
+    [Fact]
+    public async Task Repeating_A_Deactivation_The_Session_Store_Failed_Ends_The_Sessions()
+    {
+        var (_, client) = await ArrangeAsync(Allow.User_Update);
+        var first = await CreateUserAsync();
+        var second = await CreateUserAsync();
+        var firstSession = await SessionForAsync(first.Username);
+        var secondSession = await SessionForAsync(second.Username);
+        var faults = Service<SessionStoreFaults>();
+        faults.MakeUnrevocable(first.Id);
+
+        var (failed, _) = await BulkAsync(client, false, first.Id, second.Id);
+
+        failed.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        (await StoredAsync(first.Id, second.Id)).Should().OnlyContain(user => !user.IsActive, "the change is saved before the sessions are ended");
+        (await Service<ISessionStore>().GetAsync(SessionIdOf(firstSession), TestContext.Current.CancellationToken))
+            .Should().NotBeNull("the store could not be reached to end it");
+
+        faults.MakeRevocable(first.Id);
+        var (repeated, res) = await BulkAsync(client, false, first.Id, second.Id);
+
+        repeated.StatusCode.Should().Be(HttpStatusCode.OK);
+        res.Succeeded.Should().Be(2);
+        await AssertEndedAsync(firstSession);
+        await AssertEndedAsync(secondSession);
     }
 
     /// <summary>

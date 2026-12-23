@@ -42,12 +42,14 @@
 
   /*
    * The public site's brand scale, Tailwind's orange: display text and fills
-   * (brand, orange-500), small text (brand-strong, orange-600), chart bars (brand-soft, orange-400), the warm
+   * (brand, orange-500), small text and buttons (brand-strong, orange-700, dark enough
+   * for white text on it), chart bars (brand-soft, orange-400), the warm
    * hero panel (brand-tint, orange-300) and the amber end of its gradients. For the public site only; the
    * AA-checked accents above stay what the admin and account screens use.
    */
   --brand: #ff6900;
-  --brand-strong: #f54900;
+  --brand-strong: #ca3500;
+  --brand-strong-hover: #9f2d00;
   --brand-soft: #ff8904;
   --brand-tint: #ffb86a;
   --brand-amber: #fe9a00;
@@ -86,6 +88,7 @@
 
   --brand: #ff8904;
   --brand-strong: #ff8904;
+  --brand-strong-hover: #ff8904;
   --brand-soft: #ff8904;
   --brand-tint: #7e2a0c;
   --brand-amber: #ffb900;
@@ -184,7 +187,7 @@
  */
 .site-theme {
   --primary: var(--brand-strong);
-  --primary-hover: var(--brand);
+  --primary-hover: var(--brand-strong-hover);
 }
 
 /*

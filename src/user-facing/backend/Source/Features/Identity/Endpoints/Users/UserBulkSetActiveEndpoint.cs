@@ -11,7 +11,8 @@ namespace Backend.Features.Identity.Endpoints.Users;
 /// be changed are saved together, so an unexpected failure leaves none of them changed.
 /// <para>
 /// Deactivating an account ends every session it holds; activating ends none. An account already in the
-/// requested state counts as succeeded and is neither written nor signed out.
+/// requested state counts as succeeded and is not written, but one already inactive still has its sessions
+/// ended, so repeating a deactivation whose session store was unreachable finishes the job.
 /// </para>
 /// </remarks>
 sealed class UserBulkSetActiveEndpoint(AppDbContext dbContext,
@@ -52,8 +53,9 @@ sealed class UserBulkSetActiveEndpoint(AppDbContext dbContext,
         if (!isActive)
         {
             // Not cancellable: the change has committed, so the caller going away must not leave a
-            // deactivated account signed in.
-            await sessionRevocationService.RevokeUsersAsync([.. changed.Select(user => user.Id)], CancellationToken.None);
+            // deactivated account signed in. All the accounts, not only the ones changed here: an earlier
+            // attempt may have saved the change and then failed to reach the session store.
+            await sessionRevocationService.RevokeUsersAsync([.. users.Select(user => user.Id)], CancellationToken.None);
         }
 
         response.Succeeded = users.Count;

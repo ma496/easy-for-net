@@ -27,7 +27,9 @@ templates. It is phase 6 of `docs/plans/hardening-and-platform-plan.md` without 
   (`UserSharedAcrossTenants`). The single and bulk endpoints share one implementation of these rules.
 - The caller's own account is skipped with a new error code, so "select all" cannot lock someone out.
 - Deleting or deactivating an account ends all its sessions after the change commits, and deactivating
-  gives it a new `SecurityStamp`. Activating ends none. Skipped and unchanged accounts keep theirs.
+  gives it a new `SecurityStamp`. Activating ends none, and skipped accounts keep theirs. An
+  account already inactive loses any session it still has, so a deactivation can be repeated after the
+  session store was unreachable.
 - Marking read or unread covers every notification `VisibleTo` allows: a personal one through its own
   flag, a tenant-wide or platform-wide one through the caller's visit row only.
 - Deleting covers only the caller's personal notifications. A tenant-wide or platform-wide one is
@@ -73,7 +75,7 @@ templates. It is phase 6 of `docs/plans/hardening-and-platform-plan.md` without 
 - `treeview.tsx`: a label is a button when the tree has `onNodeClick` and plain text otherwise. The
   expand button has a name and `aria-expanded`, and each checkbox is named after its node.
 - Multi-tenant gets the user-facing template's skip link as the first focusable element of the `(app)`
-  shell, pointing at its `<main>`. The user-facing one stays as it is.
+  shell, pointing at its `<main>`. In both templates it shows above the sidebar, on a scrolled page too.
 
 **Guides**
 - The `frontend-crud`, `backend-endpoint` and `ui-component` skills describe selection, the bulk bar and

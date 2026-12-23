@@ -8,7 +8,7 @@ import { Transition } from '@headlessui/react'
 /** Allowed placements for the Tooltip relative to its trigger element. */
 type TooltipPosition = 'top' | 'bottom' | 'left' | 'right'
 
-/** Props for the Tooltip component, which wraps any element and shows a portal-rendered floating label on hover. */
+/** Props for the Tooltip component, which wraps any element and shows a portal-rendered floating label on hover, or by touch. */
 interface TooltipProps {
   content: React.ReactNode
   children: React.ReactNode
@@ -30,9 +30,16 @@ interface TooltipCoords {
 /** The least space kept between a top or bottom tooltip and the sides of the screen. */
 const VIEWPORT_MARGIN = 8
 
+/** How long a finger rests on a control before its tooltip opens, in milliseconds. */
+const HOLD_DELAY = 500
+
+/** Whether a tap there already does something, so it cannot also be what opens the tooltip. */
+const hasTapAction = (target: EventTarget) => target instanceof Element && target.closest('a[href], button:enabled, input:enabled, select:enabled, textarea:enabled') !== null
+
 /**
  * Tooltip is a client component that displays a floating label with a directional arrow on hover, positioning itself with createPortal and recalculating on scroll and resize.
  * It supports a configurable delay, an optional transition animation, and a placement prop (top/bottom/left/right).
+ * On a touch screen a tap opens it on anything a tap does nothing to (cut-off text, a disabled control), and holding a finger down opens it on a working control, which is then not pressed.
  * A top or bottom tooltip near the side of the screen is moved inside it, its arrow still pointing at the trigger.
  */
 export const Tooltip = ({ content, children, position = 'top', className, delay = 200, animate = false }: TooltipProps) => {
@@ -41,6 +48,8 @@ export const Tooltip = ({ content, children, position = 'top', className, delay 
   const triggerRef = useRef<HTMLDivElement>(null)
   const tooltipRef = useRef<HTMLDivElement>(null)
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /** Whether the touch in progress was held long enough to open the tooltip. */
+  const heldRef = useRef(false)
 
   const calculatePosition = useCallback((triggerRect: DOMRect, tooltipRect: DOMRect, currentPosition: TooltipPosition): TooltipCoords => {
     let top = 0
@@ -108,24 +117,85 @@ export const Tooltip = ({ content, children, position = 'top', className, delay 
     }
   }, [isVisible, updatePosition])
 
-  const handleMouseEnter = () => {
-    timeoutRef.current = setTimeout(() => setIsVisible(true), delay)
-  }
-
-  const handleMouseLeave = () => {
+  const cancelTimer = () => {
     if (timeoutRef.current) {
       clearTimeout(timeoutRef.current)
+      timeoutRef.current = null
+    }
+  }
+
+  const hide = useCallback(() => {
+    if (timeoutRef.current) {
+      clearTimeout(timeoutRef.current)
+      timeoutRef.current = null
     }
     setIsVisible(false)
     setCoords(null)
+  }, [])
+
+  // A finger never "leaves", so a tooltip it opened closes at the next touch or click anywhere else.
+  useEffect(() => {
+    if (!isVisible) return
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!triggerRef.current?.contains(event.target as Node)) hide()
+    }
+    document.addEventListener('pointerdown', handlePointerDown)
+    return () => document.removeEventListener('pointerdown', handlePointerDown)
+  }, [isVisible, hide])
+
+  const handlePointerEnter = (event: React.PointerEvent) => {
+    if (event.pointerType === 'touch') return
+    timeoutRef.current = setTimeout(() => setIsVisible(true), delay)
+  }
+
+  const handlePointerLeave = (event: React.PointerEvent) => {
+    if (event.pointerType !== 'touch') hide()
+  }
+
+  const handlePointerDown = (event: React.PointerEvent) => {
+    heldRef.current = false
+    if (event.pointerType !== 'touch' || !hasTapAction(event.target)) return
+    // A second finger must not leave the first one's timer running.
+    cancelTimer()
+    timeoutRef.current = setTimeout(() => {
+      heldRef.current = true
+      setIsVisible(true)
+    }, HOLD_DELAY)
+  }
+
+  const handlePointerUp = (event: React.PointerEvent) => {
+    if (event.pointerType !== 'touch') return
+    cancelTimer()
+    if (heldRef.current) return
+    if (isVisible || hasTapAction(event.target)) hide()
+    else setIsVisible(true)
+  }
+
+  // The browser took the touch over (a scroll, a link's own menu), so no click follows it.
+  const handlePointerCancel = () => {
+    cancelTimer()
+    heldRef.current = false
+  }
+
+  // Holding a control asked what it does, so letting go must not press it. A click with no detail came from the keyboard, not from that finger.
+  const handleClickCapture = (event: React.MouseEvent) => {
+    const wasHeld = heldRef.current
+    heldRef.current = false
+    if (!wasHeld || event.detail === 0) return
+    event.preventDefault()
+    event.stopPropagation()
   }
 
   return (
     <>
       <div
         ref={triggerRef}
-        onMouseEnter={handleMouseEnter}
-        onMouseLeave={handleMouseLeave}
+        onPointerEnter={handlePointerEnter}
+        onPointerLeave={handlePointerLeave}
+        onPointerDown={handlePointerDown}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
+        onClickCapture={handleClickCapture}
         className="inline-block"
       >
         {children}
