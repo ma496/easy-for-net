@@ -116,7 +116,7 @@ sealed class TenantMemberRemoveEndpoint(ITenantService tenantService,
 
         // The removal has committed inside the service, which revocation requires. Only the sessions
         // acting in this tenant are ended; the account's other tenants are untouched.
-        await sessionRevocationService.RevokeUserInScopeAsync(request.UserId, request.TenantId, cancellationToken);
+        await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeUserInScopeAsync(request.UserId, request.TenantId, CancellationToken.None));
 
         await Send.ResponseAsync(new() { Success = true }, cancellation: cancellationToken);
     }

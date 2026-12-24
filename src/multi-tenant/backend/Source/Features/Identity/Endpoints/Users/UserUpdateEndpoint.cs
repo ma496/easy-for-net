@@ -101,11 +101,12 @@ sealed class UserUpdateEndpoint(IUserService userService,
         // whose sessions carry the stale grants.
         if (!entity.IsActive)
         {
-            await sessionRevocationService.RevokeUserAsync(entity.Id, cancellationToken);
+            await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeUserAsync(entity.Id, CancellationToken.None));
         }
         else if (rolesToAssign.Count > 0 || rolesToRemove.Count > 0)
         {
-            await sessionRevocationService.RevokeUserInScopeAsync(entity.Id, tenantContext.CurrentTenantId, cancellationToken);
+            var scopeTenantId = tenantContext.CurrentTenantId;
+            await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeUserInScopeAsync(entity.Id, scopeTenantId, CancellationToken.None));
         }
 
         var responseMapper = new UserUpdateResponseMapper();

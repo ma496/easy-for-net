@@ -47,7 +47,8 @@ narrowed, and that each new or changed hook rule has its block case and allow ca
 4. **Sessions.** A token carries only the account and `sid`; roles, permissions and tenant live
    in the session store and are read on every request. Refuse: deactivating or deleting a
    user, changing their password or roles, a role's permissions, a membership, or a tenant's
-   status or plan without revoking through `ISessionRevocationService` after it commits (a
+   status or plan without revoking through `ISessionRevocationService.RevokeNowOrLaterAsync`
+   after it commits (a
    username or email edit owes no revocation); code outside Identity touching `ISessionStore`;
    a new issuance point that skips `ISessionIssuer`, `TokenService.RecordSessionTenant`, or
    `TokenService.RecordSessionId` with its `SecurityStamp`; a store outage that falls through as anonymous instead of 503; and

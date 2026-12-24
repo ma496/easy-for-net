@@ -48,16 +48,25 @@ sealed class ChangePasswordEndpoint(AppDbContext dbContext,
         await userService.UpdatePasswordAsync(user, request.NewPassword);
         if (SessionClaims.ReadSessionId(User) is { } currentSessionId)
         {
-            await sessionRevocationService.RevokeUserExceptAsync(user.Id, currentSessionId, cancellationToken);
+            await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeUserExceptAsync(user.Id, currentSessionId, CancellationToken.None));
 
             // The change rotated the account's security stamp, which refuses every refresh token issued
             // before it and every switch made from a session minted before it - this session's too, unless its
             // row and its record are moved onto the new stamp.
-            await authTokenService.RestampSessionAsync(user.Id, currentSessionId, user.SecurityStamp, cancellationToken);
+            // The password is saved by now, so a store that cannot be reached is no failure of the change: the rows
+            // are moved first, so the session renews, and its renewal carries the new stamp.
+            try
+            {
+                await authTokenService.RestampSessionAsync(user.Id, currentSessionId, user.SecurityStamp, CancellationToken.None);
+            }
+            catch (SessionStoreUnavailableException exception)
+            {
+                Logger.LogWarning(exception, "The session a password was changed from could not be moved onto the account's new security stamp.");
+            }
         }
         else
         {
-            await sessionRevocationService.RevokeUserAsync(user.Id, cancellationToken);
+            await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeUserAsync(user.Id, CancellationToken.None));
         }
         await Send.OkAsync(cancellationToken);
     }

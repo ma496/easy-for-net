@@ -236,7 +236,7 @@ it.** The rules below hold everywhere and are kept here so they are never missed
 - **Sessions hold everything but identity.** A token or auth cookie carries only `NameIdentifier` and
   `sid`; the rest is the `SessionRecord`, and nothing outside Identity touches `ISessionStore`. A new endpoint that changes what a session may do (activity, credentials,
   roles, a role's permissions, a membership, a tenant's status, plan or identifier) **must revoke**
-  through `ISessionRevocationService`, after the change commits; a new point that issues a session
+  through `ISessionRevocationService.RevokeNowOrLaterAsync`, after the change commits; a new point that issues a session
   must go through `ISessionIssuer` and call `TokenService.RecordSessionTenant` and
   `TokenService.RecordSessionId` with the `SecurityStamp` it was authorized under.
   An unreachable session store answers 503 `sessionStoreUnavailable`, never 401 or anonymous.

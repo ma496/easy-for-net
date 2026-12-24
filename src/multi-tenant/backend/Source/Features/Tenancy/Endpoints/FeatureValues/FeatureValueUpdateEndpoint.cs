@@ -106,14 +106,12 @@ sealed class FeatureValueUpdateEndpoint(IFeatureDefinitionService featureDefinit
     /// </summary>
     private async Task RevokeAffectedSessionsAsync(string providerName, Guid providerKey)
     {
-        IReadOnlyList<Guid> tenantIds = providerName == FeatureValueProviderNames.Tenant
+        // A plain list, so that it reads back as one when it is stored with a job.
+        List<Guid> tenantIds = providerName == FeatureValueProviderNames.Tenant
             ? [providerKey]
-            : await editionService.TenantIdsAsync(providerKey, CancellationToken.None);
+            : [.. await editionService.TenantIdsAsync(providerKey, CancellationToken.None)];
 
-        foreach (var tenantId in tenantIds)
-        {
-            await sessionRevocationService.RevokeTenantAsync(tenantId, CancellationToken.None);
-        }
+        await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeTenantsAsync(tenantIds, CancellationToken.None));
     }
 }
 

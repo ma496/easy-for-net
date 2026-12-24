@@ -99,7 +99,7 @@ sealed class TenantUpdateEndpoint(ITenantService tenantService,
         if (entity.EditionId != previousEditionId
             || !string.Equals(entity.IdentifierNormalized, previousIdentifierNormalized, StringComparison.Ordinal))
         {
-            await sessionRevocationService.RevokeTenantAsync(entity.Id, CancellationToken.None);
+            await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeTenantAsync(entity.Id, CancellationToken.None));
         }
 
         var responseMapper = new TenantUpdateResponseMapper();

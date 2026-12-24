@@ -38,7 +38,8 @@ or deleting a tenant, or changing its plan, ends every session in it. Their acce
 the next request and their refresh tokens are refused. Refresh still re-checks membership and tenant
 status (`TokenService.SetRenewalPrivilegesAsync`) and drops a tenant that was suspended, deleted or
 left. A new Tenancy endpoint that changes who may act in a tenant, or with what, must revoke the same
-way — never inside the transaction, and never by touching the session store. So endpoints never set
+way, through `RevokeNowOrLaterAsync` (a store outage then leaves a stored job rather than a live
+session) — never inside the transaction, and never by touching the session store. So endpoints never set
 the scope — they read it:
 
 ```csharp

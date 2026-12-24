@@ -46,7 +46,7 @@ sealed class TenantSuspendEndpoint(ITenantService tenantService, AppDbContext db
         // rewritten, so reactivating later restores the tenant exactly as it was left.
         tenant.Status = TenantStatus.Suspended;
         await dbContext.SaveChangesAsync(cancellationToken);
-        await sessionRevocationService.RevokeTenantAsync(tenant.Id, cancellationToken);
+        await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeTenantAsync(tenant.Id, CancellationToken.None));
 
         await Send.ResponseAsync(new TenantSuspendResponseMapper().Map(tenant), cancellation: cancellationToken);
     }

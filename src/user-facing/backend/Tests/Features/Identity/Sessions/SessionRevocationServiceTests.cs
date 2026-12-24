@@ -1,6 +1,10 @@
 using Backend.Exceptions;
+using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Sessions;
 using Backend.Tests.Fakes;
+using Hangfire;
+using Hangfire.Common;
+using Microsoft.Extensions.Options;
 
 namespace Backend.Tests.Features.Identity.Sessions;
 
@@ -30,6 +34,7 @@ public class SessionRevocationServiceTests(App app) : SessionRevocationTestsBase
                 () => Revocation.RevokeUserAsync(account.Id, cancellationToken),
                 () => Revocation.RevokeUsersAsync([account.Id], cancellationToken),
                 () => Revocation.RevokeUserExceptAsync(account.Id, "another-session", cancellationToken),
+                () => Revocation.RevokeNowOrLaterAsync(service => service.RevokeUserAsync(account.Id, CancellationToken.None)),
             ];
 
             foreach (var call in calls)
@@ -95,5 +100,31 @@ public class SessionRevocationServiceTests(App app) : SessionRevocationTestsBase
         await revoke.Should().ThrowAsync<SessionStoreUnavailableException>();
         (await RefreshStatusAsync(firstSession)).Should().Be(HttpStatusCode.Unauthorized);
         (await RefreshStatusAsync(secondSession)).Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    /// <summary>
+    /// Verifies that every member is retried, when it is stored as a job, for longer than an access token lasts, so
+    /// an outage of that length leaves no session working. The policy is asked of Hangfire, which also holds the
+    /// shorter one every other job gets.
+    /// </summary>
+    [Fact]
+    public void Every_Job_Is_Retried_For_Longer_Than_An_Access_Token_Lasts()
+    {
+        var accessTokenValidity = TimeSpan.FromMinutes(Service<IOptions<AuthSetting>>().Value.AccessTokenValidity);
+
+        // The one member that stores the others rather than being stored.
+        var stored = typeof(ISessionRevocationService).GetMethods()
+            .Where(member => member.Name != nameof(ISessionRevocationService.RevokeNowOrLaterAsync));
+        foreach (var member in stored)
+        {
+            var job = new Job(typeof(ISessionRevocationService), member, new object?[member.GetParameters().Length]);
+            var retry = JobFilterProviders.Providers.GetFilters(job)
+                .Select(filter => filter.Instance).OfType<AutomaticRetryAttribute>()
+                .Should().ContainSingle(member.Name).Which;
+
+            var delays = Enumerable.Range(0, retry.Attempts).Select(attempt => retry.DelaysInSeconds[Math.Min(attempt, retry.DelaysInSeconds.Length - 1)]);
+
+            TimeSpan.FromSeconds(delays.Sum()).Should().BeGreaterThan(accessTokenValidity, member.Name);
+        }
     }
 }

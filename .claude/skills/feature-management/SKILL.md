@@ -178,7 +178,7 @@ endpoint that changes a plan ends the sessions it affects through the `[AllowOut
 
 The old access token answers 401 on its next request and its refresh token is refused, so the
 tenant's users come back under the new plan when they sign in again. A new endpoint that changes what
-a tenant's plan grants must revoke the same way — never inside the transaction, never by touching the
+a tenant's plan grants must revoke the same way, through `RevokeNowOrLaterAsync` — never inside the transaction, never by touching the
 session store. Platform-scope sessions are inside no plan, so a plan change never targets them (one whose refresh row still records the tenant may be ended with it, which errs on the safe side). A
 change to the `FeatureManagement` configuration section revokes nothing and reaches a session only when
 it is next replaced. (`IFeatureChecker` calls are unaffected by any of this: they read the current value

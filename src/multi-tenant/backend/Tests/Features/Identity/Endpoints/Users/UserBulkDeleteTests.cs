@@ -5,9 +5,6 @@ using Backend.Features.Identity.Core.Entities;
 using Backend.Features.Identity.Core.Sessions;
 using Backend.Features.Identity.Endpoints.Users;
 using Backend.Tests.Fakes;
-using Hangfire;
-using Hangfire.Common;
-using Microsoft.Extensions.Options;
 
 namespace Backend.Tests.Features.Identity.Endpoints.Users;
 
@@ -78,9 +75,7 @@ public class UserBulkDeleteTests(App app) : SessionRevocationTestsBase(app)
             .Should().NotBeNull("the store could not be reached to end it");
 
         // No Hangfire worker runs under Testing, so the stored job is run here the way the worker would.
-        var job = Service<JobStorage>().GetMonitoringApi().EnqueuedJobs("default", 0, int.MaxValue)
-            .Select(entry => entry.Value.Job)
-            .Should().ContainSingle(job => job != null && job.Type == typeof(ISessionRevocationService) && ((IEnumerable<Guid>)job.Args[0]).Contains(user.Id)).Which;
+        var job = StoredRevocationJobs(user.Id.ToString()).Should().ContainSingle().Which;
         var run = () => AccountMailJobs.RunAsync(App.Services, job);
         await run.Should().ThrowAsync<SessionStoreUnavailableException>("a job that ends without an error is never retried");
 
@@ -92,24 +87,6 @@ public class UserBulkDeleteTests(App app) : SessionRevocationTestsBase(app)
         {
             await AssertEndedAsync(secondSession);
         }
-    }
-
-    /// <summary>
-    /// Verifies that the job is retried for longer than an access token lasts, so an outage of that length leaves
-    /// no session of a deleted account working. The policy is asked of Hangfire, which also holds the shorter one
-    /// every other job gets.
-    /// </summary>
-    [Fact]
-    public void The_Job_Is_Retried_For_Longer_Than_An_Access_Token_Lasts()
-    {
-        var job = Job.FromExpression<ISessionRevocationService>(service => service.RevokeUsersAsync(new List<Guid>(), CancellationToken.None));
-        var retry = JobFilterProviders.Providers.GetFilters(job)
-            .Select(filter => filter.Instance).OfType<AutomaticRetryAttribute>()
-            .Should().ContainSingle().Which;
-
-        var delays = Enumerable.Range(0, retry.Attempts).Select(attempt => retry.DelaysInSeconds[Math.Min(attempt, retry.DelaysInSeconds.Length - 1)]);
-
-        TimeSpan.FromSeconds(delays.Sum()).Should().BeGreaterThan(TimeSpan.FromMinutes(Service<IOptions<AuthSetting>>().Value.AccessTokenValidity));
     }
 
     /// <summary>

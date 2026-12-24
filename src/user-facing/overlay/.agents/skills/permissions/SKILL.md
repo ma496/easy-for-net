@@ -139,7 +139,8 @@ A grant change ends the affected sessions at once, through
 `ChangePermissionsEndpoint` and `RoleDeleteEndpoint` end every holder's sessions
 (`RevokeUsersAsync`), and `UserUpdateEndpoint` ends a user's sessions when their roles change or the
 account is deactivated (`RevokeUserAsync`). The old access token answers 401 and its refresh is
-refused. A new endpoint that changes what a role grants or who holds it must revoke the same way.
+refused. A new endpoint that changes what a role grants or who holds it must revoke the same way,
+through `RevokeNowOrLaterAsync`, which stores a job when the session store cannot be reached.
 `DataSeeder`'s startup reconciliation revokes nothing, so a permission it adds or strips reaches a
 session only when that session is next replaced. The web app reads permissions from
 `/account/get-info` as `roles[].permissions[]` — the session's own — which is what `isAllowed`

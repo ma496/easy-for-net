@@ -101,7 +101,7 @@ sealed class ConfirmEmailChangeEndpoint(ITokenService tokenService,
             await transaction.CommitAsync(cancellationToken);
         }
 
-        await sessionRevocationService.RevokeUserAsync(user.Id, cancellationToken);
+        await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeUserAsync(user.Id, CancellationToken.None));
 
         await Send.OkAsync(cancellationToken);
     }

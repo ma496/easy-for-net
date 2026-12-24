@@ -13,29 +13,49 @@ public sealed class SessionStoreFaults
 {
     private readonly ConcurrentDictionary<string, byte> _unreachableSessions = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Guid, byte> _unwritableUsers = new();
-    private readonly ConcurrentDictionary<Guid, byte> _unrevocableUsers = new();
+    private readonly ConcurrentDictionary<Guid, byte> _unrevocable = new();
+    private readonly ConcurrentDictionary<Guid, Func<SessionRecord, Task>> _afterCreate = new();
 
     /// <summary>Makes every read and delete of one session fail as an outage.</summary>
     /// <param name="sessionId">The session to make unreachable.</param>
     public void MakeUnreachable(string sessionId) => _unreachableSessions[sessionId] = 0;
 
+    /// <summary>Ends the outage <see cref="MakeUnreachable"/> started for one session.</summary>
+    /// <param name="sessionId">The session that can be reached again.</param>
+    public void MakeReachable(string sessionId) => _unreachableSessions.TryRemove(sessionId, out _);
+
     /// <summary>Makes every attempt to create a session for one account fail as an outage.</summary>
     /// <param name="userId">The account whose new sessions cannot be stored.</param>
     public void MakeUnwritable(Guid userId) => _unwritableUsers[userId] = 0;
 
-    /// <summary>Makes every attempt to end all of one account's sessions fail as an outage.</summary>
-    /// <param name="userId">The account whose sessions cannot be ended.</param>
-    public void MakeUnrevocable(Guid userId) => _unrevocableUsers[userId] = 0;
+    /// <summary>Ends the outage <see cref="MakeUnwritable"/> started for one account.</summary>
+    /// <param name="userId">The account whose sessions can be stored again.</param>
+    public void MakeWritable(Guid userId) => _unwritableUsers.TryRemove(userId, out _);
 
-    /// <summary>Ends the outage <see cref="MakeUnrevocable"/> started for one account.</summary>
-    /// <param name="userId">The account whose sessions can be ended again.</param>
-    public void MakeRevocable(Guid userId) => _unrevocableUsers.TryRemove(userId, out _);
+    /// <summary>Makes every attempt to end all the sessions of one account or tenant fail as an outage.</summary>
+    /// <param name="id">The account or tenant whose sessions cannot be ended.</param>
+    public void MakeUnrevocable(Guid id) => _unrevocable[id] = 0;
+
+    /// <summary>Ends the outage <see cref="MakeUnrevocable"/> started for one account or tenant.</summary>
+    /// <param name="id">The account or tenant whose sessions can be ended again.</param>
+    public void MakeRevocable(Guid id) => _unrevocable.TryRemove(id, out _);
+
+    /// <summary>
+    /// Runs something the next time a session of one account is stored, before whoever stored it carries on: what
+    /// another request does in the middle of a sign-in.
+    /// </summary>
+    /// <param name="userId">The account whose next session is waited for.</param>
+    /// <param name="action">What to run, given the session just stored.</param>
+    public void AfterNextCreate(Guid userId, Func<SessionRecord, Task> action) => _afterCreate[userId] = action;
 
     internal bool IsUnreachable(string sessionId) => _unreachableSessions.ContainsKey(sessionId);
 
     internal bool IsUnwritable(Guid userId) => _unwritableUsers.ContainsKey(userId);
 
-    internal bool IsUnrevocable(Guid userId) => _unrevocableUsers.ContainsKey(userId);
+    internal bool IsUnrevocable(Guid id) => _unrevocable.ContainsKey(id);
+
+    internal Task AfterCreateAsync(SessionRecord session)
+        => _afterCreate.TryRemove(session.UserId, out var action) ? action(session) : Task.CompletedTask;
 }
 
 /// <summary>
@@ -52,8 +72,16 @@ public sealed class FaultInjectingSessionStore(ISessionStore inner, SessionStore
     public ISessionStore Inner => inner;
 
     /// <inheritdoc />
-    public Task CreateAsync(SessionRecord session, CancellationToken cancellationToken = default)
-        => faults.IsUnwritable(session.UserId) ? throw Outage() : inner.CreateAsync(session, cancellationToken);
+    public async Task CreateAsync(SessionRecord session, CancellationToken cancellationToken = default)
+    {
+        if (faults.IsUnwritable(session.UserId))
+        {
+            throw Outage();
+        }
+
+        await inner.CreateAsync(session, cancellationToken);
+        await faults.AfterCreateAsync(session);
+    }
 
     /// <inheritdoc />
     public Task<SessionRecord?> GetAsync(string sessionId, CancellationToken cancellationToken = default)
@@ -69,11 +97,11 @@ public sealed class FaultInjectingSessionStore(ISessionStore inner, SessionStore
 
     /// <inheritdoc />
     public Task<IReadOnlyList<string>> RevokeByUserInTenantAsync(Guid userId, Guid tenantId, CancellationToken cancellationToken = default)
-        => inner.RevokeByUserInTenantAsync(userId, tenantId, cancellationToken);
+        => faults.IsUnrevocable(userId) || faults.IsUnrevocable(tenantId) ? throw Outage() : inner.RevokeByUserInTenantAsync(userId, tenantId, cancellationToken);
 
     /// <inheritdoc />
     public Task<IReadOnlyList<string>> RevokeByTenantAsync(Guid tenantId, CancellationToken cancellationToken = default)
-        => inner.RevokeByTenantAsync(tenantId, cancellationToken);
+        => faults.IsUnrevocable(tenantId) ? throw Outage() : inner.RevokeByTenantAsync(tenantId, cancellationToken);
 
     private static SessionStoreUnavailableException Outage()
         => new("The session store could not be reached (injected by the test host).");

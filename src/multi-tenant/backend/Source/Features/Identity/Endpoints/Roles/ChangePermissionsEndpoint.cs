@@ -83,12 +83,13 @@ sealed class ChangePermissionsEndpoint(
 
         if (permissionsToAssign.Count > 0 || permissionsToRemove.Count > 0)
         {
+            // Not cancellable: the change has committed, so the caller going away must not leave it unapplied.
             var holderIds = await dbContext.UserRoles
                 .AsNoTracking()
                 .Where(userRole => userRole.RoleId == entity.Id)
                 .Select(userRole => userRole.UserId)
-                .ToListAsync(cancellationToken);
-            await sessionRevocationService.RevokeUsersInScopeAsync(holderIds, entity.TenantId, cancellationToken);
+                .ToListAsync(CancellationToken.None);
+            await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeUsersInScopeAsync(holderIds, entity.TenantId, CancellationToken.None));
         }
         await Send.ResponseAsync(
             new()

@@ -142,7 +142,7 @@ sealed class TenantMemberUpdateRolesEndpoint(ITenantService tenantService,
         }
 
         // The replacement has committed inside the service, which revocation requires.
-        await sessionRevocationService.RevokeUserInScopeAsync(request.UserId, request.TenantId, cancellationToken);
+        await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeUserInScopeAsync(request.UserId, request.TenantId, CancellationToken.None));
 
         await Send.ResponseAsync(new()
         {

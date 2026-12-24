@@ -1,6 +1,10 @@
 using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Entities;
+using Backend.Features.Identity.Core.Sessions;
 using Backend.Features.Identity.Endpoints.Account;
+using Hangfire;
+using Hangfire.Common;
+using Hangfire.Storage;
 
 namespace Backend.Tests.Features.Identity;
 
@@ -78,6 +82,18 @@ public abstract class SessionRevocationTestsBase(App app) : UsersTestsBase(app)
     /// <returns>The session identifier.</returns>
     protected static string SessionIdOf(RenewableSession session)
         => TestsHelper.PayloadOf(session.Client.DefaultRequestHeaders.Authorization!.Parameter!)[ClaimConstants.SessionId].GetString()!;
+
+    /// <summary>
+    /// The background jobs stored to end sessions later that name one of the identifiers given - an account or a session.
+    /// </summary>
+    /// <param name="ids">The identifiers, as text.</param>
+    /// <returns>The jobs, which no worker runs under Testing.</returns>
+    protected List<Job> StoredRevocationJobs(params string[] ids)
+        => Service<JobStorage>().GetMonitoringApi().EnqueuedJobs("default", 0, int.MaxValue)
+            .Select(entry => entry.Value.Job)
+            .Where(job => job?.Type == typeof(ISessionRevocationService)
+                          && ids.Any(id => InvocationData.SerializeJob(job).Arguments.Contains(id, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
 
     /// <summary>
     /// The stored identifier of a permission, so a test can grant by identifier as the request does.

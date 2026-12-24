@@ -46,10 +46,9 @@ sealed class EditionDeleteEndpoint(IEditionService editionService, ISessionRevoc
 
         // Not cancellable: the deletion has committed, so the caller going away must not leave a
         // session running on a plan that no longer exists.
-        foreach (var tenantId in await editionService.TenantIdsAsync(entity.Id, CancellationToken.None))
-        {
-            await sessionRevocationService.RevokeTenantAsync(tenantId, CancellationToken.None);
-        }
+        // A plain list, so that it reads back as one when it is stored with a job.
+        List<Guid> tenantIds = [.. await editionService.TenantIdsAsync(entity.Id, CancellationToken.None)];
+        await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeTenantsAsync(tenantIds, CancellationToken.None));
 
         await Send.ResponseAsync(new EditionDeleteResponse { Id = entity.Id }, cancellation: cancellationToken);
     }

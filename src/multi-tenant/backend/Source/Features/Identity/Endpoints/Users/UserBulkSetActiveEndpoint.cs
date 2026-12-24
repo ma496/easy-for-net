@@ -57,7 +57,8 @@ sealed class UserBulkSetActiveEndpoint(AppDbContext dbContext,
             // Not cancellable: the change has committed, so the caller going away must not leave a
             // deactivated account signed in. All the accounts, not only the ones changed here: an earlier
             // attempt may have saved the change and then failed to reach the session store.
-            await sessionRevocationService.RevokeUsersAsync([.. users.Select(user => user.Id)], CancellationToken.None);
+            var userIds = users.Select(user => user.Id).ToList();
+            await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeUsersAsync(userIds, CancellationToken.None));
         }
 
         response.Succeeded = users.Count;

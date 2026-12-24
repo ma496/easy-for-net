@@ -97,8 +97,8 @@ public class UserBulkSetActiveTests(App app) : SessionRevocationTestsBase(app)
     }
 
     /// <summary>
-    /// Verifies that a deactivation whose session store was unreachable is reported as an outage, and that
-    /// repeating it once the store is back ends the sessions the first attempt left.
+    /// Verifies that a deactivation whose session store was unreachable stores a job for the sessions it could not
+    /// end, and that repeating it once the store is back ends them without waiting for that job.
     /// </summary>
     [Fact]
     public async Task Repeating_A_Deactivation_The_Session_Store_Failed_Ends_The_Sessions()
@@ -113,7 +113,8 @@ public class UserBulkSetActiveTests(App app) : SessionRevocationTestsBase(app)
 
         var (failed, _) = await BulkAsync(client, false, first.Id, second.Id);
 
-        failed.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        failed.StatusCode.Should().Be(HttpStatusCode.OK, "the change is saved, and a job ends what is left");
+        StoredRevocationJobs(first.Id.ToString()).Should().ContainSingle();
         (await StoredAsync(first.Id, second.Id)).Should().OnlyContain(user => !user.IsActive, "the change is saved before the sessions are ended");
         (await Service<ISessionStore>().GetAsync(SessionIdOf(firstSession), TestContext.Current.CancellationToken))
             .Should().NotBeNull("the store could not be reached to end it");

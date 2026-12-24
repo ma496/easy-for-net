@@ -42,7 +42,7 @@ sealed class RoleDeleteEndpoint(IRoleService roleService,
             .Select(userRole => userRole.UserId)
             .ToListAsync(cancellationToken);
         await roleService.DeleteAsync(entity);
-        await sessionRevocationService.RevokeUsersAsync(holderIds, cancellationToken);
+        await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeUsersAsync(holderIds, CancellationToken.None));
         await Send.ResponseAsync(new() { Success = true }, cancellation: cancellationToken);
     }
 }

@@ -32,7 +32,8 @@ sealed class UserBulkDeleteEndpoint(AppDbContext dbContext,
             dbContext.Users.RemoveRange(users);
             await dbContext.SaveChangesAsync(cancellationToken);
 
-            await sessionRevocationService.RevokeDeletedUsersAsync([.. users.Select(user => user.Id)]);
+            var userIds = users.Select(user => user.Id).ToList();
+            await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeUsersAsync(userIds, CancellationToken.None));
         }
 
         response.Succeeded = users.Count;

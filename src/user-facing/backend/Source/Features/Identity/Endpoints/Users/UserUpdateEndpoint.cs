@@ -82,13 +82,9 @@ sealed class UserUpdateEndpoint(IUserService userService,
         await userService.UpdateAsync(entity);
 
         // Only after the change is saved, so a refused or failed update revokes nothing.
-        if (!entity.IsActive)
+        if (!entity.IsActive || rolesToAssign.Count > 0 || rolesToRemove.Count > 0)
         {
-            await sessionRevocationService.RevokeUserAsync(entity.Id, cancellationToken);
-        }
-        else if (rolesToAssign.Count > 0 || rolesToRemove.Count > 0)
-        {
-            await sessionRevocationService.RevokeUserAsync(entity.Id, cancellationToken);
+            await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeUserAsync(entity.Id, CancellationToken.None));
         }
 
         var responseMapper = new UserUpdateResponseMapper();

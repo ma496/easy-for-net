@@ -64,7 +64,7 @@ administrator".
 5. **Sessions.** A token carries only the account and `sid`; roles and permissions live in the
    session store and are read on every request. Refuse: deactivating or deleting a user, changing
    their password or roles, a role's permissions, or deleting a role, without revoking through
-   `ISessionRevocationService` after it commits (a username or email edit owes no revocation);
+   `ISessionRevocationService.RevokeNowOrLaterAsync` after it commits (a username or email edit owes no revocation);
    code outside Identity touching `ISessionStore`; a new issuance point that skips `ISessionIssuer`
    or `TokenService.RecordSessionId` with its `SecurityStamp`; and a store outage that falls
    through as anonymous instead of 503.

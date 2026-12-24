@@ -49,7 +49,7 @@ sealed class TenantDeleteEndpoint(ITenantService tenantService, AppDbContext dbC
         // of every query - and the tenant filter then takes everything attributed to it out too.
         dbContext.Tenants.Remove(entity);
         await dbContext.SaveChangesAsync(cancellationToken);
-        await sessionRevocationService.RevokeTenantAsync(entity.Id, cancellationToken);
+        await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeTenantAsync(entity.Id, CancellationToken.None));
 
         await Send.ResponseAsync(new() { Success = true }, cancellation: cancellationToken);
     }

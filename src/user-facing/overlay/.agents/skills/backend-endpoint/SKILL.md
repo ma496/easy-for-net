@@ -222,8 +222,12 @@ through `ISessionRevocationService` (`Backend.Features.Identity.Core.Sessions`):
 ```csharp
 await userService.UpdateAsync(entity);
 // Only after the change is saved, so a refused or failed update revokes nothing.
-await sessionRevocationService.RevokeUserAsync(entity.Id, cancellationToken);
+await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeUserAsync(entity.Id, CancellationToken.None));
 ```
+
+`RevokeNowOrLaterAsync` stores the call as a background job when the session store cannot be reached, because
+most changes cannot be repeated to end what the outage left. Its arguments are stored with the job: pass a plain
+`List<Guid>`, and never the request's own token.
 
 `RevokeUsersAsync(holderIds, ...)` ends every holder of a role (`ChangePermissionsEndpoint`,
 `RoleDeleteEndpoint`); `RevokeUserExceptAsync(userId, currentSessionId, ...)` keeps the caller's own

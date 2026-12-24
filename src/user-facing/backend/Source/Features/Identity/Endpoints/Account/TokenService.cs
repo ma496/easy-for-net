@@ -58,6 +58,7 @@ public class TokenService : RefreshTokenService<FastEndpoints.Security.TokenRequ
     private readonly ISettingProvider _settingProvider;
     private readonly ISessionIssuer _sessionIssuer;
     private readonly ISessionStore _sessionStore;
+    private readonly ISessionRevocationService _sessionRevocationService;
     private readonly int _refreshTokenValidity;
 
     /// <summary>
@@ -71,7 +72,8 @@ public class TokenService : RefreshTokenService<FastEndpoints.Security.TokenRequ
                        IHttpContextAccessor httpContextAccessor,
                        AppDbContext dbContext,
                        ISessionIssuer sessionIssuer,
-                       ISessionStore sessionStore)
+                       ISessionStore sessionStore,
+                       ISessionRevocationService sessionRevocationService)
     {
         _userService = userService;
         var authSettingValue = authSetting.Value;
@@ -80,6 +82,7 @@ public class TokenService : RefreshTokenService<FastEndpoints.Security.TokenRequ
         _dbContext = dbContext;
         _sessionIssuer = sessionIssuer;
         _sessionStore = sessionStore;
+        _sessionRevocationService = sessionRevocationService;
         _settingProvider = settingProvider;
         _refreshTokenValidity = authSettingValue.RefreshTokenValidity;
 
@@ -131,7 +134,20 @@ public class TokenService : RefreshTokenService<FastEndpoints.Security.TokenRequ
         var securityStamp = ReadSecurityStamp()
             ?? throw new InvalidOperationException("A token pair is issued only after its session and security stamp have been recorded.");
         var sessionId = ReadItem(SessionIdItemKey);
-        var saved = await _authTokenService.SaveTokenAsync(response, sessionId, securityStamp);
+
+        AuthToken saved;
+        try
+        {
+            saved = await _authTokenService.SaveTokenAsync(response, sessionId, securityStamp);
+        }
+        catch when (sessionId is not null)
+        {
+            // The session is already stored and the cookie naming it already set. An account deleted since the
+            // issuance was authorized refuses the row after its sessions were swept, so nothing else would end
+            // this one: it is withdrawn with the row that could not be written.
+            await _sessionRevocationService.RevokeNowOrLaterAsync(service => service.EndSessionsAsync(new List<string> { sessionId }, CancellationToken.None));
+            throw;
+        }
 
         // The stamp is read again now that the row and the session both exist. A credential change that
         // committed after this issuance was authorized - a password reset racing a refresh - may have swept
@@ -147,7 +163,7 @@ public class TokenService : RefreshTokenService<FastEndpoints.Security.TokenRequ
         {
             await _authTokenService.RevokeRefreshTokenAsync(saved.UserId, response.RefreshToken);
             if (sessionId is not null)
-                await _sessionStore.DeleteAsync(sessionId);
+                await _sessionRevocationService.RevokeNowOrLaterAsync(service => service.EndSessionsAsync(new List<string> { sessionId }, CancellationToken.None));
             ThrowError("The account's credentials changed while the session was being issued.", StatusCodes.Status401Unauthorized);
         }
 

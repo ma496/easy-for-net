@@ -1,6 +1,10 @@
 using Backend.Exceptions;
+using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Sessions;
 using Backend.Tests.Fakes;
+using Hangfire;
+using Hangfire.Common;
+using Microsoft.Extensions.Options;
 
 namespace Backend.Tests.Features.Identity.Sessions;
 
@@ -34,6 +38,8 @@ public class SessionRevocationServiceTests(App app) : SessionRevocationTestsBase
                 () => Revocation.RevokeTenantAsync(tenant.Id, cancellationToken),
                 () => Revocation.RevokeUsersInScopeAsync([account.Id], tenant.Id, cancellationToken),
                 () => Revocation.RevokeUserExceptAsync(account.Id, "another-session", cancellationToken),
+                () => Revocation.RevokeTenantsAsync([tenant.Id], cancellationToken),
+                () => Revocation.RevokeNowOrLaterAsync(service => service.RevokeUserAsync(account.Id, CancellationToken.None)),
             ];
 
             foreach (var call in calls)
@@ -183,5 +189,60 @@ public class SessionRevocationServiceTests(App app) : SessionRevocationTestsBase
         await revoke.Should().ThrowAsync<SessionStoreUnavailableException>();
         (await RefreshStatusAsync(firstSession)).Should().Be(HttpStatusCode.Unauthorized);
         (await RefreshStatusAsync(secondSession)).Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    /// <summary>
+    /// Verifies that every member is retried, when it is stored as a job, for longer than an access token lasts, so
+    /// an outage of that length leaves no session working. The policy is asked of Hangfire, which also holds the
+    /// shorter one every other job gets.
+    /// </summary>
+    [Fact]
+    public void Every_Job_Is_Retried_For_Longer_Than_An_Access_Token_Lasts()
+    {
+        var accessTokenValidity = TimeSpan.FromMinutes(Service<IOptions<AuthSetting>>().Value.AccessTokenValidity);
+
+        // The one member that stores the others rather than being stored.
+        var stored = typeof(ISessionRevocationService).GetMethods()
+            .Where(member => member.Name != nameof(ISessionRevocationService.RevokeNowOrLaterAsync));
+        foreach (var member in stored)
+        {
+            var job = new Job(typeof(ISessionRevocationService), member, new object?[member.GetParameters().Length]);
+            var retry = JobFilterProviders.Providers.GetFilters(job)
+                .Select(filter => filter.Instance).OfType<AutomaticRetryAttribute>()
+                .Should().ContainSingle(member.Name).Which;
+
+            var delays = Enumerable.Range(0, retry.Attempts).Select(attempt => retry.DelaysInSeconds[Math.Min(attempt, retry.DelaysInSeconds.Length - 1)]);
+
+            TimeSpan.FromSeconds(delays.Sum()).Should().BeGreaterThan(accessTokenValidity, member.Name);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that the sessions of platform scope, which the store cannot look up by scope, are still ended after
+    /// an outage: their rows are gone by then, so the stored job carries their identifiers.
+    /// </summary>
+    [Fact]
+    public async Task Platform_Scope_Sessions_Are_Ended_By_Their_Identifiers_After_An_Outage()
+    {
+        var tenant = await CreateTenantAsync();
+        var account = await CreateTenantUserAsync(tenant.Id);
+        await MarkAsPlatformAccountAsync(account.Id);
+        var platformSession = await SessionForAsync(account.Username);
+        var tenantSession = await SessionForAsync(account.Username, tenant.Id);
+        var sessionId = SessionIdOf(platformSession);
+        var faults = Service<SessionStoreFaults>();
+        faults.MakeUnreachable(sessionId);
+
+        await Revocation.RevokeNowOrLaterAsync(service => service.RevokeUserInScopeAsync(account.Id, null, CancellationToken.None));
+
+        faults.MakeReachable(sessionId);
+        (await SessionStore.GetAsync(sessionId, TestContext.Current.CancellationToken)).Should().NotBeNull("the store could not be reached to end it");
+        foreach (var job in StoredRevocationJobs(account.Id.ToString(), sessionId))
+        {
+            await AccountMailJobs.RunAsync(App.Services, job);
+        }
+
+        await AssertEndedAsync(platformSession);
+        await AssertAliveAsync(tenantSession);
     }
 }
