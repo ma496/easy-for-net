@@ -123,6 +123,32 @@ public class InMemorySessionStoreTests
         _store.IndexedForTenant(tenant).Should().Be(1, "the revoked sessions left the tenant index too");
     }
 
+    /// <summary>Verifies revoking all but one session of a user keeps that one, still indexed, and no one else's is touched.</summary>
+    [Fact]
+    public async Task Revoke_By_User_Except()
+    {
+        var user = Guid.NewGuid();
+        var kept = NewSession(user, Guid.NewGuid());
+        var others = new[] { NewSession(user, kept.TenantId), NewSession(user, null) };
+        var theirs = NewSession(Guid.NewGuid(), kept.TenantId);
+        foreach (var session in others.Append(kept).Append(theirs))
+        {
+            await _store.CreateAsync(session, TestContext.Current.CancellationToken);
+        }
+
+        var revoked = await _store.RevokeByUserExceptAsync(user, kept.SessionId, TestContext.Current.CancellationToken);
+
+        revoked.Should().BeEquivalentTo(others.Select(session => session.SessionId));
+        foreach (var session in others)
+        {
+            (await _store.GetAsync(session.SessionId, TestContext.Current.CancellationToken)).Should().BeNull();
+        }
+
+        (await _store.GetAsync(kept.SessionId, TestContext.Current.CancellationToken)).Should().NotBeNull();
+        (await _store.GetAsync(theirs.SessionId, TestContext.Current.CancellationToken)).Should().NotBeNull();
+        _store.IndexedForUser(user).Should().Be(1, "a later revocation must still find the kept session");
+    }
+
     /// <summary>Verifies revoking a user in a tenant leaves that user's sessions elsewhere alone.</summary>
     [Fact]
     public async Task Revoke_By_User_In_Tenant()
@@ -176,6 +202,7 @@ public class InMemorySessionStoreTests
     public async Task Revoking_Nothing_Is_Fine()
     {
         (await _store.RevokeByUserAsync(Guid.NewGuid(), TestContext.Current.CancellationToken)).Should().BeEmpty();
+        (await _store.RevokeByUserExceptAsync(Guid.NewGuid(), "kept", TestContext.Current.CancellationToken)).Should().BeEmpty();
         (await _store.RevokeByUserInTenantAsync(Guid.NewGuid(), Guid.NewGuid(), TestContext.Current.CancellationToken)).Should().BeEmpty();
         (await _store.RevokeByTenantAsync(Guid.NewGuid(), TestContext.Current.CancellationToken)).Should().BeEmpty();
     }

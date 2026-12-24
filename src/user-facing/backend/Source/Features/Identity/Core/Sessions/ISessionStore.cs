@@ -46,4 +46,11 @@ public interface ISessionStore
     /// <param name="cancellationToken">Token used to cancel the delete.</param>
     /// <returns>The identifiers of the sessions it deleted.</returns>
     Task<IReadOnlyList<string>> RevokeByUserAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>Deletes every session of one account but one.</summary>
+    /// <param name="userId">The account whose other sessions are revoked.</param>
+    /// <param name="keptSessionId">The session that is left alone.</param>
+    /// <param name="cancellationToken">Token used to cancel the delete.</param>
+    /// <returns>The identifiers of the sessions it deleted.</returns>
+    Task<IReadOnlyList<string>> RevokeByUserExceptAsync(Guid userId, string keptSessionId, CancellationToken cancellationToken = default);
 }

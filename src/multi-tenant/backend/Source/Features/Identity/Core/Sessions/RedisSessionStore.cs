@@ -98,6 +98,10 @@ public sealed class RedisSessionStore(IConnectionMultiplexer multiplexer, IOptio
         => RunAsync(database => RevokeAsync(database, UserIndexKey(userId), _ => true));
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<string>> RevokeByUserExceptAsync(Guid userId, string keptSessionId, CancellationToken cancellationToken = default)
+        => RunAsync(database => RevokeAsync(database, UserIndexKey(userId), session => session.SessionId != keptSessionId));
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<string>> RevokeByUserInTenantAsync(Guid userId, Guid? tenantId, CancellationToken cancellationToken = default)
         => RunAsync(database => RevokeAsync(database, UserIndexKey(userId), session => session.TenantId == tenantId));
 

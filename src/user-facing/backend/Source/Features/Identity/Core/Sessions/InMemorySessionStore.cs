@@ -63,7 +63,11 @@ public sealed class InMemorySessionStore(TimeProvider? timeProvider = null) : IS
 
     /// <inheritdoc />
     public Task<IReadOnlyList<string>> RevokeByUserAsync(Guid userId, CancellationToken cancellationToken = default)
-        => Revoke(_byUser, userId);
+        => Revoke(_byUser, userId, _ => true);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<string>> RevokeByUserExceptAsync(Guid userId, string keptSessionId, CancellationToken cancellationToken = default)
+        => Revoke(_byUser, userId, session => session.SessionId != keptSessionId);
 
     /// <summary>
     /// How many entries the user's index holds, live or not. Exposed so a test can prove an expired
@@ -96,12 +100,13 @@ public sealed class InMemorySessionStore(TimeProvider? timeProvider = null) : IS
     }
 
     /// <summary>
-    /// Deletes the live sessions of one index, and drops from that index every entry that
+    /// Deletes the live sessions of one index that match, and drops from that index every entry that
     /// names no live session - the expired ones a Redis index would also have outlived.
     /// </summary>
     /// <returns>The identifiers of the sessions deleted.</returns>
     private Task<IReadOnlyList<string>> Revoke(ConcurrentDictionary<Guid, ConcurrentDictionary<string, byte>> index,
-                        Guid key)
+                        Guid key,
+                        Func<SessionRecord, bool> matches)
     {
         var revoked = new List<string>();
         if (!index.TryGetValue(key, out var members))
@@ -116,7 +121,7 @@ public sealed class InMemorySessionStore(TimeProvider? timeProvider = null) : IS
             {
                 members.TryRemove(sessionId, out _);
             }
-            else if (_sessions.TryRemove(sessionId, out var removed))
+            else if (matches(session) && _sessions.TryRemove(sessionId, out var removed))
             {
                 Unindex(removed);
                 revoked.Add(sessionId);

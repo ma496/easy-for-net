@@ -147,6 +147,10 @@ public sealed class FaultInjectingSessionStore(ISessionStore inner, SessionStore
     public Task<IReadOnlyList<string>> RevokeByUserAsync(Guid userId, CancellationToken cancellationToken = default)
         => faults.IsUnrevocable(userId) ? throw Outage() : inner.RevokeByUserAsync(userId, cancellationToken);
 
+    /// <inheritdoc />
+    public Task<IReadOnlyList<string>> RevokeByUserExceptAsync(Guid userId, string keptSessionId, CancellationToken cancellationToken = default)
+        => faults.IsUnrevocable(userId) ? throw Outage() : inner.RevokeByUserExceptAsync(userId, keptSessionId, cancellationToken);
+
 
     private static SessionStoreUnavailableException Outage()
         => new("The session store could not be reached (injected by the test host).");

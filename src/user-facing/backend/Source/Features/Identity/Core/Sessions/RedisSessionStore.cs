@@ -91,14 +91,18 @@ public sealed class RedisSessionStore(IConnectionMultiplexer multiplexer, IOptio
 
     /// <inheritdoc />
     public Task<IReadOnlyList<string>> RevokeByUserAsync(Guid userId, CancellationToken cancellationToken = default)
-        => RunAsync(database => RevokeAsync(database, UserIndexKey(userId)));
+        => RunAsync(database => RevokeAsync(database, UserIndexKey(userId), _ => true));
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<string>> RevokeByUserExceptAsync(Guid userId, string keptSessionId, CancellationToken cancellationToken = default)
+        => RunAsync(database => RevokeAsync(database, UserIndexKey(userId), session => session.SessionId != keptSessionId));
 
     /// <summary>
-    /// Reads one index, deletes the live sessions in it, and removes from it every member
+    /// Reads one index, deletes the live sessions in it that match, and removes from it every member
     /// whose record is gone - the expired sessions an index tolerates until it is read.
     /// </summary>
     /// <returns>The identifiers of the sessions deleted.</returns>
-    private async Task<IReadOnlyList<string>> RevokeAsync(IDatabase database, RedisKey indexKey)
+    private async Task<IReadOnlyList<string>> RevokeAsync(IDatabase database, RedisKey indexKey, Func<SessionRecord, bool> matches)
     {
         var revoked = new List<string>();
         var members = await database.SetMembersAsync(indexKey);
@@ -119,7 +123,7 @@ public sealed class RedisSessionStore(IConnectionMultiplexer multiplexer, IOptio
             {
                 writes.Add(batch.SetRemoveAsync(indexKey, members[i]));
             }
-            else
+            else if (matches(session))
             {
                 writes.Add(batch.KeyDeleteAsync(sessionKeys[i]));
                 writes.AddRange(Unindex(batch, session));

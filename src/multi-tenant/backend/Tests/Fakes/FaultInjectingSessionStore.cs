@@ -148,6 +148,10 @@ public sealed class FaultInjectingSessionStore(ISessionStore inner, SessionStore
         => faults.IsUnrevocable(userId) ? throw Outage() : inner.RevokeByUserAsync(userId, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<string>> RevokeByUserExceptAsync(Guid userId, string keptSessionId, CancellationToken cancellationToken = default)
+        => faults.IsUnrevocable(userId) ? throw Outage() : inner.RevokeByUserExceptAsync(userId, keptSessionId, cancellationToken);
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<string>> RevokeByUserInTenantAsync(Guid userId, Guid? tenantId, CancellationToken cancellationToken = default)
         => faults.IsUnrevocable(userId) || (tenantId is { } id && faults.IsUnrevocable(id)) ? throw Outage() : inner.RevokeByUserInTenantAsync(userId, tenantId, cancellationToken);
 

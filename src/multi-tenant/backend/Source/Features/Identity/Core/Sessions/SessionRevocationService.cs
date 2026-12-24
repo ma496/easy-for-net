@@ -71,7 +71,9 @@ public interface ISessionRevocationService
 
     /// <summary>
     /// Ends sessions by their identifiers. It is the job the other members store for sessions whose refresh-token
-    /// rows they had deleted when the session store failed, since those rows were the only way to find them again.
+    /// rows they had deleted when the session store failed. A retried call finds only the sessions still stored, and
+    /// one the store deleted without its answer arriving has yet to be announced as ended, which this does.
+    /// Nor can it find a session whose deleted row recorded the scope while the session itself acts elsewhere.
     /// </summary>
     /// <param name="sessionIds">The sessions to end.</param>
     /// <param name="cancellationToken">Token used to cancel the deletes.</param>
@@ -109,12 +111,6 @@ public interface ISessionRevocationService
     /// <param name="userId">The account whose other sessions are ended.</param>
     /// <param name="keptSessionId">The session that survives.</param>
     /// <param name="cancellationToken">Token used to cancel the reads and the deletes.</param>
-    /// <remarks>
-    /// The sessions are found through the account's refresh-token rows, because the store can revoke an
-    /// account's sessions only all at once. Every session is issued together with its row, so the only
-    /// session this can miss is one whose renewal failed after consuming its row - and no token can renew
-    /// that one, so it ends with its access token.
-    /// </remarks>
     Task RevokeUserExceptAsync(Guid userId, string keptSessionId, CancellationToken cancellationToken = default);
 }
 
@@ -297,6 +293,9 @@ public sealed class SessionRevocationService(AppDbContext dbContext,
         {
             await others.ExecuteDeleteAsync(cancellationToken);
             await EndSessionsAsync(sessionIds, cancellationToken);
+
+            // The store's own index of the account reaches a session whose row is already gone.
+            await sessionStore.RevokeByUserExceptAsync(userId, keptSessionId, cancellationToken);
         }
         catch
         {
@@ -312,8 +311,8 @@ public sealed class SessionRevocationService(AppDbContext dbContext,
     private IQueryable<Entities.AuthToken> Rows() => dbContext.AuthTokens.AcrossAllTenants();
 
     /// <summary>
-    /// Stores a job that ends sessions whose refresh-token rows are already deleted: no retry of the call that
-    /// deleted them can find these again.
+    /// Stores a job that ends, by their identifiers, sessions whose refresh-token rows are already deleted: see
+    /// <see cref="ISessionRevocationService.EndSessionsAsync"/> for what a retry of the call would miss.
     /// </summary>
     private static void EndLater(List<string> sessionIds)
     {

@@ -71,6 +71,10 @@ public sealed class InMemorySessionStore(TimeProvider? timeProvider = null) : IS
         => Revoke(_byUser, userId, _ => true);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<string>> RevokeByUserExceptAsync(Guid userId, string keptSessionId, CancellationToken cancellationToken = default)
+        => Revoke(_byUser, userId, session => session.SessionId != keptSessionId);
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<string>> RevokeByUserInTenantAsync(Guid userId, Guid? tenantId, CancellationToken cancellationToken = default)
         => Revoke(_byUser, userId, session => session.TenantId == tenantId);
 

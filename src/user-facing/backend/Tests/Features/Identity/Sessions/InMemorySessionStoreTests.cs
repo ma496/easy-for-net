@@ -119,11 +119,38 @@ public class InMemorySessionStoreTests
         (await _store.GetAsync(theirs.SessionId, TestContext.Current.CancellationToken)).Should().NotBeNull();
     }
 
+    /// <summary>Verifies revoking all but one session of a user keeps that one, still indexed, and no one else's is touched.</summary>
+    [Fact]
+    public async Task Revoke_By_User_Except()
+    {
+        var user = Guid.NewGuid();
+        var kept = NewSession(user);
+        var others = new[] { NewSession(user), NewSession(user) };
+        var theirs = NewSession(Guid.NewGuid());
+        foreach (var session in others.Append(kept).Append(theirs))
+        {
+            await _store.CreateAsync(session, TestContext.Current.CancellationToken);
+        }
+
+        var revoked = await _store.RevokeByUserExceptAsync(user, kept.SessionId, TestContext.Current.CancellationToken);
+
+        revoked.Should().BeEquivalentTo(others.Select(session => session.SessionId));
+        foreach (var session in others)
+        {
+            (await _store.GetAsync(session.SessionId, TestContext.Current.CancellationToken)).Should().BeNull();
+        }
+
+        (await _store.GetAsync(kept.SessionId, TestContext.Current.CancellationToken)).Should().NotBeNull();
+        (await _store.GetAsync(theirs.SessionId, TestContext.Current.CancellationToken)).Should().NotBeNull();
+        _store.IndexedForUser(user).Should().Be(1, "a later revocation must still find the kept session");
+    }
+
     /// <summary>Verifies revoking a user that has no sessions is a no-op.</summary>
     [Fact]
     public async Task Revoking_Nothing_Is_Fine()
     {
         (await _store.RevokeByUserAsync(Guid.NewGuid(), TestContext.Current.CancellationToken)).Should().BeEmpty();
+        (await _store.RevokeByUserExceptAsync(Guid.NewGuid(), "kept", TestContext.Current.CancellationToken)).Should().BeEmpty();
     }
 
     private SessionRecord NewSession(Guid userId, TimeSpan? lifetime = null)

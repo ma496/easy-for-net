@@ -107,6 +107,10 @@ public sealed class PublishingSessionStore(ISessionStore inner, ISessionEndedPub
     public async Task<IReadOnlyList<string>> RevokeByUserAsync(Guid userId, CancellationToken cancellationToken = default)
         => await AnnounceAsync(await inner.RevokeByUserAsync(userId, cancellationToken));
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<string>> RevokeByUserExceptAsync(Guid userId, string keptSessionId, CancellationToken cancellationToken = default)
+        => await AnnounceAsync(await inner.RevokeByUserExceptAsync(userId, keptSessionId, cancellationToken));
+
     /// <summary>
     /// Publishes the ended sessions, swallowing any failure: the sessions are gone from the store already,
     /// and whatever ended them has succeeded. Not cancelled with the request, which may have been aborted

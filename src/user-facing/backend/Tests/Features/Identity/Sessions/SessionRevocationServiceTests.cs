@@ -83,6 +83,26 @@ public class SessionRevocationServiceTests(App app) : SessionRevocationTestsBase
     }
 
     /// <summary>
+    /// Verifies revoking all but one session also ends one whose refresh-token row is already gone.
+    /// </summary>
+    [Fact]
+    public async Task RevokeUserExcept_Ends_A_Session_Without_A_Row()
+    {
+        var account = await CreateUserAsync();
+        var kept = await SessionForAsync(account.Username);
+        var other = await SessionForAsync(account.Username);
+        var otherSessionId = SessionIdOf(other);
+        await DbContext.AuthTokens
+            .Where(row => row.SessionId == otherSessionId)
+            .ExecuteDeleteAsync(TestContext.Current.CancellationToken);
+
+        await Revocation.RevokeUserExceptAsync(account.Id, SessionIdOf(kept), TestContext.Current.CancellationToken);
+
+        await AssertEndedAsync(other);
+        await AssertAliveAsync(kept);
+    }
+
+    /// <summary>
     /// Verifies a store outage at the first of several accounts surfaces, and still leaves none of them able to
     /// renew: every refresh-token row is deleted before the first session is.
     /// </summary>

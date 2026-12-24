@@ -35,6 +35,21 @@ public class SessionEndedPublishingTests
             "each deletion announces what it deleted, and a revocation that deleted nothing announces nothing");
     }
 
+    /// <summary>Ending all but one session of an account announces the others and never the one kept.</summary>
+    [Fact]
+    public async Task Ending_All_But_One_Announces_Only_The_Others()
+    {
+        var publisher = new RecordingPublisher();
+        var store = new PublishingSessionStore(new InMemorySessionStore(), publisher, NullLogger<PublishingSessionStore>.Instance);
+        var userId = Guid.NewGuid();
+        var kept = await CreateAsync(store, userId, null);
+        var other = await CreateAsync(store, userId, null);
+
+        await store.RevokeByUserExceptAsync(userId, kept, TestContext.Current.CancellationToken);
+
+        publisher.Published.Should().ContainSingle().Which.Should().Equal([other]);
+    }
+
     /// <summary>A deletion that fails announces nothing and fails exactly as it did.</summary>
     [Fact]
     public async Task A_Failed_Deletion_Announces_Nothing()
@@ -156,6 +171,8 @@ public class SessionEndedPublishingTests
         public Task DeleteAsync(string sessionId, CancellationToken cancellationToken = default) => throw Outage();
 
         public Task<IReadOnlyList<string>> RevokeByUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw Outage();
+
+        public Task<IReadOnlyList<string>> RevokeByUserExceptAsync(Guid userId, string keptSessionId, CancellationToken cancellationToken = default) => throw Outage();
 
         public Task<IReadOnlyList<string>> RevokeByUserInTenantAsync(Guid userId, Guid? tenantId, CancellationToken cancellationToken = default) => throw Outage();
 

@@ -108,6 +108,10 @@ public sealed class PublishingSessionStore(ISessionStore inner, ISessionEndedPub
         => await AnnounceAsync(await inner.RevokeByUserAsync(userId, cancellationToken));
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<string>> RevokeByUserExceptAsync(Guid userId, string keptSessionId, CancellationToken cancellationToken = default)
+        => await AnnounceAsync(await inner.RevokeByUserExceptAsync(userId, keptSessionId, cancellationToken));
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<string>> RevokeByUserInTenantAsync(Guid userId, Guid? tenantId, CancellationToken cancellationToken = default)
         => await AnnounceAsync(await inner.RevokeByUserInTenantAsync(userId, tenantId, cancellationToken));
 

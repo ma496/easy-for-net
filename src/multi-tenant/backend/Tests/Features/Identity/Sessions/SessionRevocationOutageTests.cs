@@ -143,6 +143,7 @@ public class SessionRevocationOutageTests(App app) : SessionRevocationTestsBase(
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         faults.MakeReachable(otherId);
         (await SessionStore.GetAsync(otherId, TestContext.Current.CancellationToken)).Should().NotBeNull("the store could not be reached to end it");
+        StoredRevocationJobs(otherId).Should().ContainSingle("a session deleted without its answer arriving is announced only by a job that names it");
         foreach (var job in StoredRevocationJobs(otherId, account.Id.ToString()))
         {
             await AccountMailJobs.RunAsync(App.Services, job);

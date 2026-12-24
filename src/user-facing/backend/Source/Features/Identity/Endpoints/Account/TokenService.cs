@@ -246,8 +246,8 @@ public class TokenService : RefreshTokenService<FastEndpoints.Security.TokenRequ
         // A row issued under credentials that have since changed renews nothing: a password change or reset
         // rotates the stamp, so a refresh token that outlived the revocation - written by a renewal racing
         // it - is refused here at its next use.
-        // The session being renewed goes with the refusal: its row is already consumed, so a revocation
-        // that looked for it through the rows can no longer find it.
+        // The session being renewed goes with the refusal: its row is already consumed, so nothing can renew
+        // it, and a password change made from this very session leaves its record alone.
         if (ReadSecurityStamp() != user.SecurityStamp)
         {
             if (ReadItem(ReplacedSessionIdItemKey) is { } refusedSessionId)
