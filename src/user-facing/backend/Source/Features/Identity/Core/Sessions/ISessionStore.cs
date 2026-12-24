@@ -20,6 +20,16 @@ public interface ISessionStore
     /// <param name="cancellationToken">Token used to cancel the write.</param>
     Task CreateAsync(SessionRecord session, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Rewrites the record of a session that is still stored, and does nothing when it is not: a session ended
+    /// in the meantime is never brought back. The check and the write are one step, so no deletion can land
+    /// between them. The account, tenant and expiry must be the ones it was stored with, since the indexes are
+    /// left as they are.
+    /// </summary>
+    /// <param name="session">The session's new record.</param>
+    /// <param name="cancellationToken">Token used to cancel the write.</param>
+    Task ReplaceAsync(SessionRecord session, CancellationToken cancellationToken = default);
+
     /// <summary>Reads one session.</summary>
     /// <param name="sessionId">The identifier the token named.</param>
     /// <param name="cancellationToken">Token used to cancel the read.</param>

@@ -1,6 +1,7 @@
 using Backend.Exceptions;
 using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Entities;
+using Backend.Features.Identity.Core.Sessions;
 using Backend.Features.Identity.Endpoints.Account;
 using Backend.Features.Identity.Endpoints.Roles;
 using Backend.Features.Identity.Endpoints.Users;
@@ -173,6 +174,88 @@ public class SessionRevocationOutageTests(App app) : SessionRevocationTestsBase(
         (await SessionStore.GetAsync(sessionId, TestContext.Current.CancellationToken))!.SecurityStamp.Should().Be(stamp, "the store refused the rewrite");
         faults.MakeWritable(account.Id);
         await AssertAliveAsync(current);
+    }
+
+    /// <summary>
+    /// Verifies a session ended in the middle of the password change made from it stays ended, although the store
+    /// is lost straight afterwards and could not delete it again.
+    /// </summary>
+    [Fact]
+    public async Task A_Password_Change_Never_Brings_Back_A_Session_Ended_Meanwhile()
+    {
+        var tenant = await CreateTenantAsync();
+        var account = await CreateTenantUserAsync(tenant.Id);
+        var current = await SessionForAsync(account.Username, tenant.Id);
+        var sessionId = SessionIdOf(current);
+        var faults = Service<SessionStoreFaults>();
+        var ended = false;
+        faults.BeforeNextReplace(account.Id, async _ =>
+        {
+            await Service<ISessionRevocationService>().RevokeUserAsync(account.Id, TestContext.Current.CancellationToken);
+            faults.MakeUndeletable(sessionId);
+            ended = true;
+        });
+
+        var (response, _) = await current.Client.POSTAsync<ChangePasswordEndpoint, ChangePasswordRequest, EmptyResponse>(
+            new() { CurrentPassword = TestUsers.DefaultPassword, NewPassword = "Changed#123" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        ended.Should().BeTrue();
+        await AssertEndedAsync(current);
+    }
+
+    /// <summary>
+    /// Verifies signing out while the store cannot delete the session: the sign-out succeeds, nothing can renew the
+    /// session, and a stored job ends it.
+    /// </summary>
+    [Fact]
+    public async Task A_Sign_Out_The_Store_Fails_Is_Finished_By_A_Job()
+    {
+        var tenant = await CreateTenantAsync();
+        var account = await CreateTenantUserAsync(tenant.Id);
+        var session = await SessionForAsync(account.Username, tenant.Id);
+        var sessionId = SessionIdOf(session);
+        var faults = Service<SessionStoreFaults>();
+        faults.MakeUndeletable(sessionId);
+
+        var (response, _) = await session.Client.POSTAsync<SignoutEndpoint, EmptyResponse>();
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await RefreshStatusAsync(session)).Should().Be(HttpStatusCode.Unauthorized);
+        faults.MakeReachable(sessionId);
+        (await SessionStore.GetAsync(sessionId, TestContext.Current.CancellationToken)).Should().NotBeNull("the store could not be reached to end it");
+        await AccountMailJobs.RunAsync(App.Services, StoredRevocationJobs(sessionId).Should().ContainSingle().Subject);
+
+        await AssertEndedAsync(session);
+    }
+
+    /// <summary>Verifies a sign-out whose caller goes away as soon as it is authenticated still ends the session.</summary>
+    [Fact]
+    public async Task A_Sign_Out_Abandoned_By_Its_Caller_Still_Ends_The_Session()
+    {
+        var tenant = await CreateTenantAsync();
+        var account = await CreateTenantUserAsync(tenant.Id);
+        var session = await SessionForAsync(account.Username, tenant.Id);
+        var sessionId = SessionIdOf(session);
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var aborted = false;
+        Service<SessionStoreFaults>().BeforeNextGet(sessionId, async requestAborted =>
+        {
+            await caller.CancelAsync();
+            await Task.Delay(TimeSpan.FromSeconds(10), requestAborted).ContinueWith(_ => { }, TaskScheduler.Default);
+            aborted = requestAborted.IsCancellationRequested;
+        });
+
+        var signout = () => session.Client.PostAsync("api/account/signout", null, caller.Token);
+
+        await signout.Should().ThrowAsync<OperationCanceledException>();
+        for (var i = 0; i < 100 && await SessionStore.GetAsync(sessionId, TestContext.Current.CancellationToken) is not null; i++)
+        {
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        }
+
+        aborted.Should().BeTrue();
+        await AssertEndedAsync(session);
     }
 
     /// <summary>Switches account administration off for a tenant or an edition.</summary>

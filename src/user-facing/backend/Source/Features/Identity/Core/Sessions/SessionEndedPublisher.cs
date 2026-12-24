@@ -89,6 +89,10 @@ public sealed class PublishingSessionStore(ISessionStore inner, ISessionEndedPub
         => inner.CreateAsync(session, cancellationToken);
 
     /// <inheritdoc />
+    public Task ReplaceAsync(SessionRecord session, CancellationToken cancellationToken = default)
+        => inner.ReplaceAsync(session, cancellationToken);
+
+    /// <inheritdoc />
     public Task<SessionRecord?> GetAsync(string sessionId, CancellationToken cancellationToken = default)
         => inner.GetAsync(sessionId, cancellationToken);
 

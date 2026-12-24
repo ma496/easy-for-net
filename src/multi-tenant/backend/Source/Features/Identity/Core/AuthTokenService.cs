@@ -78,10 +78,8 @@ public interface IAuthTokenService
     /// exiting while every other chain of the account is refused.
     /// </summary>
     /// <remarks>
-    /// The record is rewritten only when a pair of the session was still stored, and is deleted again when
-    /// that pair is gone once the rewrite has landed. Every revocation, sign-out and renewal deletes a
-    /// session's pairs before its record, so one that ran concurrently either deletes the record after it
-    /// was rewritten or is seen by that re-check - a session ended in the meantime is never brought back.
+    /// The record is rewritten only while it is still stored (<see cref="ISessionStore.ReplaceAsync"/>), so a
+    /// session that a revocation, a sign-out or a renewal ended in the meantime is never brought back.
     /// </remarks>
     /// <param name="userId">The account the session belongs to.</param>
     /// <param name="sessionId">The session that is restamped.</param>
@@ -259,9 +257,8 @@ public class AuthTokenService(AppDbContext dbContext, ITenantContext tenantConte
             return;
         }
 
-        // Storing a record under an existing identifier replaces it, so this rewrites the one field and
-        // keeps the session's identity, grants and expiry exactly as they were.
-        await sessionStore.CreateAsync(new SessionRecord
+        // Only the stamp changes: the session keeps its identity, grants and expiry exactly as they were.
+        await sessionStore.ReplaceAsync(new SessionRecord
         {
             SessionId = session.SessionId,
             UserId = session.UserId,
@@ -276,15 +273,6 @@ public class AuthTokenService(AppDbContext dbContext, ITenantContext tenantConte
             CreatedAt = session.CreatedAt,
             ExpiresAt = session.ExpiresAt,
         }, cancellationToken);
-
-        var stillIssued = await dbContext.AuthTokens
-            .AsNoTracking()
-            .AcrossAllTenants()
-            .AnyAsync(token => token.UserId == userId && token.SessionId == sessionId, cancellationToken);
-        if (!stillIssued)
-        {
-            await sessionStore.DeleteAsync(sessionId, cancellationToken);
-        }
     }
 
     private static string HashToken(string token)

@@ -1,4 +1,5 @@
 using Backend.Features.Identity.Endpoints.Account;
+using Backend.Features.Identity.Endpoints.Roles;
 using Backend.Features.Identity.Endpoints.Users;
 using Backend.Tests.Fakes;
 using TokenRequest = Backend.Features.Identity.Endpoints.Account.TokenRequest;
@@ -6,8 +7,8 @@ using TokenRequest = Backend.Features.Identity.Endpoints.Account.TokenRequest;
 namespace Backend.Tests.Features.Identity.Sessions;
 
 /// <summary>
-/// Tests that an account deleted in the middle of a sign-in or a renewal is left with no session, although the
-/// deletion ended its sessions before the new one had a refresh-token row to find it by.
+/// Tests that an account deleted, or given other access, in the middle of a sign-in or a renewal is left with no
+/// session from before the change, although the change ended its sessions before the new one could be found.
 /// </summary>
 public class SessionIssuanceRaceTests(App app) : SessionRevocationTestsBase(app)
 {
@@ -50,5 +51,68 @@ public class SessionIssuanceRaceTests(App app) : SessionRevocationTestsBase(app)
         ((int)status).Should().BeGreaterThanOrEqualTo(400);
         issuedSessionId.Should().NotBeNull();
         (await SessionStore.GetAsync(issuedSessionId!, TestContext.Current.CancellationToken)).Should().BeNull("nothing else would end it");
+    }
+
+    /// <summary>The changes to what a session may do.</summary>
+    public enum Change
+    {
+        RolePermissionsChanged,
+        RoleDeleted,
+        UserRolesChanged,
+    }
+
+    /// <summary>
+    /// Verifies a change to the account's access landing just after the new session is stored: the sign-in or
+    /// renewal is refused, and neither the session, which still grants the old access, nor its refresh token is left.
+    /// </summary>
+    [Theory]
+    [InlineData(Change.RolePermissionsChanged, false)]
+    [InlineData(Change.RolePermissionsChanged, true)]
+    [InlineData(Change.RoleDeleted, false)]
+    [InlineData(Change.RoleDeleted, true)]
+    [InlineData(Change.UserRolesChanged, false)]
+    [InlineData(Change.UserRolesChanged, true)]
+    public async Task A_Session_Issued_While_Its_Access_Changes_Is_Refused(Change change, bool renewal)
+    {
+        var roleId = await CreateRoleAsync(Allow.User_View);
+        var otherRoleId = await CreateRoleAsync(Allow.Role_View);
+        var admin = await ClientForAsync((await CreateUserAsync(
+            await CreateRoleAsync(Allow.Role_Delete, Allow.Role_ChangePermissions, Allow.User_Update))).Username);
+        var account = await CreateUserAsync(roleId);
+        var permission = await PermissionIdAsync(Allow.Role_View);
+        var existing = await SessionForAsync(account.Username);
+        string? issuedSessionId = null;
+        Service<SessionStoreFaults>().AfterNextCreate(account.Id, async session =>
+        {
+            issuedSessionId = session.SessionId;
+            var changed = change switch
+            {
+                Change.RolePermissionsChanged => (await admin.PUTAsync<ChangePermissionsEndpoint, ChangePermissionsRequest, ChangePermissionsResponse>(
+                    new() { Id = roleId, Permissions = [permission] })).Response,
+                Change.RoleDeleted => (await admin.DELETEAsync<RoleDeleteEndpoint, RoleDeleteRequest, RoleDeleteResponse>(
+                    new() { Id = roleId })).Response,
+                Change.UserRolesChanged => (await admin.PUTAsync<UserUpdateEndpoint, UserUpdateRequest, UserUpdateResponse>(
+                    new() { Id = account.Id, IsActive = true, Roles = [otherRoleId] })).Response,
+                _ => throw new ArgumentOutOfRangeException(nameof(change))
+            };
+            changed.StatusCode.Should().Be(HttpStatusCode.OK);
+
+            // The change swept the account's sessions, this one among them, so it is stored again: the order in
+            // which the change sweeps first and the session lands second.
+            await SessionStore.CreateAsync(session, TestContext.Current.CancellationToken);
+        });
+
+        var (response, problem) = renewal
+            ? await RefreshAsync(existing)
+            : await App.CreateClient(new ClientOptions { HandleCookies = false }).POSTAsync<TokenEndpoint, TokenRequest, ProblemDetails>(
+                new() { Username = account.Username, Password = TestUsers.DefaultPassword });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        problem.Errors.Should().ContainSingle().Which.Code.Should().Be(ErrorCodes.SessionAccessChanged.Value);
+        issuedSessionId.Should().NotBeNull();
+        (await SessionStore.GetAsync(issuedSessionId!, TestContext.Current.CancellationToken)).Should().BeNull("nothing else would end it");
+        (await DbContext.AuthTokens.AsNoTracking()
+                .AnyAsync(row => row.SessionId == issuedSessionId, TestContext.Current.CancellationToken))
+            .Should().BeFalse("the pair is withdrawn with its session");
     }
 }

@@ -85,7 +85,7 @@ sealed class SignInTicketRedeemEndpoint(IUserService userService,
         TokenService.RecordSessionTenant(HttpContext, tenant.Id);
 
         var session = await sessionIssuer.IssueAsync(user, tenant.Id, tenant.IdentifierNormalized, c);
-        TokenService.RecordSessionId(HttpContext, session.SessionId, user.SecurityStamp);
+        TokenService.RecordSession(HttpContext, session, user.SecurityStamp);
 
         var claims = SessionClaims.ForToken(user.Id, session.SessionId);
 

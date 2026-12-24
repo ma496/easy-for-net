@@ -89,6 +89,10 @@ public sealed class PublishingSessionStore(ISessionStore inner, ISessionEndedPub
         => inner.CreateAsync(session, cancellationToken);
 
     /// <inheritdoc />
+    public Task ReplaceAsync(SessionRecord session, CancellationToken cancellationToken = default)
+        => inner.ReplaceAsync(session, cancellationToken);
+
+    /// <inheritdoc />
     public Task<SessionRecord?> GetAsync(string sessionId, CancellationToken cancellationToken = default)
         => inner.GetAsync(sessionId, cancellationToken);
 
@@ -104,7 +108,7 @@ public sealed class PublishingSessionStore(ISessionStore inner, ISessionEndedPub
         => await AnnounceAsync(await inner.RevokeByUserAsync(userId, cancellationToken));
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<string>> RevokeByUserInTenantAsync(Guid userId, Guid tenantId, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<string>> RevokeByUserInTenantAsync(Guid userId, Guid? tenantId, CancellationToken cancellationToken = default)
         => await AnnounceAsync(await inner.RevokeByUserInTenantAsync(userId, tenantId, cancellationToken));
 
     /// <inheritdoc />

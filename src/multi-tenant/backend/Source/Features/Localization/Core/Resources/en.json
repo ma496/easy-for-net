@@ -283,6 +283,7 @@
       "editionNameAlreadyExists": "An edition with this name already exists.",
       "editionInUse": "This edition cannot be deleted while tenants are on it.",
       "sessionStoreUnavailable": "The session service is temporarily unavailable. Please try again in a moment.",
+      "sessionAccessChanged": "Your account or access changed while you were being signed in. Please sign in again.",
       "tooManyRequests": "Too many requests. Please wait a moment and try again.",
       "crossOriginRequest": "This request was refused because it did not come from this site.",
       "accountLockedOut": "This account is temporarily locked after too many failed sign-in attempts. You can also reset your password to unlock it.",

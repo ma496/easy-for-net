@@ -16,7 +16,7 @@ namespace Backend.Features.Identity.Endpoints.Account;
 /// the same flow, so the next account signing in on that browser inherits no selection and sees no
 /// previous tenant's records.
 /// </remarks>
-sealed class SignoutEndpoint(ICurrentUserService currentUserService, IAuthTokenService authTokenService, ISessionStore sessionStore)
+sealed class SignoutEndpoint(ICurrentUserService currentUserService, IAuthTokenService authTokenService, ISessionRevocationService sessionRevocationService)
     : EndpointWithoutRequest<EmptyResponse>
 {
     public override void Configure()
@@ -30,11 +30,12 @@ sealed class SignoutEndpoint(ICurrentUserService currentUserService, IAuthTokenS
         // Only the session being signed out of ends. Each host keeps a session of its own - a tenant opened
         // signed in from another holds a second one - so revoking every refresh token of the account would
         // sign it out of those too the moment their access token next expired.
+        // Nothing below is cancellable: a caller that goes away part-way has still asked to be signed out.
         var userId = currentUserService.GetCurrentUserId();
         var sessionId = SessionClaims.ReadSessionId(User);
         if (userId.HasValue && sessionId is not null)
         {
-            await authTokenService.RevokeSessionAsync(userId.Value, sessionId, c);
+            await authTokenService.RevokeSessionAsync(userId.Value, sessionId, CancellationToken.None);
         }
 
         // A pair stored before rows named their session is reached through the refresh token the browser
@@ -44,14 +45,15 @@ sealed class SignoutEndpoint(ICurrentUserService currentUserService, IAuthTokenS
             && !string.IsNullOrWhiteSpace(cookieValue))
         {
             var separatorIndex = cookieValue.IndexOf(':');
-            await authTokenService.RevokeRefreshTokenAsync(userId.Value, cookieValue[(separatorIndex + 1)..], c);
+            await authTokenService.RevokeRefreshTokenAsync(userId.Value, cookieValue[(separatorIndex + 1)..], CancellationToken.None);
         }
 
         // The session the caller is signing out of is deleted too, not only its refresh tokens: the access
-        // token it signs out with must stop working now, not when it would have expired.
+        // token it signs out with must stop working now, not when it would have expired. When the store fails
+        // here, a stored job deletes it instead and the sign-out still succeeds.
         if (sessionId is not null)
         {
-            await sessionStore.DeleteAsync(sessionId, c);
+            await sessionRevocationService.RevokeNowOrLaterAsync(service => service.EndSessionsAsync(new List<string> { sessionId }, CancellationToken.None));
         }
 
         await CookieAuth.SignOutAsync();

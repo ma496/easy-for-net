@@ -66,7 +66,7 @@ administrator".
    their password or roles, a role's permissions, or deleting a role, without revoking through
    `ISessionRevocationService.RevokeNowOrLaterAsync` after it commits (a username or email edit owes no revocation);
    code outside Identity touching `ISessionStore`; a new issuance point that skips `ISessionIssuer`
-   or `TokenService.RecordSessionId` with its `SecurityStamp`; and a store outage that falls
+   or `TokenService.RecordSession` with its `SecurityStamp`; and a store outage that falls
    through as anonymous instead of 503.
 6. **Secrets.** No key, token, connection string or password in the diff, a log line, an
    error message or a fixture. New settings go into `appsettings.json` with a placeholder;

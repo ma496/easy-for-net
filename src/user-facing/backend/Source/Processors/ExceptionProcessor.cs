@@ -60,7 +60,7 @@ public class ExceptionProcessor(IWebHostEnvironment env, ILogger<ExceptionProces
         }
 
         // The session store could not be reached while a session was being minted or deleted (sign-in,
-        // refresh, sign-out). Not a fault in the request and not a 500: the same 503 the
+        // refresh). Not a fault in the request and not a 500: the same 503 the
         // per-request validation answers, so a client sees one thing whichever step hit the outage.
         if (context.ExceptionDispatchInfo.SourceException is SessionStoreUnavailableException storeUnavailable)
         {

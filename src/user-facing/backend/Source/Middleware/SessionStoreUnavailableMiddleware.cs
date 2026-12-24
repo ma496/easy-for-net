@@ -49,7 +49,7 @@ public sealed class SessionStoreUnavailableMiddleware(RequestDelegate next)
     /// <summary>
     /// Writes the 503 <c>sessionStoreUnavailable</c> response. Shared with
     /// <see cref="Backend.Processors.ExceptionProcessor"/>, so a store failure while minting a session
-    /// (sign-in, refresh, switch, sign-out) is answered exactly like one while validating.
+    /// (sign-in, refresh) is answered exactly like one while validating.
     /// </summary>
     /// <param name="context">The request being answered.</param>
     /// <param name="localizer">Localizes the refusal into the request's culture.</param>

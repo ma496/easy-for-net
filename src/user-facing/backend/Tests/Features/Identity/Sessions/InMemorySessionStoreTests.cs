@@ -28,6 +28,24 @@ public class InMemorySessionStoreTests
         (await _store.GetAsync("unknown", TestContext.Current.CancellationToken)).Should().BeNull();
     }
 
+    /// <summary>Verifies a replacement rewrites a stored session, and never brings back one that was deleted.</summary>
+    [Fact]
+    public async Task Replace_Rewrites_Only_A_Stored_Session()
+    {
+        var userId = Guid.NewGuid();
+        var session = NewSession(userId);
+        var rewritten = new SessionRecord { SessionId = session.SessionId, UserId = userId, SecurityStamp = Guid.NewGuid(), ExpiresAt = session.ExpiresAt };
+        await _store.CreateAsync(session, TestContext.Current.CancellationToken);
+
+        await _store.ReplaceAsync(rewritten, TestContext.Current.CancellationToken);
+        (await _store.GetAsync(session.SessionId, TestContext.Current.CancellationToken)).Should().BeSameAs(rewritten);
+
+        await _store.DeleteAsync(session.SessionId, TestContext.Current.CancellationToken);
+        await _store.ReplaceAsync(rewritten, TestContext.Current.CancellationToken);
+        (await _store.GetAsync(session.SessionId, TestContext.Current.CancellationToken)).Should().BeNull();
+        _store.IndexedForUser(userId).Should().Be(0);
+    }
+
     /// <summary>Verifies a session is gone once its expiry passes, and that reading it drops its index entries.</summary>
     [Fact]
     public async Task Expired_Session_Reads_As_Missing_And_Is_Unindexed()

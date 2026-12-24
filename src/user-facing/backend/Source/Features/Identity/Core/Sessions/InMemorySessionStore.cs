@@ -36,6 +36,17 @@ public sealed class InMemorySessionStore(TimeProvider? timeProvider = null) : IS
     }
 
     /// <inheritdoc />
+    public Task ReplaceAsync(SessionRecord session, CancellationToken cancellationToken = default)
+    {
+        // Retried when another rewrite landed first; a deletion ends the loop, because there is nothing to replace.
+        while (Live(session.SessionId) is { } stored && !_sessions.TryUpdate(session.SessionId, session, stored))
+        {
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
     public Task<SessionRecord?> GetAsync(string sessionId, CancellationToken cancellationToken = default)
         => Task.FromResult(Live(sessionId));
 

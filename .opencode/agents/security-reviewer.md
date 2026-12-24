@@ -51,7 +51,7 @@ narrowed, and that each new or changed hook rule has its block case and allow ca
    after it commits (a
    username or email edit owes no revocation); code outside Identity touching `ISessionStore`;
    a new issuance point that skips `ISessionIssuer`, `TokenService.RecordSessionTenant`, or
-   `TokenService.RecordSessionId` with its `SecurityStamp`; a store outage that falls through as anonymous instead of 503; and
+   `TokenService.RecordSession` with its `SecurityStamp`; a store outage that falls through as anonymous instead of 503; and
    a request that picks its own tenant.
 5. **Secrets.** No key, token, connection string or password in the diff, a log line, an
    error message or a fixture. New settings go into `appsettings.json` with a placeholder;

@@ -36,12 +36,15 @@ sealed class RoleDeleteEndpoint(IRoleService roleService,
 
         // Delete the entity from the db - a soft delete, so the row survives to go on reserving the
         // role's name under the uniqueness constraint.
+        await roleService.DeleteAsync(entity);
+
+        // Read once the deletion has committed, so that an account given the role meanwhile is among them; the
+        // assignments outlive the role. Not cancellable, because the change is already made.
         var holderIds = await dbContext.UserRoles
             .AsNoTracking()
             .Where(userRole => userRole.RoleId == entity.Id)
             .Select(userRole => userRole.UserId)
-            .ToListAsync(cancellationToken);
-        await roleService.DeleteAsync(entity);
+            .ToListAsync(CancellationToken.None);
         await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeUsersAsync(holderIds, CancellationToken.None));
         await Send.ResponseAsync(new() { Success = true }, cancellation: cancellationToken);
     }

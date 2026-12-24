@@ -267,14 +267,11 @@ public sealed class SessionRevocationService(AppDbContext dbContext,
 
             await EndSessionsAsync(revokedSessionIds, cancellationToken);
 
-            // The store's own tenant index reaches a session in that tenant whatever its row says; platform
-            // scope has no index, and is covered by the rows above.
-            if (tenantId is { } scopeTenantId)
+            // The store's own index of each account reaches a session in this scope whatever its row says, and
+            // one whose row is already gone.
+            foreach (var userId in accounts)
             {
-                foreach (var userId in accounts)
-                {
-                    await sessionStore.RevokeByUserInTenantAsync(userId, scopeTenantId, cancellationToken);
-                }
+                await sessionStore.RevokeByUserInTenantAsync(userId, tenantId, cancellationToken);
             }
         }
         catch

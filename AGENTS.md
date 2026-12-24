@@ -238,7 +238,7 @@ it.** The rules below hold everywhere and are kept here so they are never missed
   roles, a role's permissions, a membership, a tenant's status, plan or identifier) **must revoke**
   through `ISessionRevocationService.RevokeNowOrLaterAsync`, after the change commits; a new point that issues a session
   must go through `ISessionIssuer` and call `TokenService.RecordSessionTenant` and
-  `TokenService.RecordSessionId` with the `SecurityStamp` it was authorized under.
+  `TokenService.RecordSession` with the session and the `SecurityStamp` it was authorized under.
   An unreachable session store answers 503 `sessionStoreUnavailable`, never 401 or anonymous.
 - **The host chooses the tenant, it never grants.** The web app never switches tenant in place (never
   calls `/tenants/switch` or `/tenants/exit`), never builds a tenant address from a domain written in

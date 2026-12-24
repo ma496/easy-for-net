@@ -74,7 +74,7 @@ sealed class TokenEndpoint(IUserService userService,
         // renewed, revoked or replaced by a new sign-in. The token and the cookie carry only the account
         // and the session's identifier.
         var session = await sessionIssuer.IssueAsync(user, c);
-        TokenService.RecordSessionId(HttpContext, session.SessionId, user.SecurityStamp);
+        TokenService.RecordSession(HttpContext, session, user.SecurityStamp);
 
         var claims = SessionClaims.ForToken(user.Id, session.SessionId);
 

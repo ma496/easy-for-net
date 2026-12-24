@@ -20,6 +20,16 @@ public interface ISessionStore
     /// <param name="cancellationToken">Token used to cancel the write.</param>
     Task CreateAsync(SessionRecord session, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Rewrites the record of a session that is still stored, and does nothing when it is not: a session ended
+    /// in the meantime is never brought back. The check and the write are one step, so no deletion can land
+    /// between them. The account, tenant and expiry must be the ones it was stored with, since the indexes are
+    /// left as they are.
+    /// </summary>
+    /// <param name="session">The session's new record.</param>
+    /// <param name="cancellationToken">Token used to cancel the write.</param>
+    Task ReplaceAsync(SessionRecord session, CancellationToken cancellationToken = default);
+
     /// <summary>Reads one session.</summary>
     /// <param name="sessionId">The identifier the token named.</param>
     /// <param name="cancellationToken">Token used to cancel the read.</param>
@@ -39,10 +49,10 @@ public interface ISessionStore
 
     /// <summary>Deletes the sessions of one account that act in one tenant, leaving its others alone.</summary>
     /// <param name="userId">The account whose sessions are revoked.</param>
-    /// <param name="tenantId">The tenant the revoked sessions act in.</param>
+    /// <param name="tenantId">The tenant the revoked sessions act in, or <see langword="null"/> for those acting in none.</param>
     /// <param name="cancellationToken">Token used to cancel the delete.</param>
     /// <returns>The identifiers of the sessions it deleted.</returns>
-    Task<IReadOnlyList<string>> RevokeByUserInTenantAsync(Guid userId, Guid tenantId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<string>> RevokeByUserInTenantAsync(Guid userId, Guid? tenantId, CancellationToken cancellationToken = default);
 
     /// <summary>Deletes every session acting in one tenant, whoever holds it.</summary>
     /// <param name="tenantId">The tenant whose sessions are revoked.</param>

@@ -58,6 +58,20 @@ public sealed class RedisSessionStore(IConnectionMultiplexer multiplexer, IOptio
         });
 
     /// <inheritdoc />
+    public Task ReplaceAsync(SessionRecord session, CancellationToken cancellationToken = default)
+        => RunAsync(async database =>
+        {
+            var lifetime = session.ExpiresAt - DateTimeOffset.UtcNow;
+            if (lifetime <= TimeSpan.Zero)
+            {
+                return;
+            }
+
+            // SET ... XX: Redis itself refuses the write when the key is gone.
+            await database.StringSetAsync(SessionKey(session.SessionId), JsonSerializer.Serialize(session), lifetime, When.Exists);
+        });
+
+    /// <inheritdoc />
     public Task<SessionRecord?> GetAsync(string sessionId, CancellationToken cancellationToken = default)
         => RunAsync(async database => Parse(await database.StringGetAsync(SessionKey(sessionId))));
 
@@ -84,7 +98,7 @@ public sealed class RedisSessionStore(IConnectionMultiplexer multiplexer, IOptio
         => RunAsync(database => RevokeAsync(database, UserIndexKey(userId), _ => true));
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<string>> RevokeByUserInTenantAsync(Guid userId, Guid tenantId, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<string>> RevokeByUserInTenantAsync(Guid userId, Guid? tenantId, CancellationToken cancellationToken = default)
         => RunAsync(database => RevokeAsync(database, UserIndexKey(userId), session => session.TenantId == tenantId));
 
     /// <inheritdoc />

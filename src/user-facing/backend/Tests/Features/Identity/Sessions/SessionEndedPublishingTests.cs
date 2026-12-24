@@ -145,6 +145,8 @@ public class SessionEndedPublishingTests
     {
         public Task CreateAsync(SessionRecord session, CancellationToken cancellationToken = default) => throw Outage();
 
+        public Task ReplaceAsync(SessionRecord session, CancellationToken cancellationToken = default) => throw Outage();
+
         public Task<SessionRecord?> GetAsync(string sessionId, CancellationToken cancellationToken = default) => throw Outage();
 
         public Task DeleteAsync(string sessionId, CancellationToken cancellationToken = default) => throw Outage();

@@ -1,3 +1,5 @@
+using Backend.Features.Tenancy.Core;
+
 namespace Backend.Features.Identity.Core;
 
 /// <summary>
@@ -53,6 +55,33 @@ public static class SessionGrants
         => tenantId is { } id
             ? await permissionFeatureFilter.EnabledPermissionNamesAsync(FeatureTarget.ForTenant(id), cancellationToken)
             : null;
+
+    /// <summary>
+    /// The normalized identifier of a tenant the account may act in now, or <see langword="null"/> when it may
+    /// not: the tenant exists, is not suspended, and the account belongs to it.
+    /// </summary>
+    /// <param name="dbContext">The database context the tenant is read through.</param>
+    /// <param name="userId">The account the session belongs to.</param>
+    /// <param name="tenantId">The tenant the session acts in.</param>
+    /// <param name="cancellationToken">Token used to cancel the read.</param>
+    /// <returns>The tenant's normalized identifier, or <see langword="null"/>.</returns>
+    /// <remarks>
+    /// The read relaxes tenant restriction by name because it runs before any scope is established; the
+    /// soft-delete filter stays in force, which is what makes a deleted tenant read as absent.
+    /// </remarks>
+    public static async Task<string?> UsableTenantIdentifierAsync(AppDbContext dbContext,
+                                                                  Guid userId,
+                                                                  Guid tenantId,
+                                                                  CancellationToken cancellationToken = default)
+        => await dbContext.Tenants
+            .AsNoTracking()
+            .AcrossAllTenants()
+            .Where(tenant => tenant.Id == tenantId
+                             && tenant.Status == TenantStatus.Active
+                             && dbContext.TenantMemberships.AcrossAllTenants()
+                                 .Any(membership => membership.TenantId == tenantId && membership.UserId == userId))
+            .Select(tenant => tenant.IdentifierNormalized)
+            .FirstOrDefaultAsync(cancellationToken);
 
     /// <summary>
     /// The roles and permissions to mint a session with: those granted inside the tenant being acted

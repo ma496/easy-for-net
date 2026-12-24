@@ -40,14 +40,18 @@ public abstract class SessionRevocationTestsBase(App app) : TenancyTestsBase(app
     /// <param name="session">The session whose refresh token is presented.</param>
     /// <returns>The response status.</returns>
     protected async Task<HttpStatusCode> RefreshStatusAsync(RenewableSession session)
+        => (await RefreshAsync(session)).Response.StatusCode;
+
+    /// <summary>As <see cref="RefreshStatusAsync"/>, with the problem a refused refresh names.</summary>
+    /// <param name="session">The session whose refresh token is presented.</param>
+    /// <returns>The response and its problem details.</returns>
+    protected async Task<TestResult<ProblemDetails>> RefreshAsync(RenewableSession session)
     {
         var anonymous = App.CreateClient(new ClientOptions { HandleCookies = false });
 
-        var (response, _) = await anonymous.POSTAsync<FastEndpoints.Security.TokenRequest, ProblemDetails>(
+        return await anonymous.POSTAsync<FastEndpoints.Security.TokenRequest, ProblemDetails>(
             RefreshRoute,
             new() { UserId = session.UserId.ToString(), RefreshToken = session.RefreshToken });
-
-        return response.StatusCode;
     }
 
     /// <summary>

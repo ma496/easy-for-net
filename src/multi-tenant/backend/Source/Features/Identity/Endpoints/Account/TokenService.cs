@@ -49,9 +49,10 @@ public class TokenService : RefreshTokenService<FastEndpoints.Security.TokenRequ
 
     /// <summary>
     /// Key under which the session-store record minted for the pair being issued is carried across the
-    /// steps of one issuance, so the refresh-token row written for it names the session it belongs to.
+    /// steps of one issuance, so the refresh-token row written for it names that session and what it grants is checked
+    /// again once both are stored.
     /// </summary>
-    private const string SessionIdItemKey = "Backend.Features.Identity.SessionId";
+    private const string SessionItemKey = "Backend.Features.Identity.Session";
 
     /// <summary>
     /// Key under which the account's security stamp the pair being issued was authorized under is carried
@@ -138,14 +139,14 @@ public class TokenService : RefreshTokenService<FastEndpoints.Security.TokenRequ
     /// and before asking for the pair.
     /// </summary>
     /// <param name="httpContext">The request the pair is being issued on.</param>
-    /// <param name="sessionId">The session the pair belongs to.</param>
+    /// <param name="session">The session the pair belongs to, as <see cref="ISessionIssuer"/> returned it.</param>
     /// <param name="securityStamp">
     /// The account's <c>SecurityStamp</c> as it stood when the issuance was authorized - read together with
     /// the credentials or the row it was authorized on, never re-read afterwards.
     /// </param>
-    public static void RecordSessionId(HttpContext httpContext, string sessionId, Guid securityStamp)
+    public static void RecordSession(HttpContext httpContext, SessionRecord session, Guid securityStamp)
     {
-        httpContext.Items[SessionIdItemKey] = sessionId;
+        httpContext.Items[SessionItemKey] = session;
         httpContext.Items[SecurityStampItemKey] = securityStamp;
     }
 
@@ -160,40 +161,46 @@ public class TokenService : RefreshTokenService<FastEndpoints.Security.TokenRequ
     {
         // The tenant is written onto the row alongside the tokens, because that row is all a later refresh
         // has to go on: the access token it renews has expired by then.
-        var securityStamp = ReadSecurityStamp()
-            ?? throw new InvalidOperationException("A token pair is issued only after its session and security stamp have been recorded.");
-        var sessionId = ReadItem(SessionIdItemKey);
+        if (ReadSecurityStamp() is not { } securityStamp || ReadSession() is not { } session)
+            throw new InvalidOperationException("A token pair is issued only after its session and security stamp have been recorded.");
 
-        AuthToken saved;
+        bool current;
         try
         {
-            saved = await _authTokenService.SaveTokenAsync(response, ReadSessionTenant(), sessionId, securityStamp);
+            var saved = await _authTokenService.SaveTokenAsync(response, ReadSessionTenant(), session.SessionId, securityStamp);
+
+            // The stamp and what the session grants are read again now that the row and the session both exist. A
+            // change that committed after this issuance was authorized - a password reset or a role taken away,
+            // racing a refresh - may have swept the account's rows and sessions before these two were written, so
+            // they are withdrawn and the issuance refused. When both still match, the two were stored before any
+            // such change committed, and the revocation that follows it reaches them.
+            var currentStamp = await _dbContext.Users
+                .AsNoTracking()
+                .Where(user => user.Id == saved.UserId)
+                .Select(user => (Guid?)user.SecurityStamp)
+                .FirstOrDefaultAsync();
+            current = currentStamp == securityStamp && await _sessionIssuer.IsCurrentAsync(session);
+            if (!current)
+                await _authTokenService.RevokeRefreshTokenAsync(saved.UserId, response.RefreshToken);
         }
-        catch when (sessionId is not null)
+        catch
         {
             // The session is already stored and the cookie naming it already set. An account deleted since the
-            // issuance was authorized refuses the row after its sessions were swept, so nothing else would end
-            // this one: it is withdrawn with the row that could not be written.
-            await _sessionRevocationService.RevokeNowOrLaterAsync(service => service.EndSessionsAsync(new List<string> { sessionId }, CancellationToken.None));
+            // issuance was authorized refuses the row after its sessions were swept, and a read that failed has
+            // confirmed nothing, so the session is withdrawn. A row left behind was never handed to the client,
+            // and could only renew into a session read afresh.
+            await WithdrawAsync(session.SessionId);
             throw;
         }
 
-        // The stamp is read again now that the row and the session both exist. A credential change that
-        // committed after this issuance was authorized - a password reset racing a refresh - may have swept
-        // the account's rows and sessions before these two were written, so they are withdrawn and the
-        // issuance refused. When the stamp still matches, both were stored before any such change
-        // committed, and the revocation that follows it reaches them.
-        var currentStamp = await _dbContext.Users
-            .AsNoTracking()
-            .Where(user => user.Id == saved.UserId)
-            .Select(user => (Guid?)user.SecurityStamp)
-            .FirstOrDefaultAsync();
-        if (currentStamp != securityStamp)
+        if (!current)
         {
-            await _authTokenService.RevokeRefreshTokenAsync(saved.UserId, response.RefreshToken);
-            if (sessionId is not null)
-                await _sessionRevocationService.RevokeNowOrLaterAsync(service => service.EndSessionsAsync(new List<string> { sessionId }, CancellationToken.None));
-            ThrowError("The account's credentials changed while the session was being issued.", StatusCodes.Status401Unauthorized);
+            await WithdrawAsync(session.SessionId);
+            var code = ErrorCodes.SessionAccessChanged;
+
+            // Raised on the endpoint answering the request, which outside a renewal is not this service.
+            ValidationContext.Instance.AddError(_httpContextAccessor.HttpContext?.ResolveEnglishFallback(code) ?? code.Value, code.Value);
+            ValidationContext.Instance.ThrowIfAnyErrors(StatusCodes.Status401Unauthorized);
         }
 
         // Retrieve claims stored during SetRenewalPrivilegesAsync
@@ -319,7 +326,7 @@ public class TokenService : RefreshTokenService<FastEndpoints.Security.TokenRequ
         if (_httpContextAccessor.HttpContext != null)
         {
             _httpContextAccessor.HttpContext.Items[CurrentClaimsItemKey] = claims;
-            RecordSessionId(_httpContextAccessor.HttpContext, session.SessionId, user.SecurityStamp);
+            RecordSession(_httpContextAccessor.HttpContext, session, user.SecurityStamp);
         }
     }
 
@@ -339,9 +346,7 @@ public class TokenService : RefreshTokenService<FastEndpoints.Security.TokenRequ
     /// <para>
     /// Membership is what places an account inside a tenant, whatever its tier: a platform account whose
     /// membership was removed loses the tenant at its next renewal exactly as an ordinary one does, and is
-    /// left in platform scope. The read relaxes tenant restriction by name
-    /// because it runs before any scope is established; the soft-delete filter stays in force, which is what
-    /// makes a deleted tenant read as absent.
+    /// left in platform scope.
     /// </para>
     /// </remarks>
     private async Task<(Guid? Id, string? Identifier)> UsableSessionTenantAsync(User user, Guid? tenantId)
@@ -353,15 +358,7 @@ public class TokenService : RefreshTokenService<FastEndpoints.Security.TokenRequ
 
         // The identifier is read by the same query that settles usability, so recording it on the renewed
         // session costs no read of its own.
-        var identifier = await _dbContext.Tenants
-            .AsNoTracking()
-            .AcrossAllTenants()
-            .Where(tenant => tenant.Id == sessionTenantId
-                             && tenant.Status == TenantStatus.Active
-                             && _dbContext.TenantMemberships.AcrossAllTenants()
-                                 .Any(membership => membership.TenantId == sessionTenantId && membership.UserId == user.Id))
-            .Select(tenant => tenant.IdentifierNormalized)
-            .FirstOrDefaultAsync();
+        var identifier = await SessionGrants.UsableTenantIdentifierAsync(_dbContext, user.Id, sessionTenantId);
 
         return identifier is null ? (null, null) : (sessionTenantId, identifier);
     }
@@ -384,6 +381,19 @@ public class TokenService : RefreshTokenService<FastEndpoints.Security.TokenRequ
         => _httpContextAccessor.HttpContext?.Items.TryGetValue(SecurityStampItemKey, out var recorded) is true && recorded is Guid stamp
             ? stamp
             : null;
+
+    /// <summary>
+    /// Ends a session that was stored for an issuance now refused, by a stored job when the store fails.
+    /// </summary>
+    /// <param name="sessionId">The session to end.</param>
+    private Task WithdrawAsync(string sessionId)
+        => _sessionRevocationService.RevokeNowOrLaterAsync(service => service.EndSessionsAsync(new List<string> { sessionId }, CancellationToken.None));
+
+    /// <summary>
+    /// Reads the session recorded for the request being handled, or <see langword="null"/> when none was.
+    /// </summary>
+    private SessionRecord? ReadSession()
+        => _httpContextAccessor.HttpContext?.Items.TryGetValue(SessionItemKey, out var recorded) is true ? recorded as SessionRecord : null;
 
     /// <summary>
     /// Reads a string recorded for the request being handled, or <see langword="null"/> when none was.

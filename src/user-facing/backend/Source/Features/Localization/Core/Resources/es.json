@@ -236,6 +236,7 @@
       "ownAccountCannotBeChangedInBulk": "No puede modificar su propia cuenta en una acción masiva",
       "concurrentModification": "Otra persona modificó este registro. Recargue e inténtelo de nuevo.",
       "sessionStoreUnavailable": "El servicio de sesiones no está disponible temporalmente. Inténtalo de nuevo en un momento.",
+      "sessionAccessChanged": "Tu cuenta o tu acceso cambió mientras se iniciaba la sesión. Vuelve a iniciar sesión.",
       "tooManyRequests": "Demasiadas solicitudes. Espere un momento e inténtelo de nuevo.",
       "crossOriginRequest": "Esta solicitud se rechazó porque no procede de este sitio.",
       "accountLockedOut": "Esta cuenta está bloqueada temporalmente tras demasiados intentos fallidos de inicio de sesión. También puede restablecer su contraseña para desbloquearla.",

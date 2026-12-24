@@ -648,17 +648,16 @@ public class TenantAuthorizationService(AppDbContext dbContext,
         // switched with stops working at once instead of remaining a second way in to the tenant it left.
         // Its refresh-token row carries that tenant too, so leaving the row in place would leave the tenant
         // redeemable until it expired, and every switch would leave another such row behind. Its pair goes
-        // first and its record second - the order every way of ending a session keeps - so a record being
-        // restored concurrently (a password change restamping this very session) sees the pair gone and
-        // withdraws it rather than bringing it back.
+        // first and its record second - the order every way of ending a session keeps - so nothing can renew it
+        // if the store fails in between. Neither is cancellable: a caller going away must not leave half of it.
         if (httpContextAccessor.HttpContext is { } replacing)
         {
-            await RevokeSupersededSessionAsync(userId, replacing, cancellationToken);
+            await RevokeSupersededSessionAsync(userId, replacing, CancellationToken.None);
         }
 
         if (replacedSessionId is not null)
         {
-            await sessionStore.DeleteAsync(replacedSessionId, cancellationToken);
+            await sessionStore.DeleteAsync(replacedSessionId, CancellationToken.None);
         }
 
         // The token and the cookie carry only the account and the new session.
@@ -673,7 +672,7 @@ public class TenantAuthorizationService(AppDbContext dbContext,
             // the only record a later refresh has of the tenant this session acts in - and it is what
             // stops that refresh from resurrecting the tenant the account acted in before.
             RefreshTokenIssuer.RecordSessionTenant(httpContext, tenantId);
-            RefreshTokenIssuer.RecordSessionId(httpContext, session.SessionId, authorizedStamp);
+            RefreshTokenIssuer.RecordSession(httpContext, session, authorizedStamp);
         }
 
         // for jwt authentication. The issuer persists the pair, writes the recorded tenant onto its

@@ -24,6 +24,16 @@ public interface ISessionIssuer
     /// <returns>The stored session.</returns>
     /// <exception cref="SessionStoreUnavailableException">The session could not be stored.</exception>
     Task<SessionRecord> IssueAsync(User user, Guid? tenantId, string? tenantIdentifier, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether a session just minted still describes what its account may do. Asked once the session and its
+    /// refresh-token row are both stored: a change to the roles, permissions, plan, membership or tenant that committed before then may
+    /// have ended the account's sessions before this one could be found, and one that commits afterwards finds it.
+    /// </summary>
+    /// <param name="session">The session just minted.</param>
+    /// <param name="cancellationToken">Token used to cancel the reads.</param>
+    /// <returns><see langword="false"/> when the session must be withdrawn.</returns>
+    Task<bool> IsCurrentAsync(SessionRecord session, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -62,5 +72,21 @@ public sealed class SessionIssuer(AppDbContext dbContext,
         await sessionStore.CreateAsync(session, cancellationToken);
 
         return session;
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> IsCurrentAsync(SessionRecord session, CancellationToken cancellationToken = default)
+    {
+        if (session.TenantId is { } tenantId
+            && !string.Equals(await SessionGrants.UsableTenantIdentifierAsync(dbContext, session.UserId, tenantId, cancellationToken),
+                              session.TenantIdentifier, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var grants = await SessionGrants.ReadAsync(dbContext, permissionFeatureFilter, session.UserId, session.TenantId, session.IsPlatform, cancellationToken);
+
+        return grants.Roles.ToHashSet(StringComparer.Ordinal).SetEquals(session.Roles)
+               && grants.Permissions.ToHashSet(StringComparer.Ordinal).SetEquals(session.Permissions);
     }
 }

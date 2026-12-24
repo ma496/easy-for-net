@@ -111,6 +111,29 @@ public class SessionRevocationServiceTests(App app) : SessionRevocationTestsBase
     }
 
     /// <summary>
+    /// Verifies a scope's revocation ends a session whose refresh-token row is already gone, in a tenant and in
+    /// platform scope alike.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RevokeUserInScope_Ends_A_Session_Without_A_Row(bool platformScope)
+    {
+        var tenant = await CreateTenantAsync();
+        var account = await CreateTenantUserAsync(tenant.Id);
+        await MarkAsPlatformAccountAsync(account.Id);
+        Guid? scope = platformScope ? null : tenant.Id;
+        var session = await SessionForAsync(account.Username, scope);
+        await DbContext.AuthTokens.AcrossAllTenants()
+            .Where(row => row.UserId == account.Id)
+            .ExecuteDeleteAsync(TestContext.Current.CancellationToken);
+
+        await Revocation.RevokeUserInScopeAsync(account.Id, scope, TestContext.Current.CancellationToken);
+
+        await AssertEndedAsync(session);
+    }
+
+    /// <summary>
     /// Verifies revoking a tenant ends every session acting in it, whoever holds it, and none in another tenant.
     /// </summary>
     [Fact]
