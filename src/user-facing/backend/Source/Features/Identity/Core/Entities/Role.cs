@@ -6,14 +6,20 @@ namespace Backend.Features.Identity.Core.Entities;
 /// A named bundle of permissions that can be assigned to one or more users, simplifying access management.
 /// Roles are soft deleted so that a deleted role's name stays reserved.
 /// </summary>
+[Audited(nameof(Name))]
 public class Role : AuditableEntity<Guid>, IHasNormalizedProperties, ISoftDelete, ISystemCreated
 {
     public bool SystemCreated { get; set; }
     public string Name { get; set; } = null!;
+    [AuditIgnored]
     public string NameNormalized { get; private set; } = null!;
     public string? Description { get; set; }
+    [AuditIgnored]
     public bool IsDeleted { get; set; }
+    [AuditIgnored]
     public DateTime? DeletedAt { get; set; }
+    [AuditIgnored]
+    public Guid? DeletedBy { get; set; }
 
     public ICollection<UserRole> UserRoles { get; set; } = [];
     public ICollection<RolePermission> RolePermissions { get; set; } = [];

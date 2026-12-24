@@ -11,10 +11,15 @@ namespace Backend.Features.Tenancy.Core.Entities;
 /// two concurrent replacements of a member's role assignments the losing writer fails instead of
 /// overwriting a set it never saw, leaving the entity itself clean.
 /// </summary>
+[Audited(Account = nameof(UserId))]
 public class TenantMembership : AuditableEntity<Guid>, ISoftDelete, IMayHaveTenant
 {
     public Guid? TenantId { get; set; }
     public Guid UserId { get; set; }
+    [AuditIgnored]
     public bool IsDeleted { get; set; }
+    [AuditIgnored]
     public DateTime? DeletedAt { get; set; }
+    [AuditIgnored]
+    public Guid? DeletedBy { get; set; }
 }

@@ -9,7 +9,7 @@ namespace Backend.Features.Tenancy;
 /// Feature module that registers the tenancy services with the DI container.
 /// </summary>
 /// <remarks>
-/// Every service here is registered scoped, matching the scoped <c>AppDbContext</c> and
+/// A service here is registered scoped unless it says otherwise, matching the scoped <c>AppDbContext</c> and
 /// <c>ITenantContext</c> they depend on: an HTTP request and a background job each resolve their own
 /// instance, so neither can carry the other's tenant scope into its work.
 /// </remarks>
@@ -24,6 +24,10 @@ public class TenancyFeature : IFeature
         services.AddScoped<ITenantMembershipQuery, TenantMembershipQuery>();
         services.AddScoped<ITenantContext, TenantContext>();
         services.AddScoped<IEditionService, EditionService>();
+
+        // Singleton: it holds nothing and reads through the context it is handed, for the audit log's
+        // interceptor, which is a singleton too.
+        services.AddSingleton<ITenantMemberLookup, TenantMemberLookup>();
 
         // Singleton: it parses the request host against the Web settings, which are fixed at startup,
         // and reads nothing else - so ordinary requests pay no database read for it.

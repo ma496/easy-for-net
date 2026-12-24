@@ -6,11 +6,13 @@ namespace Backend.Features.Tenancy.Core.Entities;
 /// An isolated customer of the application. Every tenant-scoped row belongs to exactly one tenant,
 /// and a user reaches a tenant's data only through a <see cref="TenantMembership"/>.
 /// </summary>
+[Audited(nameof(Name))]
 public class Tenant : AuditableEntity<Guid>, ISoftDelete, IHasNormalizedProperties, ISystemCreated
 {
     public bool SystemCreated { get; set; }
     public string Name { get; set; } = null!;
     public string Identifier { get; set; } = null!;
+    [AuditIgnored]
     public string IdentifierNormalized { get; private set; } = null!;
     public TenantStatus Status { get; set; } = TenantStatus.Active;
 
@@ -25,8 +27,12 @@ public class Tenant : AuditableEntity<Guid>, ISoftDelete, IHasNormalizedProperti
 
     public Edition? Edition { get; set; }
 
+    [AuditIgnored]
     public bool IsDeleted { get; set; }
+    [AuditIgnored]
     public DateTime? DeletedAt { get; set; }
+    [AuditIgnored]
+    public Guid? DeletedBy { get; set; }
 
     /// <summary>
     /// Recomputes <see cref="IdentifierNormalized"/> from <see cref="Identifier"/> so that every

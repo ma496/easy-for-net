@@ -5,6 +5,7 @@ namespace Backend.Features.Identity.Core.Entities;
 /// <summary>
 /// Server-side record of an issued JWT access/refresh token pair, used to validate refresh requests and revoke tokens.
 /// </summary>
+[NotAudited("Session plumbing, written on every sign-in and renewal.")]
 public class AuthToken : CreatableEntity<Guid>
 {
     public string AccessToken { get; set; } = null!;

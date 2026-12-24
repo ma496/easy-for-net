@@ -51,6 +51,10 @@ public class IdentityFeature : IFeature
         services.AddScoped<ITokenCleanService, TokenCleanService>();
         services.AddScoped<ITenantAuthorizationService, TenantAuthorizationService>();
 
+        // Singleton: it holds nothing and reads through the context it is handed, for the audit log's
+        // interceptor and contributors, which are singletons too.
+        services.AddSingleton<IAccountNameLookup, AccountNameLookup>();
+
         // A token carries only the account and the session it belongs to; the session itself lives in
         // the session store (registered by Program.cs, which alone knows the environment) and is read on
         // every authenticated request. The store is a singleton so every scope sees every session.

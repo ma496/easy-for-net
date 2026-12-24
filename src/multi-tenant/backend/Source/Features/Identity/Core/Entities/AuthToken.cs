@@ -7,6 +7,7 @@ namespace Backend.Features.Identity.Core.Entities;
 /// The row also carries the <see cref="TenantId"/> the session was established for, so that refreshing a session re-issues
 /// the very same tenant instead of dropping it or carrying a previously active one.
 /// </summary>
+[NotAudited("Session plumbing, written on every sign-in and renewal.")]
 public class AuthToken : CreatableEntity<Guid>, IMayHaveTenant
 {
     public string AccessToken { get; set; } = null!;

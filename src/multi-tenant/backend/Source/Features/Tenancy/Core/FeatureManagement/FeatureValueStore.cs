@@ -70,9 +70,31 @@ public class FeatureValueStore(AppDbContext dbContext) : IFeatureValueStore
 
     /// <inheritdoc/>
     public async Task DeleteAllAsync(string providerName, string providerKey, CancellationToken ct = default)
-        => await dbContext.FeatureValues
-            .Where(value => value.ProviderName == providerName && value.ProviderKey == providerKey)
-            .ExecuteDeleteAsync(ct);
+    {
+        // The caller's transaction is joined when there is one, and only one opened here is committed here.
+        await using var transaction = dbContext.Database.CurrentTransaction is null
+            ? await dbContext.Database.BeginTransactionAsync(ct)
+            : null;
+
+        // Loaded and removed rather than deleted in one statement, which the audit log would not see. The
+        // rows are locked as they are read, so one that another request is deleting is waited for and then
+        // absent, instead of failing the save. The order keeps two of these from deadlocking.
+        var values = await dbContext.FeatureValues
+            .FromSql($"""
+                SELECT * FROM tenancy."FeatureValues"
+                WHERE "ProviderName" = {providerName} AND "ProviderKey" = {providerKey}
+                ORDER BY "Id"
+                FOR UPDATE
+                """)
+            .ToListAsync(ct);
+        dbContext.FeatureValues.RemoveRange(values);
+        await dbContext.SaveChangesAsync(ct);
+
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
+    }
 
     /// <inheritdoc/>
     public async Task<int> PruneUnknownAsync(IReadOnlySet<string> knownNames, CancellationToken ct = default)

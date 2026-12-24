@@ -18,6 +18,7 @@ namespace Backend.Features.Tenancy.Core.Entities;
 /// excluded from the unique index for no gain.
 /// </para>
 /// </remarks>
+[Audited(nameof(Name), nameof(ProviderName), nameof(ProviderKey))]
 public class FeatureValue : AuditableEntity<Guid>
 {
     /// <summary>

@@ -54,10 +54,7 @@ public sealed class UserChangeRules(IUserService userService,
     {
         var callerId = currentUserService.GetCurrentUserId();
 
-        // Tracking is asked for by name: inside a tenant the query reads the memberships without tracking,
-        // and EF Core applies that to the whole query, so a change to these accounts would not be saved.
         var visible = await userService.TenantUsers()
-            .AsTracking()
             .Where(account => ids.Contains(account.Id))
             .ToDictionaryAsync(account => account.Id, cancellationToken);
         var refusals = await FindRefusalsAsync(

@@ -10,6 +10,7 @@ namespace Backend.Features.Notifications.Core.Entities;
 /// cursor with a null <see cref="TenantId"/> for a platform-wide one. A user holds at most one cursor
 /// per audience, the platform-wide one included.
 /// </summary>
+[NotAudited("A reader's own read state.")]
 public class NotificationReadCursor : BaseEntity<Guid>, IMayHaveTenant
 {
     public Guid UserId { get; set; }

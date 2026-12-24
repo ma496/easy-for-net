@@ -92,11 +92,11 @@ public class MembershipActivationTests(App app) : TenancyTestsBase(app)
         var propertyNames = membershipType!.GetProperties().Select(property => property.Name).ToList();
 
         // The set and not a subset: a membership is the join between an account and a tenant, the
-        // soft-delete pair that ends it, and the audit and concurrency values every row carries. A
+        // soft-delete columns that end it, and the audit and concurrency values every row carries. A
         // "Status", an "IsActive" or anything else that could disagree with the tenant it belongs to
         // would show up here as a name this list does not have.
         propertyNames.Should().BeEquivalentTo(
-            ["Id", "TenantId", "UserId", "IsDeleted", "DeletedAt",
+            ["Id", "TenantId", "UserId", "IsDeleted", "DeletedAt", "DeletedBy",
              "CreatedAt", "CreatedBy", "UpdatedAt", "UpdatedBy", "xmin"]);
     }
 

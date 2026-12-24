@@ -35,7 +35,7 @@ never set them by hand. `IQueryableExtension.Process` needs `IBaseEntity<TId>` a
 
 ## Opt-in interfaces
 
-- `ISoftDelete` (`IsDeleted`, `DeletedAt`) — a named `SoftDelete` query filter hides deleted rows
+- `ISoftDelete` (`IsDeleted`, `DeletedAt`, `DeletedBy`) — a named `SoftDelete` query filter hides deleted rows
   from every query, and `Remove(...)` becomes a flag update. A unique index is deliberately *not*
   filtered on `IsDeleted` when a deleted row must keep reserving its name (`Role`, `Edition`,
   `Tenant`); add `.HasFilter("\"IsDeleted\" = false")` when a removed row must free the value
@@ -88,15 +88,21 @@ namespace Backend.Features.Identity.Core.Entities;
 /// A named bundle of permissions that can be assigned to one or more users. A role that names a
 /// tenant is that tenant's alone, while a role with no <see cref="TenantId"/> is platform scoped.
 /// </summary>
+[Audited(nameof(Name))]
 public class Role : AuditableEntity<Guid>, IHasNormalizedProperties, ISoftDelete, IMayHaveTenant, ISystemCreated
 {
     public Guid? TenantId { get; set; }
     public bool SystemCreated { get; set; }
     public string Name { get; set; } = null!;
+    [AuditIgnored]
     public string NameNormalized { get; private set; } = null!;
     public string? Description { get; set; }
+    [AuditIgnored]
     public bool IsDeleted { get; set; }
+    [AuditIgnored]
     public DateTime? DeletedAt { get; set; }
+    [AuditIgnored]
+    public Guid? DeletedBy { get; set; }
 
     public ICollection<UserRole> UserRoles { get; set; } = [];
     public ICollection<RolePermission> RolePermissions { get; set; } = [];
@@ -110,6 +116,31 @@ public class Role : AuditableEntity<Guid>, IHasNormalizedProperties, ISoftDelete
 
 Conventions: `Guid` keys, non-nullable reference properties initialised with `= null!`,
 collections with `= []`, a `/// <summary>` saying what a row is and which tenant it belongs to.
+
+## Audit log
+
+Every entity carries exactly one of these, or `AuditDeclarationTests` fails:
+
+- `[Audited(nameof(Name))]`: a request that creates, updates or deletes a row writes an entry, named
+  by that property. Name several when one does not tell the row from others like it, as
+  `[Audited(nameof(Key), nameof(Culture))]` does: an update's entry holds only what changed. Leave the
+  name out when no column reads as one.
+  A row about an account says which property holds it, `[Audited(Account = nameof(UserId))]`, which
+  keeps a platform account, or one that is not the tenant's, out of a tenant's log.
+- `[NotAudited("reason")]`: for plumbing nobody administers, such as tokens and read state.
+
+On the properties of an audited entity:
+
+- `[AuditHidden]` for a value that must never be stored in the log, such as a password hash or a key.
+  The entry says only that it changed. A name ending in `Hash`, `Token`, `Secret` or `Password` must be
+  marked.
+- `[AuditIgnored]` for bookkeeping: normalized copies, counters, stamps, the soft-delete columns. A
+  change to ignored properties alone writes nothing.
+
+A join row that belongs to an owner's entry, or a JSON column that needs expanding, takes an
+`IAuditContributor` (see `backend-feature`). Load a row you edit **tracked**: the entry's old values
+come from the change tracker. `ExecuteUpdate`, `ExecuteDelete` and raw SQL are not recorded, so do not
+use them on an audited kind in a request.
 
 ## Configuration
 
@@ -215,4 +246,4 @@ inside the tenant or platform scope they belong to — not in a migration.
 ## Verify
 
 `pnpm stop:api`, `dotnet build EasyForNet.slnx`, then `dotnet test --project src/backend/Tests/Backend.Tests.csproj` —
-`TenantScopingTests` and `FeatureDependencyTests` run there.
+`TenantScopingTests`, `AuditDeclarationTests` and `FeatureDependencyTests` run there.

@@ -9,6 +9,7 @@ namespace Backend.Features.Localization.Core.Entities;
 /// default. Rows are never soft deleted - removing one is reverting the scope to what it inherits, not
 /// deleting a record that should stay reserved.
 /// </summary>
+[Audited]
 public class LanguageSetting : AuditableEntity<Guid>, IMayHaveTenant
 {
     public Guid? TenantId { get; set; }

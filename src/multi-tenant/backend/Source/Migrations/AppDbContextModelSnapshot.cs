@@ -17,7 +17,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222111409_AccountLockout";
+    public override string LastMigrationId => "20261224180450_AddAuditLog";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -27,6 +27,66 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("Backend.Features.Audit.Core.Entities.AuditLog", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Action")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<Guid?>("ActorId")
+                    .HasColumnType("uuid");
+
+                b.Property<bool>("ActorIsPlatform")
+                    .HasColumnType("boolean");
+
+                b.Property<string>("ActorName")
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)");
+
+                b.Property<string>("Changes")
+                    .HasColumnType("jsonb");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("EntityId")
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)");
+
+                b.Property<string>("EntityName")
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)");
+
+                b.Property<string>("EntityType")
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)");
+
+                b.Property<string>("IpAddress")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<Guid?>("TenantId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("UserAgent")
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("CreatedAt");
+
+                b.HasIndex("TenantId", "CreatedAt", "Id")
+                    .IsDescending(false, true, true);
+
+                b.ToTable("AuditLogs", "audit");
+            });
 
         modelBuilder.Entity("Backend.Features.FileManagement.Core.Entities.StoredFile", b =>
             {
@@ -179,6 +239,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime?>("DeletedAt")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid?>("DeletedBy")
+                    .HasColumnType("uuid");
 
                 b.Property<string>("Description")
                     .HasColumnType("text");
@@ -535,6 +598,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTime?>("DeletedAt")
                     .HasColumnType("timestamp with time zone");
 
+                b.Property<Guid?>("DeletedBy")
+                    .HasColumnType("uuid");
+
                 b.Property<string>("Group")
                     .HasColumnType("text");
 
@@ -695,6 +761,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTime?>("DeletedAt")
                     .HasColumnType("timestamp with time zone");
 
+                b.Property<Guid?>("DeletedBy")
+                    .HasColumnType("uuid");
+
                 b.Property<string>("Description")
                     .HasMaxLength(512)
                     .HasColumnType("character varying(512)");
@@ -801,6 +870,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTime?>("DeletedAt")
                     .HasColumnType("timestamp with time zone");
 
+                b.Property<Guid?>("DeletedBy")
+                    .HasColumnType("uuid");
+
                 b.Property<Guid?>("EditionId")
                     .HasColumnType("uuid");
 
@@ -867,6 +939,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime?>("DeletedAt")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid?>("DeletedBy")
+                    .HasColumnType("uuid");
 
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");

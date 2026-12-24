@@ -90,12 +90,17 @@ using Backend.ShareData.Entities.Base;
 
 namespace Backend.Features.Invoices.Core.Entities;
 
+[Audited(nameof(Number))]
 public class Invoice : AuditableEntity<Guid>, ISoftDelete, IHaveTenant
 {
     public Guid TenantId { get; set; }
     public string Number { get; set; } = null!;
+    [AuditIgnored]
     public bool IsDeleted { get; set; }
+    [AuditIgnored]
     public DateTime? DeletedAt { get; set; }
+    [AuditIgnored]
+    public Guid? DeletedBy { get; set; }
 }
 ```
 

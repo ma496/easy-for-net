@@ -9,6 +9,7 @@ namespace Backend.Features.Notifications.Core.Entities;
 /// the notification read even when it is newer than the cursor, and false marks it unread even when the
 /// cursor covers it. The tenant is derived through <see cref="Notification"/>.
 /// </summary>
+[NotAudited("A reader's own read state.")]
 public class NotificationVisit : BaseEntity<Guid>
 {
     public Guid UserId { get; set; }

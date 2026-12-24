@@ -12,6 +12,7 @@ namespace Backend.Features.Seo.Core.Entities;
 /// field by field for that language. At most one live page exists per (path, culture). Every nullable
 /// text left empty falls back to the culture-neutral page and then to <see cref="SeoSettings"/>.
 /// </remarks>
+[Audited(nameof(Path), nameof(Culture))]
 public class SeoPage : AuditableEntity<Guid>, ISoftDelete
 {
     /// <summary>The route without its locale prefix, starting with <c>/</c>.</summary>
@@ -48,6 +49,10 @@ public class SeoPage : AuditableEntity<Guid>, ISoftDelete
     /// <summary>Structured data for the page: a JSON object or array, served as-is.</summary>
     public string? JsonLd { get; set; }
 
+    [AuditIgnored]
     public bool IsDeleted { get; set; }
+    [AuditIgnored]
     public DateTime? DeletedAt { get; set; }
+    [AuditIgnored]
+    public Guid? DeletedBy { get; set; }
 }

@@ -47,6 +47,31 @@ public class RoleDeleteTests(App app) : UsersTestsBase(app)
     }
 
     /// <summary>
+    /// Verifies that a deleted role's row says who deleted it, and when.
+    /// </summary>
+    [Fact]
+    public async Task Deleted_Role_Records_Who_Deleted_It()
+    {
+        await SetAuthTokenAsync();
+
+        var (createRsp, created) = await Client.POSTAsync<RoleCreateEndpoint, RoleCreateRequest, RoleCreateResponse>(
+            new() { Name = $"Deleted {Guid.NewGuid():N}" });
+        createRsp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var (deleteRsp, _) = await Client.DELETEAsync<RoleDeleteEndpoint, RoleDeleteRequest, RoleDeleteResponse>(
+            new() { Id = created.Id });
+        deleteRsp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var retained = await DbContext.Roles
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .SingleAsync(role => role.Id == created.Id, TestContext.Current.CancellationToken);
+        retained.IsDeleted.Should().BeTrue();
+        retained.DeletedAt.Should().NotBeNull();
+        retained.DeletedBy.Should().Be(TestUsers.AdminUserId);
+    }
+
+    /// <summary>
     /// Verifies that attempting to delete a non-existent role returns 404 NotFound.
     /// </summary>
     [Fact]

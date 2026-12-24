@@ -7,6 +7,7 @@ namespace Backend.Features.FileManagement.Core.Entities;
 /// in; an account-owned file, such as a profile image, carries no tenant and instead names the
 /// account that owns it.
 /// </summary>
+[Audited(nameof(OriginalFileName), Account = nameof(OwnerUserId))]
 public class StoredFile : AuditableEntity<Guid>, IMayHaveTenant
 {
     // The tenant the file was uploaded in. Null means the file is not tenant data:

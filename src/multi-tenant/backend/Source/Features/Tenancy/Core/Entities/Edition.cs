@@ -12,9 +12,11 @@ namespace Backend.Features.Tenancy.Core.Entities;
 /// because <see cref="Tenant.EditionId"/> is a real foreign key, and an entity referenced from another
 /// slice's entity would put two slices' tables in one relationship.
 /// </remarks>
+[Audited(nameof(Name))]
 public class Edition : AuditableEntity<Guid>, ISoftDelete, IHasNormalizedProperties
 {
     public string Name { get; set; } = null!;
+    [AuditIgnored]
     public string NameNormalized { get; private set; } = null!;
     public string? Description { get; set; }
 
@@ -24,8 +26,12 @@ public class Edition : AuditableEntity<Guid>, ISoftDelete, IHasNormalizedPropert
     /// </summary>
     public int DisplayOrder { get; set; }
 
+    [AuditIgnored]
     public bool IsDeleted { get; set; }
+    [AuditIgnored]
     public DateTime? DeletedAt { get; set; }
+    [AuditIgnored]
+    public Guid? DeletedBy { get; set; }
 
     /// <summary>
     /// Recomputes <see cref="NameNormalized"/> from <see cref="Name"/> so that every uniqueness

@@ -82,7 +82,8 @@ public interface IEditionService
     Task UpdateAsync(Edition edition, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Soft-deletes an edition, along with the feature values it held.
+    /// Soft-deletes an edition, along with the feature values it held, in one transaction. Does nothing
+    /// when another request has deleted it since it was read.
     /// </summary>
     /// <param name="edition">The edition to delete.</param>
     /// <param name="cancellationToken">Token used to cancel the write.</param>
@@ -169,6 +170,23 @@ public class EditionService(AppDbContext dbContext, IFeatureValueStore featureVa
     /// <inheritdoc/>
     public async Task DeleteAsync(Edition edition, CancellationToken cancellationToken = default)
     {
+        // One transaction, so the values cannot go while the edition stays. The caller's is joined when there
+        // is one, and only one opened here is committed here.
+        await using var transaction = dbContext.Database.CurrentTransaction is null
+            ? await dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+
+        // Locked, so two requests deleting the same edition take turns. The second finds it already deleted
+        // and leaves it as the first did, rather than deleting it again in its own name.
+        var isLive = await dbContext.Editions
+            .FromSql($"""SELECT * FROM tenancy."Editions" WHERE "Id" = {edition.Id} FOR UPDATE""")
+            .AsNoTracking()
+            .AnyAsync(cancellationToken);
+        if (!isLive)
+        {
+            return;
+        }
+
         // The feature values go with it: they carry no foreign key to the edition, so nothing else
         // would ever remove them, and a new edition reusing the identity is not a thing that happens.
         await featureValueStore.DeleteAllAsync(FeatureValueProviderNames.Edition,
@@ -177,5 +195,10 @@ public class EditionService(AppDbContext dbContext, IFeatureValueStore featureVa
 
         dbContext.Editions.Remove(edition);
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
     }
 }

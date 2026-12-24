@@ -38,7 +38,7 @@ public class TenantSchemaTests(App app) : TenancyTestsBase(app)
 
     /// <summary>
     /// Verifies that the model describes a tenant as the tenant lifecycle needs it - the identity it is
-    /// addressed by, the state it is in, who created and last changed it, the soft-delete pair that lets
+    /// addressed by, the state it is in, who created and last changed it, the soft-delete columns that let
     /// it be retired without being erased, and a unique index over the normalized identifier
     ///.
     /// </summary>
@@ -54,7 +54,7 @@ public class TenantSchemaTests(App app) : TenancyTestsBase(app)
         propertyNames.Should().Contain(
             ["Name", "Identifier", "IdentifierNormalized", "Status", "SystemCreated",
              "CreatedAt", "CreatedBy", "UpdatedAt", "UpdatedBy",
-             "IsDeleted", "DeletedAt"],
+             "IsDeleted", "DeletedAt", "DeletedBy"],
             "the tenant lifecycle is described by these columns and no others are needed to address, "
             + "attribute and retire a tenant");
 

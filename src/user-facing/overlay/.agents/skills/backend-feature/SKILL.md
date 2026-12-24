@@ -128,6 +128,12 @@ Configurations are applied automatically, but the `DbSet` is added by hand to
 `src/backend/Source/ShareData/AppDbContext.cs` under a comment naming the feature. See the
 `backend-entity` skill.
 
+Declare each entity `[Audited]` or `[NotAudited("reason")]` (`backend-entity`). When the plain
+column-by-column entry says too little, add `Core/<Feature>AuditContributor.cs` implementing the
+`[AllowOutside]` `IAuditContributor`. It is discovered by reflection and registered as a singleton, so
+it injects no scoped service, and it reads names with one query per save. `IdentityAuditContributor`
+folds join rows into their owner, and `SettingsAuditContributor` expands a JSON column.
+
 ## 4. Permissions and settings
 
 If the feature guards anything, add `Core/<Feature>PermissionsProvider.cs` implementing
@@ -191,7 +197,7 @@ are not real features, so do not model new code on them or "fix" their intention
 
 - [ ] `Features/<Feature>/<Feature>Feature.cs` with `AddServices`, services registered scoped
 - [ ] Options bound + validated, section with safe defaults added to `appsettings.json`
-- [ ] Entities + configurations, `DbSet` added, migration created
+- [ ] Entities (`[Audited]` or `[NotAudited]`) + configurations, `DbSet` added, migration created
 - [ ] Permission provider + constants in `Permissions/Allow.cs` + mirror in `src/frontend/web/allow.ts`
 - [ ] Settings provider + setting class + validator, if administrators change its behaviour at run time
 - [ ] Endpoints with a group, permissions and validators; anonymous ones return only public data

@@ -7,6 +7,7 @@ namespace Backend.Features.Notifications.Core.Entities;
 /// names one account, and a null one addresses every user - the all-users broadcast. Notifications are
 /// auditable and support soft deletion.
 /// </summary>
+[NotAudited("Messages the application sends, not records anyone administers.")]
 public class Notification : AuditableEntity<Guid>, ISoftDelete
 {
     public NotificationType Type { get; set; }
@@ -21,6 +22,7 @@ public class Notification : AuditableEntity<Guid>, ISoftDelete
     public string? Metadata { get; set; }
     public bool IsDeleted { get; set; }
     public DateTime? DeletedAt { get; set; }
+    public Guid? DeletedBy { get; set; }
 
     // The recipient. Null means the notification is addressed to every user.
     public Guid? UserId { get; set; }

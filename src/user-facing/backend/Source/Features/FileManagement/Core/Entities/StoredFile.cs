@@ -7,6 +7,7 @@ namespace Backend.Features.FileManagement.Core.Entities;
 /// caller may read it; an account-owned file, such as a profile image, names the account that owns
 /// it and is read back by that account alone.
 /// </summary>
+[Audited(nameof(OriginalFileName))]
 public class StoredFile : AuditableEntity<Guid>
 {
     // The account an account-owned file belongs to. Null means an application file; the uploader of

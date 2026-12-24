@@ -5,12 +5,15 @@ namespace Backend.Features.Identity.Core.Entities;
 /// <summary>
 /// Represents an authenticated principal in the system, holding identity, credentials, profile data, and role memberships.
 /// </summary>
+[Audited(nameof(Username))]
 public class User : AuditableEntity<Guid>, IHasNormalizedProperties, ISystemCreated
 {
     public bool SystemCreated { get; set; }
     public string Username { get; set; } = null!;
+    [AuditIgnored]
     public string UsernameNormalized { get; private set; } = null!;
     public string Email { get; set; } = null!;
+    [AuditIgnored]
     public string EmailNormalized { get; private set; } = null!;
 
     /// <summary>
@@ -20,13 +23,16 @@ public class User : AuditableEntity<Guid>, IHasNormalizedProperties, ISystemCrea
     /// confirmed. <c>null</c> when no change is pending.
     /// </summary>
     public string? PendingEmail { get; set; }
+    [AuditIgnored]
     public string? PendingEmailNormalized { get; private set; }
+    [AuditHidden]
     public string PasswordHash { get; set; } = null!;
     public string? FirstName { get; set; }
     public string? LastName { get; set; }
     public bool IsActive { get; set; } = true;
 
     public bool IsEmailVerified { get; set; }
+    [AuditIgnored]
     public DateTime? LastSigninAt { get; set; }
     public string? Image { get; set; }
 
@@ -35,6 +41,7 @@ public class User : AuditableEntity<Guid>, IHasNormalizedProperties, ISystemCrea
     /// deactivated. Every refresh-token row records the stamp its chain was signed in under, and a renewal
     /// whose row names an older stamp is refused. Existing rows default to <see cref="Guid.Empty"/>.
     /// </summary>
+    [AuditIgnored]
     public Guid SecurityStamp { get; set; }
 
     /// <summary>
@@ -42,12 +49,14 @@ public class User : AuditableEntity<Guid>, IHasNormalizedProperties, ISystemCrea
     /// whichever came later. Reaching the configured threshold locks the account and resets the count
     /// to 0. Incremented in SQL, never read-modify-write, so concurrent failures all count.
     /// </summary>
+    [AuditIgnored]
     public int AccessFailedCount { get; set; }
 
     /// <summary>
     /// The UTC time a lockout ends. While it is in the future, sign-in is refused before the password
     /// is checked. <c>null</c>, or a time in the past, when the account is not locked out.
     /// </summary>
+    [AuditIgnored]
     public DateTime? LockoutEnd { get; set; }
 
     /// <summary>
@@ -55,6 +64,7 @@ public class User : AuditableEntity<Guid>, IHasNormalizedProperties, ISystemCrea
     /// back-off doubles with each one (capped), which is why it is kept apart from
     /// <see cref="AccessFailedCount"/>, reset at every lockout.
     /// </summary>
+    [AuditIgnored]
     public int ConsecutiveLockouts { get; set; }
 
     public ICollection<UserRole> UserRoles { get; set; } = [];

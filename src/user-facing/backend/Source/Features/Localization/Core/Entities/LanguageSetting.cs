@@ -8,6 +8,7 @@ namespace Backend.Features.Localization.Core.Entities;
 /// soft deleted - removing it reverts to the shipped set, not deleting a record that should stay
 /// reserved.
 /// </summary>
+[Audited]
 public class LanguageSetting : AuditableEntity<Guid>
 {
     public List<string> EnabledCultures { get; set; } = [];

@@ -11,6 +11,7 @@ namespace Backend.Features.Notifications.Core.Entities;
 /// a platform-scope one never follows its recipient into a tenant; only the platform-wide broadcast is seen
 /// everywhere. Notifications are auditable and support soft deletion.
 /// </summary>
+[NotAudited("Messages the application sends, not records anyone administers.")]
 public class Notification : AuditableEntity<Guid>, ISoftDelete, IMayHaveTenant
 {
     public NotificationType Type { get; set; }
@@ -25,6 +26,7 @@ public class Notification : AuditableEntity<Guid>, ISoftDelete, IMayHaveTenant
     public string? Metadata { get; set; }
     public bool IsDeleted { get; set; }
     public DateTime? DeletedAt { get; set; }
+    public Guid? DeletedBy { get; set; }
 
     // The tenant the notification belongs to. Null means platform scope: combined with a null UserId
     // it is the platform-wide notification every user sees, whichever tenant they are acting in, and

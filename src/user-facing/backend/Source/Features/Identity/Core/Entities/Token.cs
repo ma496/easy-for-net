@@ -5,6 +5,7 @@ namespace Backend.Features.Identity.Core.Entities;
 /// <summary>
 /// A short-lived, single-use token (e.g., email-verification or password-reset) issued to a <see cref="User"/>.
 /// </summary>
+[NotAudited("Single-use account tokens. What they are used for is the event, not the token.")]
 public class Token : AuditableEntity<Guid>
 {
     public string Value { get; set; } = null!;

@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using Backend.ShareData.Entities;
 using Backend.ShareData.Entities.Base;
+using Backend.Features.Audit.Core.Entities;
 using Backend.Features.FileManagement.Core.Entities;
 using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Entities;
@@ -69,6 +70,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options,
 
     // Settings
     public DbSet<SettingValue> SettingValues => Set<SettingValue>();
+
+    // Audit
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
     /// <summary>
     /// Gets the tenant the <c>Tenant</c> query filter restricts to. The filter reads this property
@@ -254,6 +258,20 @@ public class AppDbContext(DbContextOptions<AppDbContext> options,
         return await base.SaveChangesAsync(cancellationToken);
     }
 
+    /// <inheritdoc />
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        RefuseAuditLogChanges();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    /// <inheritdoc />
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        RefuseAuditLogChanges();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
     private void NormalizeProperties()
     {
         var entries = ChangeTracker
@@ -400,14 +418,29 @@ public class AppDbContext(DbContextOptions<AppDbContext> options,
         }
     }
 
+    /// <summary>
+    /// Refuses to update or delete an audit entry. It is checked in the overloads every save goes
+    /// through, so no way of saving gets around it.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">An existing audit entry was changed or removed.</exception>
+    private void RefuseAuditLogChanges()
+    {
+        if (ChangeTracker.Entries<AuditLog>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
+        {
+            throw new InvalidOperationException("The audit log is append-only: an entry cannot be updated or deleted.");
+        }
+    }
+
     private void ApplySoftDeleteRules()
     {
+        var currentUserId = currentUserService.GetCurrentUserId();
         foreach (var entry in ChangeTracker.Entries<ISoftDelete>()
                                          .Where(e => e.State == EntityState.Deleted))
         {
             entry.State = EntityState.Modified;
             entry.Entity.IsDeleted = true;
             entry.Entity.DeletedAt = DateTime.UtcNow;
+            entry.Entity.DeletedBy = currentUserId;
         }
     }
 }

@@ -67,8 +67,11 @@ public class TenantMembershipQuery(AppDbContext dbContext) : ITenantMembershipQu
     /// that a removed membership answers nothing.
     /// </summary>
     /// <returns>A composable query over the membership rows.</returns>
+    /// <remarks>
+    /// There is deliberately no <c>AsNoTracking()</c>: it would apply to the whole query this is composed
+    /// into, so an account read to be edited would come back untracked, and a role taken from it would
+    /// not be deleted. The identifiers answered here are never tracked anyway.
+    /// </remarks>
     private IQueryable<TenantMembership> LiveMemberships()
-        => dbContext.TenantMemberships
-            .AsNoTracking()
-            .AcrossAllTenants();
+        => dbContext.TenantMemberships.AcrossAllTenants();
 }

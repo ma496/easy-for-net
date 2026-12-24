@@ -3,6 +3,7 @@
 /// <summary>
 /// Centralized string constants for the claim type names used by the identity system.
 /// </summary>
+[AllowOutside]
 public static class ClaimConstants
 {
     public const string Permission = "permission";
