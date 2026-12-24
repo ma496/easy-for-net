@@ -195,7 +195,8 @@ unbound one is inherited like any other property.
 
 Mark a property `[PlatformSetting]` when it decides something about the whole platform rather than about
 one tenant — `General.IsSignupEnabled` is the model: sign-up happens before any tenant exists, so only
-the platform's value can matter.
+the platform's value can matter. `AuditLog.RetentionDays` is another: a tenant that could shorten it could
+erase its own history.
 
 ```csharp
 [PlatformSetting]
@@ -241,6 +242,8 @@ var invoicing = await settingProvider.GetAsync<InvoicingSettings>(tenantId, canc
   checked, as sign-in does (and refresh and tenant switch, which are not anonymous, do too).
 - Values are read from the database on the first read of a setting in a request or job and reused for
   the rest of it; the next request sees whatever was saved in between.
+- Only a save is validated: a stored value changed in the database is resolved as it stands. Code that
+  destroys something on the strength of a setting holds it to its limits again (`AuditRetentionService`).
 - A value decided when a session is created (sign-in, refresh) is read at that moment; a later change
   reaches the session only when it is next replaced, because settings revoke nothing.
 
@@ -269,13 +272,17 @@ slice in `store/api/settings`. It renders **one tab per setting it knows**, in a
 and ignores a setting the API declares that it does not — so a new setting is reachable over the API
 at once but appears on the screen only when it is given a card. A tab whose setting the API does not
 declare is not shown, and a `?tab=` naming one falls back to the first tab. Every panel stays mounted
-(the inactive ones `hidden`), so a half-edited form keeps its edits across a tab change:
+(the inactive ones `hidden`), so a half-edited form keeps its edits across a tab change. The General tab
+holds two cards, General and Audit log (`audit-log-settings-card.tsx`); a small setting joins them there
+as a card with no tab of its own. The Audit log card is platform-only as a whole, so inside a tenant it
+is not rendered at all. To give a setting a card:
 
 1. the name in `SettingName` and a typed view model in `settings-dtos.ts`, and a `to<Name>Settings`
    mapper in `settings-mappers.ts` that returns `null` when a property is missing;
 2. the form values, sources and submit shape in `_components/settings-form.ts`, with tests beside it;
 3. a `<name>-settings-card.tsx` built from `settings-card-parts.tsx`, rendered by `settings-manager.tsx`
-   — its tab added to `SETTINGS_TABS`, `TAB_ICONS`, `TAB_DEFAULT_LABELS` and the `panels` map;
+   — its tab added to `SETTINGS_TABS`, `TAB_ICONS`, `TAB_DEFAULT_LABELS` and the `panels` map, or the
+   card added to the `general` panel; either way it joins the "No settings are available" check;
 4. labels and help text under `page.settings.<name>`, and the tab label as `page.settings.<name>.title`,
    in every resource file (see `localization`).
 

@@ -296,6 +296,7 @@
       "emailSmtpServerRequired": "An SMTP server is required.",
       "emailSmtpServerNotAllowed": "This SMTP server is not allowed: it is, or resolves to, a local or private network address. Use the public address of your mail provider.",
       "emailSmtpPortInvalid": "The SMTP port must be between 1 and 65535.",
+      "auditLogRetentionInvalid": "The audit log must be kept for between 30 and 3650 days.",
       "emailSenderEmailInvalid": "The sender email must be a valid email address.",
       "fileTypeNotAllowed": "This type of file cannot be uploaded.",
       "profileImageInvalid": "This image cannot be used as your profile picture. Upload a picture of your own.",
@@ -854,6 +855,14 @@
         "invalid": "“${ext}” is not a valid extension. Use letters and digits only.",
         "denied": "“${ext}” can never be allowed, because browsers can run it as a page or script.",
         "emptyWarning": "No file types are allowed. Every upload will be refused."
+      },
+      "auditLog": {
+        "title": "Audit log",
+        "description": "How long the record of who changed what, and of every sign-in, is kept. Applies to the platform and every tenant.",
+        "retentionDays": "Keep entries for (days)",
+        "retentionDaysHelp": "Older entries are permanently deleted once a day. If you shorten this, entries past the new limit are deleted at the next daily run.",
+        "retentionDaysInvalid": "Enter a whole number between 30 and 3650",
+        "resetConfirm": "The period set here will be removed, and the default will apply instead. If the default is shorter, entries past it are permanently deleted at the next daily run."
       }
     },
     "confirmEmailChange": {

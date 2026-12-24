@@ -247,6 +247,7 @@
       "signupDisabled": "Les inscriptions sont fermées. Demandez un compte à un administrateur.",
       "emailSmtpServerRequired": "Un serveur SMTP est requis.",
       "emailSmtpPortInvalid": "Le port SMTP doit être compris entre 1 et 65535.",
+      "auditLogRetentionInvalid": "Le journal d'audit doit être conservé entre 30 et 3650 jours.",
       "emailSenderEmailInvalid": "L'adresse de l'expéditeur doit être une adresse e-mail valide.",
       "fileTypeNotAllowed": "Ce type de fichier ne peut pas être téléversé.",
       "profileImageInvalid": "Cette image ne peut pas servir de photo de profil. Téléversez votre propre image.",
@@ -590,7 +591,7 @@
       "discard": "Annuler les modifications",
       "resetTitle": "Réinitialiser les paramètres ${setting} ?",
       "resetConfirmButton": "Oui, réinitialiser",
-      "resetSuccess": "Paramètres ${setting} rétablis aux valeurs héritées",
+      "resetSuccess": "Paramètres ${setting} rétablis aux valeurs par défaut",
       "saveSuccess": "Paramètres ${setting} enregistrés",
       "general": {
         "title": "Général",
@@ -631,6 +632,14 @@
         "invalid": "« ${ext} » n’est pas une extension valide. Utilisez uniquement des lettres et des chiffres.",
         "denied": "« ${ext} » ne peut jamais être autorisé, car les navigateurs peuvent l’exécuter comme une page ou un script.",
         "emptyWarning": "Aucun type de fichier n’est autorisé. Tout téléversement sera refusé."
+      },
+      "auditLog": {
+        "title": "Journal d'audit",
+        "description": "Durée de conservation de l'historique des modifications, avec leur auteur, et de chaque connexion.",
+        "retentionDays": "Conserver les entrées pendant (jours)",
+        "retentionDaysHelp": "Les entrées plus anciennes sont supprimées définitivement une fois par jour. Si vous réduisez cette durée, les entrées qui dépassent la nouvelle limite seront supprimées lors de la prochaine exécution quotidienne.",
+        "retentionDaysInvalid": "Saisissez un nombre entier compris entre 30 et 3650",
+        "resetConfirm": "La durée définie ici sera supprimée et la durée par défaut s'appliquera à la place. Si la durée par défaut est plus courte, les entrées qui la dépassent seront supprimées définitivement lors de la prochaine exécution quotidienne."
       },
       "seo": {
         "title": "SEO",

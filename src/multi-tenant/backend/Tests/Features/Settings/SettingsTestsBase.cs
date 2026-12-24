@@ -15,9 +15,10 @@ namespace Backend.Tests.Features.Settings;
 /// </summary>
 /// <remarks>
 /// The platform rows written here are of <see cref="ProbeSettings"/>, which exists only in the test host
-/// and which nothing in the application reads, and of <c>Email</c>, which only a sending email job reads -
-/// and no Hangfire worker runs under Testing, so the only jobs that ever send are the ones this suite runs
-/// itself. Neither can change what another class's requests do.
+/// and which nothing in the application reads, and of <c>Email</c> and <c>AuditLog</c>, which only the
+/// sending email job and the audit retention job read - and no Hangfire worker runs under Testing, so the
+/// only jobs that ever run are the ones this suite runs itself. None can change what another class's
+/// requests do.
 /// No test writes a platform <c>General</c> row that changes behaviour - one holding only default values
 /// at most: the accounts the suite creates are unverified, so a platform row requiring verification would
 /// refuse sign-ins across the whole suite while it stood, and one opening sign-up would let through the

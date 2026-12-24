@@ -296,6 +296,7 @@
       "emailSmtpServerRequired": "Se requiere un servidor SMTP.",
       "emailSmtpServerNotAllowed": "Este servidor SMTP no está permitido: es, o se resuelve en, una dirección de red local o privada. Usa la dirección pública de tu proveedor de correo.",
       "emailSmtpPortInvalid": "El puerto SMTP debe estar entre 1 y 65535.",
+      "auditLogRetentionInvalid": "El registro de auditoría debe conservarse entre 30 y 3650 días.",
       "emailSenderEmailInvalid": "El correo del remitente debe ser una dirección de correo electrónico válida.",
       "fileTypeNotAllowed": "Este tipo de archivo no se puede subir.",
       "profileImageInvalid": "Esta imagen no se puede usar como tu foto de perfil. Sube una imagen propia.",
@@ -854,6 +855,14 @@
         "invalid": "“${ext}” no es una extensión válida. Usa solo letras y dígitos.",
         "denied": "“${ext}” nunca se puede permitir, porque los navegadores pueden ejecutarlo como página o script.",
         "emptyWarning": "No se permite ningún tipo de archivo. Se rechazará cualquier subida."
+      },
+      "auditLog": {
+        "title": "Registro de auditoría",
+        "description": "Cuánto tiempo se conserva el registro de quién cambió qué y de cada inicio de sesión. Se aplica a la plataforma y a todos los inquilinos.",
+        "retentionDays": "Conservar las entradas durante (días)",
+        "retentionDaysHelp": "Las entradas más antiguas se eliminan definitivamente una vez al día. Si acorta este plazo, las entradas que superen el nuevo límite se eliminarán en la próxima ejecución diaria.",
+        "retentionDaysInvalid": "Introduzca un número entero entre 30 y 3650",
+        "resetConfirm": "Se eliminará el plazo definido aquí y se aplicará en su lugar el predeterminado. Si el predeterminado es más corto, las entradas que lo superen se eliminarán definitivamente en la próxima ejecución diaria."
       }
     },
     "confirmEmailChange": {

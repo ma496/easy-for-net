@@ -8,8 +8,9 @@ import { SettingName, SettingSource, useSettingDeleteMutation } from '@/store/ap
  * The Reset to inherited action of one setting card: confirms in the wording of the scope being
  * edited, removes that scope's overrides, and hands over to `onReset` - which refetches and remounts
  * the card - once the API has accepted it. A refusal is shown in an alert and leaves the card as it is.
+ * `confirmText` replaces the confirmation's text for a card whose reset does more than change a value.
  */
-export const useSettingReset = (name: SettingName, settingTitle: string, ownSource: SettingSource, onReset: () => Promise<void>) => {
+export const useSettingReset = (name: SettingName, settingTitle: string, ownSource: SettingSource, onReset: () => Promise<void>, confirmText?: string) => {
   const { t } = useTranslation()
   const [deleteSetting, { isLoading: isResetting }] = useSettingDeleteMutation()
 
@@ -17,9 +18,10 @@ export const useSettingReset = (name: SettingName, settingTitle: string, ownSour
     const confirmed = await confirmDeleteAlert({
       titleText: t('page.settings.resetTitle', { setting: settingTitle }) || `Reset ${settingTitle} settings?`,
       text:
-        ownSource === SettingSource.Tenant
+        confirmText ??
+        (ownSource === SettingSource.Tenant
           ? t('page.settings.resetConfirmTenant', { setting: settingTitle }) || `This tenant's own ${settingTitle} settings will be removed, and the platform's values will apply instead.`
-          : t('page.settings.resetConfirmPlatform', { setting: settingTitle }) || `The platform's own ${settingTitle} settings will be removed, and the defaults will apply instead. Tenants that set their own values keep them.`,
+          : t('page.settings.resetConfirmPlatform', { setting: settingTitle }) || `The platform's own ${settingTitle} settings will be removed, and the defaults will apply instead. Tenants that set their own values keep them.`),
       confirmButtonText: t('page.settings.resetConfirmButton') || 'Yes, reset',
     })
     if (!confirmed.isConfirmed) return

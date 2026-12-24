@@ -1,4 +1,5 @@
 import {
+  AuditLogSettingsDto,
   EmailSettingsDto,
   FilesSettingsDto,
   SecretSettingState,
@@ -56,4 +57,10 @@ export const toEmailSettings = (dto: SettingDto): EmailSettingsDto | null => {
 export const toFilesSettings = (dto: SettingDto): FilesSettingsDto | null => {
   const allowedExtensions = read(dto, 'allowedExtensions', asStringArray)
   return allowedExtensions ? { allowedExtensions } : null
+}
+
+/** The `AuditLog` setting as a typed view model, or `null` when the response lacks its property. */
+export const toAuditLogSettings = (dto: SettingDto): AuditLogSettingsDto | null => {
+  const retentionDays = read(dto, 'retentionDays', asNumber)
+  return retentionDays ? { retentionDays } : null
 }

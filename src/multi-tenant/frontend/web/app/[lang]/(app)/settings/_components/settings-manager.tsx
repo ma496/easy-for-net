@@ -8,9 +8,10 @@ import { useAppSelector } from '@/store/hooks'
 import { isAllowed } from '@/lib/utils'
 import { ApiErrorMessages, Loader, Tabs, type TabItem } from '@/components/ui'
 import { Allow } from '@/allow'
-import { findSetting, SettingName, toEmailSettings, toFilesSettings, toGeneralSettings, useSettingListQuery } from '@/store/api/settings'
+import { findSetting, SettingName, toAuditLogSettings, toEmailSettings, toFilesSettings, toGeneralSettings, useSettingListQuery } from '@/store/api/settings'
 import { ownSourceOf } from './settings-form'
 import { GeneralSettingsCard } from './general-settings-card'
+import { AuditLogSettingsCard } from './audit-log-settings-card'
 import { EmailSettingsCard } from './email-settings-card'
 import { FilesSettingsCard } from './files-settings-card'
 
@@ -81,12 +82,15 @@ export const SettingsManager = () => {
 
     const generalDto = findSetting(data.items, SettingName.General)
     const general = generalDto ? toGeneralSettings(generalDto) : null
+    const auditLogDto = findSetting(data.items, SettingName.AuditLog)
+    // Platform-only: a tenant can neither see nor override how long the log is kept.
+    const auditLog = ownSource === 'platform' && auditLogDto ? toAuditLogSettings(auditLogDto) : null
     const emailDto = findSetting(data.items, SettingName.Email)
     const email = emailDto ? toEmailSettings(emailDto) : null
     const filesDto = findSetting(data.items, SettingName.Files)
     const files = filesDto ? toFilesSettings(filesDto) : null
 
-    if (!general && !email && !files) {
+    if (!general && !auditLog && !email && !files) {
       return (
         <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-border bg-surface px-6 py-14 text-center shadow-xs">
           <span className="grid size-12 place-content-center rounded-xl bg-surface-2 text-muted-foreground">
@@ -99,9 +103,14 @@ export const SettingsManager = () => {
 
     const panels: { [name in SettingsTab]?: ReactNode } = {
       // General holds the small settings that need no tab of their own; add further cards here.
-      general: general && (
+      general: (general || auditLog) && (
         <div className="flex flex-col gap-6">
-          <GeneralSettingsCard key={`${SettingName.General}:${resetKeys.General ?? 0}`} settings={general} ownSource={ownSource} canUpdate={canUpdate} onReset={remountAfterReset(SettingName.General)} />
+          {general && (
+            <GeneralSettingsCard key={`${SettingName.General}:${resetKeys.General ?? 0}`} settings={general} ownSource={ownSource} canUpdate={canUpdate} onReset={remountAfterReset(SettingName.General)} />
+          )}
+          {auditLog && (
+            <AuditLogSettingsCard key={`${SettingName.AuditLog}:${resetKeys.AuditLog ?? 0}`} settings={auditLog} ownSource={ownSource} canUpdate={canUpdate} onReset={remountAfterReset(SettingName.AuditLog)} />
+          )}
         </div>
       ),
       email: email && (

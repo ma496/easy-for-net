@@ -16,6 +16,7 @@ export const SettingName = {
   General: 'General',
   Email: 'Email',
   Files: 'Files',
+  AuditLog: 'AuditLog',
   Seo: 'Seo',
 } as const
 
@@ -107,6 +108,12 @@ export interface SeoSettingsDto {
   allowIndexing: SettingValueWithSource<boolean>
   /** Extra `robots.txt` lines, one per line. */
   robotsExtra: SettingValueWithSource<string>
+}
+
+/** The `AuditLog` setting, typed. */
+export interface AuditLogSettingsDto {
+  /** How many days an audit entry is kept before it is deleted for good. */
+  retentionDays: SettingValueWithSource<number>
 }
 
 /** The `Files` setting, typed: the extensions an upload may have, lowercase with no dot. */

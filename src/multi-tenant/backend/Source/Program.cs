@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text.Json.Serialization;
 using Backend.External.Email;
 using Backend.External.Network;
+using Backend.Features.Audit.Core;
 using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Sessions;
 using Backend.Features.Localization.Core;
@@ -422,6 +423,7 @@ using (app.Services.CreateScope())
     RecurringJob.AddOrUpdate<IAuthTokenCleanService>("delete-expired-auth-tokens", service => service.DeleteExpiredTokensAsync(), Cron.Daily);
     RecurringJob.AddOrUpdate<ITokenCleanService>("delete-expired-tokens", service => service.DeleteExpiredTokensAsync(), Cron.Daily);
     RecurringJob.AddOrUpdate<INotificationRetentionService>("delete-expired-notifications", service => service.DeleteExpiredAsync(CancellationToken.None), Cron.Daily);
+    RecurringJob.AddOrUpdate<IAuditRetentionService>("delete-expired-audit-entries", service => service.DeleteExpiredAsync(CancellationToken.None), Cron.Daily);
 }
 
 app.Run();

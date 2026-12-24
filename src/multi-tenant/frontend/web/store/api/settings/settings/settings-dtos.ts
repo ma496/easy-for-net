@@ -18,6 +18,7 @@ export const SettingName = {
   General: 'General',
   Email: 'Email',
   Files: 'Files',
+  AuditLog: 'AuditLog',
 } as const
 
 /** A registered setting name. */
@@ -94,6 +95,12 @@ export interface EmailSettingsDto {
   smtpPassword: SecretSettingState
   senderEmail: SettingValueWithSource<string>
   senderName: SettingValueWithSource<string>
+}
+
+/** The `AuditLog` setting, typed. */
+export interface AuditLogSettingsDto {
+  /** Platform-only: how many days an audit entry is kept before it is deleted for good. */
+  retentionDays: SettingValueWithSource<number>
 }
 
 /** The `Files` setting, typed: the extensions an upload may have, lowercase with no dot. */

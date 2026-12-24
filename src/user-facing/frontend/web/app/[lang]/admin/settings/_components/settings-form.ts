@@ -1,4 +1,4 @@
-import type { EmailSettingsDto, FilesSettingsDto, SettingSource, GeneralSettingsDto, SeoSettingsDto } from '@/store/api/settings'
+import type { AuditLogSettingsDto, EmailSettingsDto, FilesSettingsDto, SettingSource, GeneralSettingsDto, SeoSettingsDto } from '@/store/api/settings'
 
 /** How a property's value reads to the administrator on this screen: set here, or the default. */
 export type SourceMarker = 'own' | 'default'
@@ -316,3 +316,32 @@ export const buildFilesUpdateValues = (settings: FilesSettingsDto, initial: File
   inOverrideSet(settings.allowedExtensions.source, !sameExtensions(current.allowedExtensions, initial.allowedExtensions))
     ? { allowedExtensions: [...current.allowedExtensions] }
     : {}
+
+/** The shortest and longest period the API accepts for the audit log, in days (`AuditLogSettings` on the API). */
+export const MIN_RETENTION_DAYS = 30
+export const MAX_RETENTION_DAYS = 3650
+
+/** The sources of every property of the `AuditLog` setting. */
+export const auditLogSources = (settings: AuditLogSettingsDto): SettingSource[] => [settings.retentionDays.source]
+
+/**
+ * The Audit log card's form values. The period is a number from the start, as the number input hands
+ * Formik one once typed (or `''` when emptied), so retyping the original leaves the form unedited.
+ */
+export interface AuditLogFormValues {
+  retentionDays: number | ''
+}
+
+/** The Audit log form seeded from the resolved setting. */
+export const auditLogFormValues = (settings: AuditLogSettingsDto): AuditLogFormValues => ({ retentionDays: settings.retentionDays.value })
+
+/** Whether the period is a whole number of days the API will accept. */
+export const isValidRetentionDays = (value: number | '' | null | undefined): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= MIN_RETENTION_DAYS && value <= MAX_RETENTION_DAYS
+
+/** The `PUT /settings/AuditLog` values: what the site overrides. */
+export type AuditLogUpdateValues = { retentionDays?: number }
+
+/** The `PUT` body for the Audit log card. An emptied period is never sent - the card's validation refuses it first. */
+export const buildAuditLogUpdateValues = (settings: AuditLogSettingsDto, initial: AuditLogFormValues, current: AuditLogFormValues): AuditLogUpdateValues =>
+  current.retentionDays !== '' && inOverrideSet(settings.retentionDays.source, current.retentionDays !== initial.retentionDays) ? { retentionDays: current.retentionDays } : {}

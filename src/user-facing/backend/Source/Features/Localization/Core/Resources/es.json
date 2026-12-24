@@ -247,6 +247,7 @@
       "signupDisabled": "El registro está desactivado. Pide una cuenta a un administrador.",
       "emailSmtpServerRequired": "Se requiere un servidor SMTP.",
       "emailSmtpPortInvalid": "El puerto SMTP debe estar entre 1 y 65535.",
+      "auditLogRetentionInvalid": "El registro de auditoría debe conservarse entre 30 y 3650 días.",
       "emailSenderEmailInvalid": "El correo del remitente debe ser una dirección de correo electrónico válida.",
       "fileTypeNotAllowed": "Este tipo de archivo no se puede subir.",
       "profileImageInvalid": "Esta imagen no se puede usar como tu foto de perfil. Sube una imagen propia.",
@@ -590,7 +591,7 @@
       "discard": "Descartar cambios",
       "resetTitle": "¿Restablecer la configuración de ${setting}?",
       "resetConfirmButton": "Sí, restablecer",
-      "resetSuccess": "Configuración de ${setting} restablecida a los valores heredados",
+      "resetSuccess": "Configuración de ${setting} restablecida a los valores predeterminados",
       "saveSuccess": "Configuración de ${setting} guardada",
       "general": {
         "title": "General",
@@ -631,6 +632,14 @@
         "invalid": "“${ext}” no es una extensión válida. Usa solo letras y dígitos.",
         "denied": "“${ext}” nunca se puede permitir, porque los navegadores pueden ejecutarlo como página o script.",
         "emptyWarning": "No se permite ningún tipo de archivo. Se rechazará cualquier subida."
+      },
+      "auditLog": {
+        "title": "Registro de auditoría",
+        "description": "Cuánto tiempo se conserva el registro de quién cambió qué y de cada inicio de sesión.",
+        "retentionDays": "Conservar las entradas durante (días)",
+        "retentionDaysHelp": "Las entradas más antiguas se eliminan definitivamente una vez al día. Si acorta este plazo, las entradas que superen el nuevo límite se eliminarán en la próxima ejecución diaria.",
+        "retentionDaysInvalid": "Introduzca un número entero entre 30 y 3650",
+        "resetConfirm": "Se eliminará el plazo definido aquí y se aplicará en su lugar el predeterminado. Si el predeterminado es más corto, las entradas que lo superen se eliminarán definitivamente en la próxima ejecución diaria."
       },
       "seo": {
         "title": "SEO",

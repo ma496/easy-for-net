@@ -13,5 +13,6 @@ export type {
   GeneralSettingsDto,
   EmailSettingsDto,
   FilesSettingsDto,
+  AuditLogSettingsDto,
 } from './settings/settings-dtos'
-export { findSetting, toGeneralSettings, toEmailSettings, toFilesSettings } from './settings/settings-mappers'
+export { findSetting, toGeneralSettings, toEmailSettings, toFilesSettings, toAuditLogSettings } from './settings/settings-mappers'

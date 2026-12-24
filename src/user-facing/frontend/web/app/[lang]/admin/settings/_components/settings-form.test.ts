@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import type { EmailSettingsDto, FilesSettingsDto, SettingSource, GeneralSettingsDto, SeoSettingsDto } from '@/store/api/settings'
+import type { AuditLogSettingsDto, EmailSettingsDto, FilesSettingsDto, SettingSource, GeneralSettingsDto, SeoSettingsDto } from '@/store/api/settings'
 import {
   addExtensions,
+  auditLogFormValues,
+  auditLogSources,
+  buildAuditLogUpdateValues,
   buildEmailUpdateValues,
   buildFilesUpdateValues,
   DENIED_EXTENSIONS,
@@ -16,6 +19,7 @@ import {
   emailSources,
   hasOwnOverride,
   isValidPort,
+  isValidRetentionDays,
   isValidSiteUrl,
   isValidTitleTemplate,
   markerOf,
@@ -335,5 +339,58 @@ describe('mergePendingExtensions', () => {
       ],
       remainder: '.SVG, a.b',
     })
+  })
+})
+
+const auditLogSettings = (retentionDays = 180, source: SettingSource = 'default'): AuditLogSettingsDto => ({ retentionDays: { value: retentionDays, source } })
+
+describe('auditLogFormValues', () => {
+  it('seeds the period as a number, the shape the number input hands back', () => {
+    expect(auditLogFormValues(auditLogSettings(90))).toEqual({ retentionDays: 90 })
+  })
+})
+
+describe('auditLogSources', () => {
+  it('marks the card customized only when the period is set here', () => {
+    expect(hasOwnOverride(auditLogSources(auditLogSettings(90, 'override')))).toBe(true)
+    expect(hasOwnOverride(auditLogSources(auditLogSettings()))).toBe(false)
+  })
+})
+
+describe('isValidRetentionDays', () => {
+  it.each([30, 180, 3650])('accepts %s', (value) => {
+    expect(isValidRetentionDays(value)).toBe(true)
+  })
+
+  it.each(['' as const, 0, -30, 29, 3651, 90.5, NaN, null, undefined])('refuses %s', (value) => {
+    expect(isValidRetentionDays(value)).toBe(false)
+  })
+})
+
+describe('buildAuditLogUpdateValues', () => {
+  it('sends nothing when the period is the default and untouched', () => {
+    const settings = auditLogSettings()
+    const values = auditLogFormValues(settings)
+
+    expect(buildAuditLogUpdateValues(settings, values, values)).toEqual({})
+  })
+
+  it('sends a changed period as a number', () => {
+    const settings = auditLogSettings()
+
+    expect(buildAuditLogUpdateValues(settings, auditLogFormValues(settings), { retentionDays: 90 })).toEqual({ retentionDays: 90 })
+  })
+
+  it('keeps an untouched period that is already set here', () => {
+    const settings = auditLogSettings(90, 'override')
+    const values = auditLogFormValues(settings)
+
+    expect(buildAuditLogUpdateValues(settings, values, values)).toEqual({ retentionDays: 90 })
+  })
+
+  it('never sends an emptied period', () => {
+    const settings = auditLogSettings(90, 'override')
+
+    expect(buildAuditLogUpdateValues(settings, auditLogFormValues(settings), { retentionDays: '' })).toEqual({})
   })
 })

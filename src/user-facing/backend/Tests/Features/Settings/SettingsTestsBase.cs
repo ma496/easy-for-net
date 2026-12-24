@@ -13,9 +13,9 @@ namespace Backend.Tests.Features.Settings;
 /// </summary>
 /// <remarks>
 /// The rows written here are of <see cref="ProbeSettings"/>, which exists only in the test host and which
-/// nothing in the application reads, of <c>Email</c>, which only a sending email job reads - and no
-/// Hangfire worker runs under Testing, so the only jobs that ever send are the ones this suite runs
-/// itself - and of <c>Seo</c>, which only the public SEO endpoints read. None can change what another
+/// nothing in the application reads, of <c>Email</c> and <c>AuditLog</c>, which only the sending email job
+/// and the audit retention job read - and no Hangfire worker runs under Testing, so the only jobs that
+/// ever run are the ones this suite runs itself - and of <c>Seo</c>, which only the public SEO endpoints read. None can change what another
 /// class's requests do. No test writes a <c>General</c> row that changes behaviour: the accounts the
 /// suite creates are unverified, so a row requiring verification would refuse sign-ins across the whole
 /// suite while it stood. What a <c>General</c> override does is shown through <see cref="SettingOverlays"/>

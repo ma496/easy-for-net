@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 namespace Backend.Features.Audit;
 
 /// <summary>
-/// Feature module that registers the audit log's recording with the DI container.
+/// Feature module that registers the audit log's recording and retention with the DI container.
 /// </summary>
 [BypassNoDirectUse]
 public class AuditFeature : IFeature
@@ -25,5 +25,6 @@ public class AuditFeature : IFeature
 
         services.AddSingleton<AuditEventScopes>();
         services.AddScoped<IAuditRecorder, AuditRecorder>();
+        services.AddScoped<IAuditRetentionService, AuditRetentionService>();
     }
 }

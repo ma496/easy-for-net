@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SettingDto, SettingPropertyDto } from './settings-dtos'
-import { findSetting, toEmailSettings, toFilesSettings, toGeneralSettings, toSeoSettings } from './settings-mappers'
+import { findSetting, toAuditLogSettings, toEmailSettings, toFilesSettings, toGeneralSettings, toSeoSettings } from './settings-mappers'
 
 const property = (overrides: Partial<SettingPropertyDto> & Pick<SettingPropertyDto, 'name'>): SettingPropertyDto => ({
   value: null,
@@ -128,5 +128,17 @@ describe('toFilesSettings', () => {
 
   it('answers null when the property is missing', () => {
     expect(toFilesSettings({ name: 'Files', properties: [] })).toBeNull()
+  })
+})
+
+describe('toAuditLogSettings', () => {
+  it('reads the period as a number with its source', () => {
+    const dto: SettingDto = { name: 'AuditLog', properties: [property({ name: 'retentionDays', value: 90, source: 'override' })] }
+
+    expect(toAuditLogSettings(dto)).toEqual({ retentionDays: { value: 90, source: 'override' } })
+  })
+
+  it('answers null when the property is missing', () => {
+    expect(toAuditLogSettings({ name: 'AuditLog', properties: [] })).toBeNull()
   })
 })

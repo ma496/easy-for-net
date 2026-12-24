@@ -247,6 +247,7 @@
       "signupDisabled": "注册已关闭。请向管理员申请账户。",
       "emailSmtpServerRequired": "必须提供 SMTP 服务器。",
       "emailSmtpPortInvalid": "SMTP 端口必须介于 1 到 65535 之间。",
+      "auditLogRetentionInvalid": "审计日志的保留时间必须介于 30 到 3650 天之间。",
       "emailSenderEmailInvalid": "发件人邮箱必须是有效的电子邮件地址。",
       "fileTypeNotAllowed": "无法上传此类型的文件。",
       "profileImageInvalid": "此图片不能用作您的头像。请上传您自己的图片。",
@@ -590,7 +591,7 @@
       "discard": "放弃更改",
       "resetTitle": "重置 ${setting} 设置？",
       "resetConfirmButton": "是，重置",
-      "resetSuccess": "${setting} 设置已重置为继承值",
+      "resetSuccess": "${setting} 设置已重置为默认值",
       "saveSuccess": "${setting} 设置已保存",
       "general": {
         "title": "常规",
@@ -631,6 +632,14 @@
         "invalid": "“${ext}”不是有效的扩展名。只能使用字母和数字。",
         "denied": "“${ext}”永远不能允许，因为浏览器可能将其作为页面或脚本运行。",
         "emptyWarning": "不允许任何文件类型。所有上传都将被拒绝。"
+      },
+      "auditLog": {
+        "title": "审计日志",
+        "description": "谁更改了什么以及每次登录的记录保留多长时间。",
+        "retentionDays": "条目保留时间（天）",
+        "retentionDaysHelp": "系统每天会永久删除一次更早的条目。如果缩短此期限，超出新期限的条目将在下一次每日清理时被删除。",
+        "retentionDaysInvalid": "请输入 30 到 3650 之间的整数",
+        "resetConfirm": "此处设置的期限将被移除，改为应用默认期限。如果默认期限更短，超出该期限的条目将在下一次每日清理时被永久删除。"
       },
       "seo": {
         "title": "SEO",
