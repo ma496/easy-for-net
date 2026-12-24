@@ -111,11 +111,31 @@ public class UserService(AppDbContext dbContext,
         var isValid = passwordHasher.VerifyPassword(user.PasswordHash, password);
         if (isValid && passwordHasher.NeedsRehash(user.PasswordHash))
         {
-            user.PasswordHash = passwordHasher.HashPassword(password);
-            await dbContext.SaveChangesAsync();
+            await UpgradeHashAsync(user, passwordHasher.HashPassword(password));
         }
 
         return isValid;
+    }
+
+    /// <summary>
+    /// Stores the same password under a stronger hash. Written in SQL, past the audit log, because the password
+    /// has not changed; and only over the hash just verified, so that it cannot undo a change of password
+    /// made meanwhile.
+    /// </summary>
+    private async Task UpgradeHashAsync(User user, string upgradedHash)
+    {
+        var verifiedHash = user.PasswordHash;
+        var upgraded = await dbContext.Users
+            .Where(u => u.Id == user.Id && u.PasswordHash == verifiedHash)
+            .ExecuteUpdateAsync(set => set.SetProperty(u => u.PasswordHash, upgradedHash));
+        if (upgraded == 1)
+        {
+            // The loaded row follows, as already stored, so that a later save neither writes nor records it.
+            var property = dbContext.Entry(user).Property(u => u.PasswordHash);
+            property.OriginalValue = upgradedHash;
+            property.CurrentValue = upgradedHash;
+            property.IsModified = false;
+        }
     }
 
     public async Task AssignRoleAsync(Guid userId, Guid roleId)

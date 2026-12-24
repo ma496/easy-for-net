@@ -1,4 +1,5 @@
 using Backend.External.Email;
+using Backend.Features.Audit.Core;
 using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Entities;
 using Backend.Features.Settings.Core;
@@ -27,7 +28,8 @@ sealed class SignupEndpoint(IUserService userService,
                             IOptions<WebSetting> webSetting,
                             ISettingProvider settingProvider,
                             AppDbContext dbContext,
-                            EmailAddressRateLimiter emailAddressRateLimiter)
+                            EmailAddressRateLimiter emailAddressRateLimiter,
+                            IAuditRecorder auditRecorder)
     : Endpoint<SignupRequest, SignupResponse>
 {
     public override void Configure()
@@ -95,7 +97,10 @@ sealed class SignupEndpoint(IUserService userService,
             user.UserRoles.Add(new UserRole { RoleId = roleId });
         }
 
-        await userService.CreateAsync(user, request.Password);
+        using (auditRecorder.BeginEvent(user, AuditAction.SignedUp))
+        {
+            await userService.CreateAsync(user, request.Password);
+        }
 
         await transaction.CommitAsync(cancellationToken);
 

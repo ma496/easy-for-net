@@ -5,6 +5,7 @@ using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Sessions;
 using Backend.Features.Settings.Core;
 using Backend.Features.Tenancy.Core.Hosting;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Backend.Tests.Fakes;
 
@@ -31,6 +32,8 @@ public static class TestDoubles
         services.AddSingleton<FakeHostAddressResolver>();
         services.AddSingleton<IHostAddressResolver>(provider => provider.GetRequiredService<FakeHostAddressResolver>());
         services.AddSessionStoreFaults();
+        services.AddSingleton<AuditWriteFaults>();
+        services.AddSingleton<IInterceptor>(provider => provider.GetRequiredService<AuditWriteFaults>());
         services.AddSingleton<SessionEndedHandlerFaults>();
         services.AddSingleton<ISessionEndedHandler, FaultingSessionEndedHandler>();
         services.AddSingleton<ISettingDefinitionProvider, ProbeSettingsProvider>();

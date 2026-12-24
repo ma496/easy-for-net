@@ -1,3 +1,4 @@
+using Backend.Features.Audit.Core;
 using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Entities;
 using Backend.Features.Identity.Core.Sessions;
@@ -18,6 +19,7 @@ sealed class ResetPasswordEndpoint(ITokenService tokenService,
                                    IPasswordHasher passwordHasher,
                                    ISessionRevocationService sessionRevocationService,
                                    IAccountLockoutService accountLockoutService,
+                                   IAuditRecorder auditRecorder,
                                    AppDbContext dbContext)
     : Endpoint<ResetPasswordRequest>
 {
@@ -50,7 +52,11 @@ sealed class ResetPasswordEndpoint(ITokenService tokenService,
         user.SecurityStamp = Guid.NewGuid();
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        await userService.UpdateAsync(user);
+        using (auditRecorder.BeginEvent(user, AuditAction.PasswordReset))
+        {
+            await userService.UpdateAsync(user);
+        }
+
         if (!await tokenService.UseTokenAsync(token, cancellationToken))
         {
             this.ThrowError(ErrorCodes.InvalidToken);

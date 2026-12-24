@@ -59,6 +59,12 @@ narrowed, and that each new or changed hook rule has its block case and allow ca
 7. **Input from outside.** Anything from a request, an upload or a third-party API is
    validated before use, escaped before display, and parameterised before it reaches the
    database. Uploads respect the size limits and plan limits.
+8. **Security events.** A new security-relevant endpoint (one that issues or ends a session,
+   changes a credential or an email address, or refuses a sign-in) records an event through
+   `IAuditRecorder`: `BeginEvent` around the save when the event is a change, `RecordAsync` after the
+   outcome is settled otherwise. Refuse an entry or a log line that holds what an anonymous caller
+   typed, a reason that is a message instead of a code, a known and an unknown account that cost
+   different audit work, and an entry about a platform account in a tenant's log.
 
 ## Verdict
 

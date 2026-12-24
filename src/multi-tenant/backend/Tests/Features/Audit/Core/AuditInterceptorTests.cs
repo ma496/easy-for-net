@@ -82,6 +82,58 @@ public class AuditInterceptorTests(App app) : AuditTestsBase(app)
         (await EntriesAsync<Role>(role.Id)).Should().ContainSingle();
     }
 
+    /// <summary>
+    /// Verifies that an event names the first save that succeeds while it is open, and no other.
+    /// </summary>
+    [Fact]
+    public async Task An_Event_Is_Recorded_By_The_First_Save_That_Succeeds()
+    {
+        var actor = await SignInAsAdministratorAsync();
+        var member = await CreateMemberAsync();
+        DbContext.ChangeTracker.Clear();
+        using var request = BeginRequest(actor);
+        var account = await DbContext.Users.SingleAsync(user => user.Id == member.Id, TestContext.Current.CancellationToken);
+
+        using (Service<IAuditRecorder>().BeginEvent(account, AuditAction.EmailChangeRequested))
+        {
+            account.Email = actor.Email;
+            await FluentActions.Awaiting(SaveAsync).Should().ThrowAsync<DbUpdateException>();
+            account.Email = member.Email;
+            account.PendingEmail = actor.Email;
+            await SaveAsync();
+            account.FirstName = "Bilal";
+            await SaveAsync();
+        }
+
+        account.FirstName = "Ayesha";
+        await SaveAsync();
+
+        (await EntriesAsync<User>(member.Id)).Select(entry => entry.Action)
+            .Should().Equal(AuditAction.EmailChangeRequested, AuditAction.Updated, AuditAction.Updated);
+    }
+
+    [Fact]
+    public async Task Disposing_An_Event_Twice_Leaves_The_One_Opened_After_It()
+    {
+        var actor = await SignInAsAdministratorAsync();
+        var member = await CreateMemberAsync();
+        DbContext.ChangeTracker.Clear();
+        using var request = BeginRequest(actor);
+        var account = await DbContext.Users.SingleAsync(user => user.Id == member.Id, TestContext.Current.CancellationToken);
+        var recorder = Service<IAuditRecorder>();
+
+        var first = recorder.BeginEvent(account, AuditAction.EmailChangeRequested);
+        first.Dispose();
+        using (recorder.BeginEvent(account, AuditAction.PasswordChanged))
+        {
+            first.Dispose();
+            account.FirstName = "Bilal";
+            await SaveAsync();
+        }
+
+        (await EntriesAsync<User>(member.Id)).Should().ContainSingle().Which.Action.Should().Be(AuditAction.PasswordChanged);
+    }
+
     [Fact]
     public async Task A_Rolled_Back_Transaction_Leaves_No_Entry()
     {

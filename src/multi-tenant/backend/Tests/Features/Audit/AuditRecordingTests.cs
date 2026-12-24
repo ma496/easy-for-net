@@ -249,7 +249,8 @@ public class AuditRecordingTests(App app) : AuditTestsBase(app)
             .SingleAsync(candidate => candidate.Id == user.Id, TestContext.Current.CancellationToken);
         stored.PasswordHash.Should().NotBe(oldHash);
 
-        var entry = (await EntriesAsync<User>(user.Id)).Should().ContainSingle().Subject;
+        var entry = (await ChangesOfAccountAsync(DbContext, user.Id)).Should().ContainSingle().Subject;
+        entry.Action.Should().Be(AuditAction.PasswordChanged);
         entry.ActorId.Should().Be(user.Id);
         var fields = FieldsOf(entry);
         fields.Keys.Should().Equal("passwordHash");

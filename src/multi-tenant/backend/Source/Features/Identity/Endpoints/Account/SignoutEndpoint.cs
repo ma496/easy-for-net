@@ -1,5 +1,7 @@
+using Backend.Features.Audit.Core;
 using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Sessions;
+using Backend.Processors;
 
 namespace Backend.Features.Identity.Endpoints.Account;
 
@@ -16,7 +18,10 @@ namespace Backend.Features.Identity.Endpoints.Account;
 /// the same flow, so the next account signing in on that browser inherits no selection and sees no
 /// previous tenant's records.
 /// </remarks>
-sealed class SignoutEndpoint(ICurrentUserService currentUserService, IAuthTokenService authTokenService, ISessionRevocationService sessionRevocationService)
+sealed class SignoutEndpoint(ICurrentUserService currentUserService,
+                             IAuthTokenService authTokenService,
+                             ISessionRevocationService sessionRevocationService,
+                             IAuditRecorder auditRecorder)
     : EndpointWithoutRequest<EmptyResponse>
 {
     public override void Configure()
@@ -58,6 +63,13 @@ sealed class SignoutEndpoint(ICurrentUserService currentUserService, IAuthTokenS
 
         await CookieAuth.SignOutAsync();
         HttpContext.Response.Cookies.Delete("refreshToken");
+
+        if (userId.HasValue)
+        {
+            var account = new AuditAccount(userId.Value, currentUserService.GetCurrentUsername() ?? string.Empty, currentUserService.IsPlatform());
+            await auditRecorder.RecordAsync(AuditEvent.InSession(AuditAction.SignedOut, account, TenantContextProcessor.ReadSessionTenantId(User)));
+        }
+
         await Send.OkAsync(c);
     }
 }

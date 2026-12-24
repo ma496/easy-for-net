@@ -1,6 +1,7 @@
 using System.Globalization;
 using Backend.Features.Tenancy.Core;
 using Backend.Features.Tenancy.Core.Hosting;
+using Backend.Features.Audit.Core;
 using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Entities;
 using Backend.Features.Identity.Core.Sessions;
@@ -52,6 +53,7 @@ sealed class TokenEndpoint(IUserService userService,
                            ISessionIssuer sessionIssuer,
                            ISettingProvider settingProvider,
                            IAccountLockoutService accountLockoutService,
+                           IAuditRecorder auditRecorder,
                            IOptions<AuthSetting> authSetting) : Endpoint<TokenRequest, TokenResponse>
 {
     public override void Configure()
@@ -69,32 +71,65 @@ sealed class TokenEndpoint(IUserService userService,
         if (user == null)
         {
             // One password hash is still verified, so an unknown name is refused in the time a known
-            // account's wrong password is.
+            // account's wrong password is. Recording it does the same work in both cases too.
             await accountLockoutService.VerifyAgainstUnknownAccountAsync(req.Password, c);
+            await RecordRefusalAsync(AuditAction.SignInFailed, null, req, SignInFailureReasons.UnknownAccount);
             this.ThrowError(errorCode);
         }
 
         // The attempt is counted before its password is verified, and refused unverified while the account
         // is locked out or once a burst has gone past the threshold, so guessing gets nowhere however many
         // requests arrive at once. The wait goes in Retry-After alone; the message names none.
-        if (await accountLockoutService.ReserveAttemptAsync(user.Id, c) is { } remaining)
+        if (await accountLockoutService.ReserveAttemptAsync(user.Id, c) is { } refusal)
         {
+            if (refusal.HasJustLocked)
+            {
+                await RecordRefusalAsync(AuditAction.LockedOut, user, req);
+            }
+
             HttpContext.Response.Headers.RetryAfter =
-                RateLimitRejection.RetryAfterSeconds(remaining).ToString(CultureInfo.InvariantCulture);
+                RateLimitRejection.RetryAfterSeconds(refusal.Remaining).ToString(CultureInfo.InvariantCulture);
             this.ThrowError(ErrorCodes.AccountLockedOut, StatusCodes.Status429TooManyRequests);
         }
 
         var result = await userService.ValidatePasswordAsync(user, req.Password);
         if (!result)
         {
-            await accountLockoutService.RecordFailureAsync(user.Id, c);
+            // Not cancellable from here on: a guess stays on the record however soon the client hangs up.
+            var hasJustLocked = await accountLockoutService.RecordFailureAsync(user.Id, CancellationToken.None);
+            await RecordRefusalAsync(AuditAction.SignInFailed, user, req, SignInFailureReasons.WrongPassword);
+            if (hasJustLocked)
+            {
+                await RecordRefusalAsync(AuditAction.LockedOut, user, req);
+            }
+
             this.ThrowError(errorCode);
         }
 
         // The right password ends the run of failures (its own reserved attempt included) whatever is refused below: an inactive account, a
-        // tenant it cannot enter or an unverified email is not a guess.
-        await accountLockoutService.ClearAsync(user.Id, c);
+        // tenant it cannot enter or an unverified email is not a guess. Nor is a client that hangs up now, so this is not cancellable.
+        await accountLockoutService.ClearAsync(user.Id, CancellationToken.None);
 
+        try
+        {
+            await SignInAsync(user, req, c);
+        }
+        catch (ValidationFailureException refused)
+        {
+            // A session withdrawn after it was issued, because the account's access changed meanwhile, ends here too.
+            await RecordRefusalAsync(AuditAction.SignInFailed, user, req, SignInFailureReasons.Of(refused));
+            throw;
+        }
+
+        await userService.UpdateLastSigninAsync(user.Id);
+    }
+
+    /// <summary>
+    /// Signs in an account whose password was right, unless something else refuses it, and records the
+    /// sign-in once its session stands.
+    /// </summary>
+    private async Task SignInAsync(User user, TokenRequest req, CancellationToken c)
+    {
         // A globally deactivated account is refused here, before any membership is read, so no session is
         // established for it in any tenant and the memberships it holds are neither read for authorization
         // nor written to: they wait untouched for the account to be reactivated.
@@ -148,8 +183,22 @@ sealed class TokenEndpoint(IUserService userService,
             HttpContext.Response.Cookies.Append("refreshToken", $"{Response.UserId}:{Response.RefreshToken}", cookieOptions);
         }
 
-        await userService.UpdateLastSigninAsync(user.Id);
+        await auditRecorder.RecordAsync(AuditEvent.InSession(
+            AuditAction.SignedIn, AccountOf(user), tenantId, SessionAuditFields.Entered(session)));
     }
+
+    /// <summary>
+    /// Records a refused sign-in or the lockout it caused, for the tenant the address names, or else the
+    /// request.
+    /// </summary>
+    private Task RecordRefusalAsync(AuditAction action, User? user, TokenRequest req, string? reason = null)
+    {
+        var host = tenantHostResolver.Resolve(HttpContext);
+        return auditRecorder.RecordAsync(AuditEvent.WithoutSession(
+            action, user is null ? null : AccountOf(user), host.IsResolved ? host.Identifier : req.TenantIdentifier, reason));
+    }
+
+    private static AuditAccount AccountOf(User user) => new(user.Id, user.Username, user.IsPlatform);
 
     /// <summary>
     /// The tenant the session starts in, decided first by the host the request arrived on and then, when

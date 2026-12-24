@@ -1,3 +1,4 @@
+using Backend.Features.Audit.Core;
 using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Sessions;
 
@@ -16,7 +17,8 @@ sealed class ChangePasswordEndpoint(AppDbContext dbContext,
                                     ICurrentUserService currentUserService,
                                     IUserService userService,
                                     ISessionRevocationService sessionRevocationService,
-                                    IAuthTokenService authTokenService)
+                                    IAuthTokenService authTokenService,
+                                    IAuditRecorder auditRecorder)
     : Endpoint<ChangePasswordRequest, EmptyResponse>
 {
     public override void Configure()
@@ -40,7 +42,11 @@ sealed class ChangePasswordEndpoint(AppDbContext dbContext,
             this.ThrowError(x => x.CurrentPassword, ErrorCodes.InvalidCurrentPassword);
             return;
         }
-        await userService.UpdatePasswordAsync(user, request.NewPassword);
+        using (auditRecorder.BeginEvent(user, AuditAction.PasswordChanged))
+        {
+            await userService.UpdatePasswordAsync(user, request.NewPassword);
+        }
+
         if (SessionClaims.ReadSessionId(User) is { } currentSessionId)
         {
             await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeUserExceptAsync(user.Id, currentSessionId, CancellationToken.None));

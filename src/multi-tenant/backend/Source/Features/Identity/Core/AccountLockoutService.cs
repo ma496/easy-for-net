@@ -28,11 +28,10 @@ public interface IAccountLockoutService
     /// <param name="userId">The account signing in.</param>
     /// <param name="cancellationToken">Token used to cancel the writes.</param>
     /// <returns>
-    /// The time the account stays locked out, when the attempt is refused without verifying the password
-    /// (locked already, or this attempt is past the threshold and has just locked it); otherwise
-    /// <see langword="null"/>, and the password is verified.
+    /// The refusal, when the password may not be verified (the account is locked already, or this attempt is
+    /// past the threshold and has just locked it); otherwise <see langword="null"/>, and the password is verified.
     /// </returns>
-    Task<TimeSpan?> ReserveAttemptAsync(Guid userId, CancellationToken cancellationToken);
+    Task<LockoutRefusal?> ReserveAttemptAsync(Guid userId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Records that a reserved attempt's password was wrong: when the attempts counted have reached the
@@ -40,8 +39,9 @@ public interface IAccountLockoutService
     /// however many concurrent failures ask for it.
     /// </summary>
     /// <param name="userId">The account whose password was wrong.</param>
-    /// <param name="cancellationToken">Token used to cancel the write.</param>
-    Task RecordFailureAsync(Guid userId, CancellationToken cancellationToken);
+    /// <param name="cancellationToken">Token used to cancel the read before the lockout, which itself is not cancellable.</param>
+    /// <returns>Whether this failure locked the account, which only one of several concurrent ones does.</returns>
+    Task<bool> RecordFailureAsync(Guid userId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Clears the count, the lockout and the lockouts in a row, in SQL: after the right password, a
@@ -60,6 +60,11 @@ public interface IAccountLockoutService
     /// <param name="cancellationToken">Token used to cancel the write.</param>
     Task VerifyAgainstUnknownAccountAsync(string password, CancellationToken cancellationToken);
 }
+
+/// <summary>An attempt refused because the account is locked out.</summary>
+/// <param name="Remaining">The time the account stays locked out.</param>
+/// <param name="HasJustLocked">Whether this attempt is the one that locked it.</param>
+public readonly record struct LockoutRefusal(TimeSpan Remaining, bool HasJustLocked);
 
 /// <summary>
 /// EF Core implementation of <see cref="IAccountLockoutService"/>, configured by <c>Auth:Lockout</c>.
@@ -81,14 +86,14 @@ public class AccountLockoutService(AppDbContext dbContext,
     private LockoutSetting Setting => authSetting.Value.Lockout;
 
     /// <inheritdoc />
-    public async Task<TimeSpan?> ReserveAttemptAsync(Guid userId, CancellationToken cancellationToken)
+    public async Task<LockoutRefusal?> ReserveAttemptAsync(Guid userId, CancellationToken cancellationToken)
     {
         var now = DateTime.UtcNow;
         var reserved = await ReserveAsync(userId, now, cancellationToken);
         if (reserved is null)
         {
             // Locked out: nothing was counted, and the password is not looked at.
-            return await RemainingAsync(userId, cancellationToken);
+            return new LockoutRefusal(await RemainingAsync(userId, cancellationToken), HasJustLocked: false);
         }
 
         if (reserved.AccessFailedCount <= Setting.Threshold)
@@ -104,12 +109,13 @@ public class AccountLockoutService(AppDbContext dbContext,
         // hasher. Rarely the lockout is already gone when it is read below - a concurrent correct sign-in
         // cleared it, or it ended - and the attempt is still refused, with no time left, which goes out as
         // Retry-After: 1, so the caller simply tries again.
-        await ApplyLockoutAsync(userId, reserved.ConsecutiveLockouts, now, cancellationToken);
-        return await RemainingAsync(userId, cancellationToken);
+        // The read is not cancellable either, so that the caller always learns of the lockout it caused.
+        var hasJustLocked = await ApplyLockoutAsync(userId, reserved.ConsecutiveLockouts, now);
+        return new LockoutRefusal(await RemainingAsync(userId, CancellationToken.None), hasJustLocked);
     }
 
     /// <inheritdoc />
-    public async Task RecordFailureAsync(Guid userId, CancellationToken cancellationToken)
+    public async Task<bool> RecordFailureAsync(Guid userId, CancellationToken cancellationToken)
     {
         // The failure was counted when the attempt was reserved; all that is left is the lockout, when the
         // count has reached the threshold. Re-read rather than taken from the reservation, since a
@@ -119,10 +125,9 @@ public class AccountLockoutService(AppDbContext dbContext,
             .Where(u => u.Id == userId)
             .Select(u => new { u.AccessFailedCount, u.ConsecutiveLockouts })
             .SingleOrDefaultAsync(cancellationToken);
-        if (state is not null && state.AccessFailedCount >= Setting.Threshold)
-        {
-            await ApplyLockoutAsync(userId, state.ConsecutiveLockouts, DateTime.UtcNow, cancellationToken);
-        }
+        return state is not null
+               && state.AccessFailedCount >= Setting.Threshold
+               && await ApplyLockoutAsync(userId, state.ConsecutiveLockouts, DateTime.UtcNow);
     }
 
     /// <inheritdoc />
@@ -173,13 +178,15 @@ public class AccountLockoutService(AppDbContext dbContext,
     /// Locks the account out for the back-off its lockouts in a row call for, adds one to them and starts
     /// the count again - only while it is not locked out, its count has reached the threshold and its
     /// lockouts in a row are still <paramref name="previousLockouts"/>, so once applied it matches nothing
-    /// and concurrent callers apply it once.
+    /// and concurrent callers apply it once. Not cancellable: a client that goes away could otherwise leave a
+    /// lockout nobody knows took effect.
     /// </summary>
-    private async Task ApplyLockoutAsync(Guid userId, int previousLockouts, DateTime now, CancellationToken cancellationToken)
+    /// <returns>Whether this call is the one that locked the account.</returns>
+    private async Task<bool> ApplyLockoutAsync(Guid userId, int previousLockouts, DateTime now)
     {
         var threshold = Setting.Threshold;
         DateTime? lockoutEnd = now + Setting.BackoffFor(previousLockouts);
-        await dbContext.Users
+        var locked = await dbContext.Users
             .Where(u => u.Id == userId
                         && (u.LockoutEnd == null || u.LockoutEnd <= now)
                         && u.AccessFailedCount >= threshold
@@ -187,7 +194,8 @@ public class AccountLockoutService(AppDbContext dbContext,
             .ExecuteUpdateAsync(set => set
                 .SetProperty(u => u.LockoutEnd, lockoutEnd)
                 .SetProperty(u => u.ConsecutiveLockouts, previousLockouts + 1)
-                .SetProperty(u => u.AccessFailedCount, 0), cancellationToken);
+                .SetProperty(u => u.AccessFailedCount, 0), CancellationToken.None);
+        return locked == 1;
     }
 
     /// <summary>How long the account stays locked out, never negative (a lockout ending meanwhile reads as zero).</summary>

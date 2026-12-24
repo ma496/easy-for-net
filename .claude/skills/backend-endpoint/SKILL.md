@@ -311,6 +311,13 @@ A query that updates an entity loads it tracked (SaveChanges is what stamps audi
 stable — `Process` does this for list endpoints. In Development and Testing an unordered row limit
 throws (`RowLimitingOperationWithoutOrderByWarning`), so the tests catch one.
 
+## Security events
+
+An endpoint that signs someone in or out, refuses a sign-in, or changes a password or an email address
+records an event through `IAuditRecorder` (`backend-feature`, "Security events"). `TokenEndpoint` and
+`ChangePasswordEndpoint` show the two ways. Ordinary changes to records need nothing: the interceptor
+records them.
+
 ## Finish the change
 
 1. Add tests — see the `backend-tests` skill. Endpoints have a matching

@@ -212,7 +212,8 @@ Worth knowing before changing the fixtures, because each of these is load-bearin
   hasher and `RecordingEmailTransport` for `IEmailTransport` — behind the real `IEmailService`, it
   sends nothing but records each message with the settings it was sent with — wraps the session
   store in `FaultInjectingSessionStore` (a test can make the store unreachable for sessions or
-  accounts it created itself) beside a `FaultingSessionEndedHandler`, and adds the test-only probe
+  accounts it created itself) beside a `FaultingSessionEndedHandler`, has `AuditWriteFaults` (a test can
+  make the audit entries of its own accounts fail to save), and adds the test-only probe
   setting, `PlatformSettingOverlays` and `RecordingStorageProvider` around the storage provider. The real hasher is deliberately slow and the suite
   signs in hundreds of times; `PasswordHasherTests` still pins the production parameters.
 - No Hangfire worker runs under `Testing`, so enqueued jobs are stored but never executed — assert

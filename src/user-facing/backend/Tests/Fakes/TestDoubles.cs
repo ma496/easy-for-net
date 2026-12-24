@@ -3,6 +3,7 @@ using Backend.Features.FileManagement.Core;
 using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Sessions;
 using Backend.Features.Settings.Core;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Backend.Tests.Fakes;
 
@@ -26,6 +27,8 @@ public static class TestDoubles
         services.AddSingleton<RecordingEmailTransport>();
         services.AddSingleton<IEmailTransport>(provider => provider.GetRequiredService<RecordingEmailTransport>());
         services.AddSessionStoreFaults();
+        services.AddSingleton<AuditWriteFaults>();
+        services.AddSingleton<IInterceptor>(provider => provider.GetRequiredService<AuditWriteFaults>());
         services.AddSingleton<SessionEndedHandlerFaults>();
         services.AddSingleton<ISessionEndedHandler, FaultingSessionEndedHandler>();
         services.AddSingleton<ISettingDefinitionProvider, ProbeSettingsProvider>();

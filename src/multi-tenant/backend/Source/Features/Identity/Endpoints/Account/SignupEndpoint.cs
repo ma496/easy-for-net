@@ -1,5 +1,6 @@
 using Backend.ShareData.Entities;
 using Backend.External.Email;
+using Backend.Features.Audit.Core;
 using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Entities;
 using Backend.Features.Settings.Core;
@@ -46,7 +47,8 @@ sealed class SignupEndpoint(IUserService userService,
                             ISettingProvider settingProvider,
                             ITenantContext tenantContext,
                             AppDbContext dbContext,
-                            EmailAddressRateLimiter emailAddressRateLimiter)
+                            EmailAddressRateLimiter emailAddressRateLimiter,
+                            IAuditRecorder auditRecorder)
     : Endpoint<SignupRequest, SignupResponse>
 {
     public override void Configure()
@@ -132,7 +134,10 @@ sealed class SignupEndpoint(IUserService userService,
 
             // Saved before the tenant is created, because the tenant creation names this account as the
             // first member and the tenant service saves this same context as it writes.
-            await userService.CreateAsync(user, request.Password);
+            using (auditRecorder.BeginEvent(user, AuditAction.SignedUp))
+            {
+                await userService.CreateAsync(user, request.Password);
+            }
 
             // The single creation path, shared with platform tenant creation: it provisions the tenant's
             // administrator role, gives this account an active membership, and grants it that role - so a

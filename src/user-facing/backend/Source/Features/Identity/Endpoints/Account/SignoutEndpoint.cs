@@ -1,3 +1,4 @@
+using Backend.Features.Audit.Core;
 using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Sessions;
 
@@ -8,7 +9,10 @@ namespace Backend.Features.Identity.Endpoints.Account;
 /// signed in with, revoking its refresh tokens and clearing the auth cookie and the refresh-token
 /// cookie.
 /// </summary>
-sealed class SignoutEndpoint(ICurrentUserService currentUserService, IAuthTokenService authTokenService, ISessionRevocationService sessionRevocationService)
+sealed class SignoutEndpoint(ICurrentUserService currentUserService,
+                             IAuthTokenService authTokenService,
+                             ISessionRevocationService sessionRevocationService,
+                             IAuditRecorder auditRecorder)
     : EndpointWithoutRequest<EmptyResponse>
 {
     public override void Configure()
@@ -48,6 +52,13 @@ sealed class SignoutEndpoint(ICurrentUserService currentUserService, IAuthTokenS
 
         await CookieAuth.SignOutAsync();
         HttpContext.Response.Cookies.Delete("refreshToken");
+
+        if (userId.HasValue)
+        {
+            var account = new AuditAccount(userId.Value, currentUserService.GetCurrentUsername() ?? string.Empty);
+            await auditRecorder.RecordAsync(AuditEvent.InSession(AuditAction.SignedOut, account));
+        }
+
         await Send.OkAsync(c);
     }
 }

@@ -16,10 +16,16 @@ namespace Backend.Features.Audit.Core;
 ///   { "name": "passwordHash", "hidden": true },
 ///   { "name": "description", "new": "the first 1,000 characters", "cut": true },
 ///   { "name": "roles", "added": ["Editor"], "removed": ["Viewer"] } ] }
+///
+/// { "fields": [], "reason": "wrongPassword" }
 /// </code>
 /// </example>
 public sealed class AuditChanges
 {
+    /// <summary>Why something was refused, as a stable code and never a message. Only a failed sign-in has one.</summary>
+    [JsonPropertyOrder(1)]
+    public string? Reason { get; init; }
+
     /// <summary>The recorded fields, each named once.</summary>
     public List<AuditFieldChange> Fields { get; init; } = [];
 

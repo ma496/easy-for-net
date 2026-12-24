@@ -125,7 +125,14 @@ public sealed class AuditSave
     /// Decides the log of every entry read from a row. The standing of all the accounts they are about is
     /// read with at most two queries, and with none for a session acting in no tenant.
     /// </summary>
-    internal async Task PlaceAsync(IAccountNameLookup accountNameLookup, ITenantMemberLookup tenantMemberLookup, CancellationToken cancellationToken)
+    /// <param name="accountNameLookup">Tells the platform's accounts from the rest.</param>
+    /// <param name="tenantMemberLookup">Tells the accounts that belong to a tenant.</param>
+    /// <param name="namedTenant">
+    /// For a request with no session, the identifier of the tenant its address names. A security event goes
+    /// to that tenant's log when its account is an ordinary member there; other changes never do.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the reads.</param>
+    internal async Task PlaceAsync(IAccountNameLookup accountNameLookup, ITenantMemberLookup tenantMemberLookup, string? namedTenant, CancellationToken cancellationToken)
     {
         var accountIds = _drafts.Select(draft => draft.AccountId).OfType<Guid>().ToHashSet();
         if (_sessionTenantId is { } tenantId && accountIds.Count > 0)
@@ -139,9 +146,36 @@ public sealed class AuditSave
         {
             draft.TenantId = LogTenant(draft.RecordTenantId, draft.AccountId);
         }
+
+        if (namedTenant is not null
+            && _drafts.Find(draft => draft.IsEvent) is { AccountId: { } accountId } securityEvent
+            && (await accountNameLookup.FindAsync(DbContext, [accountId], cancellationToken)).GetValueOrDefault(accountId) is { IsPlatform: false })
+        {
+            securityEvent.TenantId = await tenantMemberLookup.FindTenantOfMemberAsync(DbContext, namedTenant, accountId, cancellationToken);
+        }
     }
 
     internal void Add(AuditDraft draft) => _drafts.Add(draft);
+
+    /// <summary>
+    /// Makes the entry of the record an event is about say so, reading the record when this save does not
+    /// change it.
+    /// </summary>
+    internal void Name(AuditEventScope scope)
+    {
+        var draft = _drafts.Find(candidate => ReferenceEquals(candidate.Row?.Entity, scope.Record));
+        if (draft is null)
+        {
+            var row = DbContext.Entry(scope.Record);
+            var kind = AuditedKind.For(row.Metadata)
+                       ?? throw new InvalidOperationException($"{row.Metadata.ClrType.Name} is not [Audited], so no event can be recorded about it.");
+            draft = kind.Read(row);
+            Add(draft);
+        }
+
+        draft.Action = scope.Action;
+        draft.IsEvent = true;
+    }
 }
 
 /// <summary>
@@ -161,7 +195,9 @@ public sealed class AuditDraft
     /// <summary>The changed row, or <see langword="null"/> for an entry a contributor added.</summary>
     public EntityEntry? Row { get; }
 
-    public AuditAction Action { get; }
+    /// <summary>What the entry says happened.</summary>
+    public AuditAction Action { get; internal set; }
+
     public string EntityType { get; }
     public string? EntityId { get; }
 
@@ -170,6 +206,9 @@ public sealed class AuditDraft
     /// changes it asks <see cref="AuditSave.LogTenant"/>.
     /// </summary>
     public Guid? TenantId { get; set; }
+
+    /// <summary>Whether it records a security event, not an ordinary change.</summary>
+    internal bool IsEvent { get; set; }
 
     /// <summary>The changed row's own tenant, if it names one.</summary>
     internal Guid? RecordTenantId { get; init; }

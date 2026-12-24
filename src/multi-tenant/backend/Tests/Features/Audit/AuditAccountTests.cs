@@ -26,7 +26,7 @@ public class AuditAccountTests(App app) : AuditTestsBase(app)
 
         await ChangeOwnAccountAsync(Client);
 
-        var entries = await EntriesAsync<User>(account.Id);
+        var entries = await ChangesOfAccountAsync(DbContext, account.Id);
         entries.Should().HaveCount(3).And.OnlyContain(entry => entry.TenantId == null && entry.EntityName == account.Username);
         await AssertTenantLogNeverNamesAsync(tenant.Id, account);
     }
@@ -39,7 +39,7 @@ public class AuditAccountTests(App app) : AuditTestsBase(app)
 
         await ChangeOwnAccountAsync(await ClientForAsync(member.Username, tenant.Id));
 
-        (await EntriesAsync<User>(member.Id)).Should().HaveCount(3).And.OnlyContain(entry => entry.TenantId == tenant.Id);
+        (await ChangesOfAccountAsync(DbContext, member.Id)).Should().HaveCount(3).And.OnlyContain(entry => entry.TenantId == tenant.Id);
     }
 
     /// <summary>
@@ -97,7 +97,7 @@ public class AuditAccountTests(App app) : AuditTestsBase(app)
         tenant.TenantId.Should().Be(Guid.Parse(tenant.EntityId!));
         membership.TenantId.Should().Be(tenant.TenantId);
         (await DbContext.AuditLogs.AsNoTracking().AcrossAllTenants()
-            .AnyAsync(entry => entry.TenantId == TenantId, TestContext.Current.CancellationToken)).Should().BeFalse();
+            .AnyAsync(entry => entry.TenantId == TenantId && entry.Action != AuditAction.SignedIn, TestContext.Current.CancellationToken)).Should().BeFalse();
     }
 
     /// <summary>
@@ -189,7 +189,7 @@ public class AuditAccountTests(App app) : AuditTestsBase(app)
         var membership = await DbContext.TenantMemberships.AsNoTracking().AcrossAllTenants()
             .Join(DbContext.Users.Where(user => user.UsernameNormalized == username), row => row.UserId, user => user.Id, (row, _) => row)
             .SingleAsync(TestContext.Current.CancellationToken);
-        var user = (await EntriesAsync<User>(membership.UserId)).Single(entry => entry.Action == AuditAction.Created);
+        var user = (await EntriesAsync<User>(membership.UserId)).Single(entry => entry.Action == AuditAction.SignedUp);
         return (user,
             (await EntriesAsync<Tenant>(membership.TenantId!.Value)).Should().ContainSingle().Subject,
             (await EntriesAsync<TenantMembership>(membership.Id)).Should().ContainSingle().Subject);

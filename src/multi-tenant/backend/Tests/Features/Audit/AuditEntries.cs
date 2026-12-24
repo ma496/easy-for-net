@@ -1,5 +1,6 @@
 using Backend.Features.Audit.Core;
 using Backend.Features.Audit.Core.Entities;
+using Backend.Features.Identity.Core.Entities;
 
 namespace Backend.Tests.Features.Audit;
 
@@ -11,6 +12,20 @@ internal static class AuditEntries
     /// <summary>The recorded fields of an entry by name.</summary>
     public static Dictionary<string, AuditFieldChange> FieldsOf(AuditLog entry)
         => (AuditChanges.FromJson(entry.Changes)?.Fields ?? []).ToDictionary(field => field.Name);
+
+    /// <summary>The events that are no change to the account they are about.</summary>
+    private static readonly AuditAction[] _sessionEvents =
+    [
+        AuditAction.SignedIn, AuditAction.SignInFailed, AuditAction.LockedOut, AuditAction.SignedOut,
+        AuditAction.SignInTicketRedeemed, AuditAction.TenantEntered, AuditAction.TenantLeft
+    ];
+
+    /// <summary>Why a sign-in was refused.</summary>
+    public static string? ReasonOf(AuditLog entry) => AuditChanges.FromJson(entry.Changes)?.Reason;
+
+    /// <summary>What was recorded about changes to one account, without its sign-ins and the like, oldest first.</summary>
+    public static async Task<List<AuditLog>> ChangesOfAccountAsync(AppDbContext dbContext, Guid id)
+        => (await EntriesOfAsync<User>(dbContext, id)).Where(entry => !_sessionEvents.Contains(entry.Action)).ToList();
 
     /// <summary>What was recorded about one record, in every log, oldest first.</summary>
     public static async Task<List<AuditLog>> EntriesOfAsync<TEntity>(AppDbContext dbContext, Guid id)

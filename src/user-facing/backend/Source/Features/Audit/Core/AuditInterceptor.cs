@@ -28,13 +28,15 @@ namespace Backend.Features.Audit.Core;
 /// </remarks>
 /// <param name="httpContextAccessor">Finds the request being handled, if there is one.</param>
 /// <param name="contributors">The slices that shape how their own kinds are recorded.</param>
-sealed class AuditInterceptor(IHttpContextAccessor httpContextAccessor, IEnumerable<IAuditContributor> contributors)
-    : SaveChangesInterceptor
+/// <param name="eventScopes">Tells a save that is a security event from an ordinary change.</param>
+sealed class AuditInterceptor(IHttpContextAccessor httpContextAccessor,
+                              IEnumerable<IAuditContributor> contributors,
+                              AuditEventScopes eventScopes) : SaveChangesInterceptor
 {
     private readonly IReadOnlyList<IAuditContributor> _contributors = contributors.ToList();
 
     /// <summary>The entries each context is saving right now.</summary>
-    private readonly ConditionalWeakTable<DbContext, List<AuditLog>> _pending = new();
+    private readonly ConditionalWeakTable<DbContext, PendingSave> _pending = new();
 
     /// <inheritdoc />
     public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
@@ -53,11 +55,11 @@ sealed class AuditInterceptor(IHttpContextAccessor httpContextAccessor, IEnumera
 
     /// <inheritdoc />
     public override int SavedChanges(SaveChangesCompletedEventData eventData, int result)
-        => result - Release(eventData.Context);
+        => result - Release(eventData.Context, saved: true);
 
     /// <inheritdoc />
     public override ValueTask<int> SavedChangesAsync(SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(result - Release(eventData.Context));
+        => ValueTask.FromResult(result - Release(eventData.Context, saved: true));
 
     /// <inheritdoc />
     public override void SaveChangesFailed(DbContextErrorEventData eventData) => Release(eventData.Context);
@@ -120,6 +122,12 @@ sealed class AuditInterceptor(IHttpContextAccessor httpContextAccessor, IEnumera
             }
         }
 
+        var securityEvent = eventScopes.Pending(dbContext);
+        if (securityEvent is not null)
+        {
+            save.Name(securityEvent);
+        }
+
         if (save.Drafts.Count == 0)
         {
             return;
@@ -140,51 +148,56 @@ sealed class AuditInterceptor(IHttpContextAccessor httpContextAccessor, IEnumera
             return;
         }
 
-        _pending.Add(dbContext, entries);
+        _pending.Add(dbContext, new PendingSave(entries, securityEvent));
+        if (securityEvent is not null)
+        {
+            securityEvent.IsRecorded = true;
+        }
+
         dbContext.AuditLogs.AddRange(entries);
     }
 
     /// <summary>
-    /// Stops tracking the entries a context was saving.
+    /// Stops tracking the entries a context was saving. An event among them that was not saved is left for
+    /// the next save to record.
     /// </summary>
     /// <returns>How many there were, which the count a save answers with must leave out.</returns>
-    private int Release(DbContext? context)
+    private int Release(DbContext? context, bool saved = false)
     {
-        if (context is null || !_pending.TryGetValue(context, out var entries))
+        if (context is null || !_pending.TryGetValue(context, out var pending))
         {
             return 0;
         }
 
         _pending.Remove(context);
-        foreach (var entry in entries)
+        foreach (var entry in pending.Entries)
         {
             context.Entry(entry).State = EntityState.Detached;
         }
 
-        return entries.Count;
+        if (!saved && pending.Event is { } securityEvent)
+        {
+            securityEvent.IsRecorded = false;
+        }
+
+        return pending.Entries.Count;
     }
 
     private static AuditLog ToEntry(AuditDraft draft, HttpContext httpContext, DateTime createdAt)
     {
         var actor = httpContext.User.Identity?.IsAuthenticated == true ? httpContext.User : null;
-        var address = httpContext.Connection.RemoteIpAddress;
+        var entry = AuditRequest.NewEntry(httpContext, draft.Action, createdAt);
 
-        return new AuditLog
-        {
-            CreatedAt = createdAt,
-            Action = draft.Action,
-            EntityType = AuditText.ForColumn(draft.EntityType, AuditConstants.EntityTypeMaxLength),
-            EntityId = AuditText.ForColumn(draft.EntityId, AuditConstants.EntityIdMaxLength),
-            EntityName = AuditText.ForColumn(draft.EntityName, AuditConstants.EntityNameMaxLength),
-            Changes = draft.Fields.Count > 0 ? new AuditChanges { Fields = draft.Fields }.ToJson() : null,
-            ActorId = Guid.TryParse(actor?.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) ? actorId : null,
-            ActorName = AuditText.ForColumn(actor?.FindFirstValue(ClaimTypes.Name), AuditConstants.ActorNameMaxLength),
+        entry.EntityType = AuditText.ForColumn(draft.EntityType, AuditConstants.EntityTypeMaxLength);
+        entry.EntityId = AuditText.ForColumn(draft.EntityId, AuditConstants.EntityIdMaxLength);
+        entry.EntityName = AuditText.ForColumn(draft.EntityName, AuditConstants.EntityNameMaxLength);
+        entry.Changes = draft.Fields.Count > 0 ? new AuditChanges { Fields = draft.Fields }.ToJson() : null;
+        entry.ActorId = Guid.TryParse(actor?.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) ? actorId : null;
+        entry.ActorName = AuditText.ForColumn(actor?.FindFirstValue(ClaimTypes.Name), AuditConstants.ActorNameMaxLength);
 
-            // The forwarded-headers middleware has already replaced a trusted proxy's address with the visitor's.
-            IpAddress = AuditText.ForColumn(
-                (address is { IsIPv4MappedToIPv6: true } ? address.MapToIPv4() : address)?.ToString(),
-                AuditConstants.IpAddressMaxLength),
-            UserAgent = AuditText.ForColumn(httpContext.Request.Headers.UserAgent.ToString(), AuditConstants.UserAgentMaxLength)
-        };
+        return entry;
     }
+
+    /// <summary>What one save is writing.</summary>
+    private sealed record PendingSave(List<AuditLog> Entries, AuditEventScope? Event);
 }

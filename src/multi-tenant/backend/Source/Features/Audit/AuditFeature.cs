@@ -22,5 +22,8 @@ public class AuditFeature : IFeature
 
         // Program.cs adds every registered IInterceptor to AppDbContext.
         services.AddSingleton<IInterceptor, AuditInterceptor>();
+
+        services.AddSingleton<AuditEventScopes>();
+        services.AddScoped<IAuditRecorder, AuditRecorder>();
     }
 }

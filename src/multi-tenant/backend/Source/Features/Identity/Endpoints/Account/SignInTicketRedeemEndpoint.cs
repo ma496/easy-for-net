@@ -1,3 +1,4 @@
+using Backend.Features.Audit.Core;
 using Backend.Features.Tenancy.Core;
 using Backend.Features.Tenancy.Core.Hosting;
 using Backend.Features.Identity.Core;
@@ -29,7 +30,8 @@ sealed class SignInTicketRedeemEndpoint(IUserService userService,
                                         ITenantHostResolver tenantHostResolver,
                                         ISignInTicketStore signInTicketStore,
                                         ISessionIssuer sessionIssuer,
-                                        ISettingProvider settingProvider) : Endpoint<SignInTicketRedeemRequest, TokenResponse>
+                                        ISettingProvider settingProvider,
+                                        IAuditRecorder auditRecorder) : Endpoint<SignInTicketRedeemRequest, TokenResponse>
 {
     public override void Configure()
     {
@@ -51,6 +53,34 @@ sealed class SignInTicketRedeemEndpoint(IUserService userService,
         if (ticket == null)
             this.ThrowError(ErrorCodes.SignInTicketInvalid);
 
+        try
+        {
+            await EnterAsync(ticket, c);
+        }
+        catch (ValidationFailureException refused)
+        {
+            // A ticket is a sign-in too. One that is unknown or spent names nobody, and is not recorded.
+            if (await userService.GetByIdAsync(ticket.UserId) is { } account)
+            {
+                await auditRecorder.RecordAsync(AuditEvent.WithoutSession(
+                    AuditAction.SignInFailed,
+                    new AuditAccount(account.Id, account.Username, account.IsPlatform),
+                    tenantHostResolver.Resolve(HttpContext).Identifier,
+                    SignInFailureReasons.Of(refused)));
+            }
+
+            throw;
+        }
+
+        await userService.UpdateLastSigninAsync(ticket.UserId);
+    }
+
+    /// <summary>
+    /// Signs the ticket's account in to its tenant, unless something refuses it, and records the entry once
+    /// the session stands.
+    /// </summary>
+    private async Task EnterAsync(SignInTicket ticket, CancellationToken c)
+    {
         var tenant = await dbContext.Tenants
             .AsNoTracking()
             .AcrossAllTenants()
@@ -100,7 +130,11 @@ sealed class SignInTicketRedeemEndpoint(IUserService userService,
             u.Claims.AddRange(claims);
         });
 
-        await userService.UpdateLastSigninAsync(user.Id);
+        await auditRecorder.RecordAsync(AuditEvent.InSession(
+            AuditAction.SignInTicketRedeemed,
+            new AuditAccount(user.Id, user.Username, user.IsPlatform),
+            tenant.Id,
+            SessionAuditFields.Entered(session)));
     }
 
     /// <summary>

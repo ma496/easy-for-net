@@ -119,7 +119,7 @@ public class AuditTenantTests(App app) : AuditTestsBase(app)
             new() { TenantId = TenantId, UserId = administrator.Id, Roles = [role.Id] });
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest, "the tenant would be left with no administrator");
-        (await EntriesAsync<User>(administrator.Id)).Should().BeEmpty();
+        (await ChangesOfAccountAsync(DbContext, administrator.Id)).Should().BeEmpty();
     }
 
     /// <summary>

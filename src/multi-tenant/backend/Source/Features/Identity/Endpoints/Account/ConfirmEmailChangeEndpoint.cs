@@ -1,3 +1,4 @@
+using Backend.Features.Audit.Core;
 using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Entities;
 using Backend.Features.Identity.Core.Sessions;
@@ -31,6 +32,7 @@ namespace Backend.Features.Identity.Endpoints.Account;
 sealed class ConfirmEmailChangeEndpoint(ITokenService tokenService,
                                         ISessionRevocationService sessionRevocationService,
                                         IAccountLockoutService accountLockoutService,
+                                        IAuditRecorder auditRecorder,
                                         AppDbContext dbContext)
     : Endpoint<ConfirmEmailChangeRequest, EmptyResponse>
 {
@@ -86,6 +88,7 @@ sealed class ConfirmEmailChangeEndpoint(ITokenService tokenService,
             user.SecurityStamp = Guid.NewGuid();
             try
             {
+                using var emailChanged = auditRecorder.BeginEvent(user, AuditAction.EmailChangeConfirmed);
                 await dbContext.SaveChangesAsync(cancellationToken);
             }
             catch (DbUpdateException exception) when (IsEmailTaken(exception))

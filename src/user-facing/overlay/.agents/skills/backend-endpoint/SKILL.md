@@ -335,6 +335,13 @@ throws (`RowLimitingOperationWithoutOrderByWarning`), so the tests catch one.
 invalidates after every write (`seoCache.Invalidate()` after `SaveChangesAsync` in each SEO page
 endpoint); the web server's own cached copy is cleared by the admin screen — see the `seo` skill.
 
+## Security events
+
+An endpoint that signs someone in or out, refuses a sign-in, or changes a password or an email address
+records an event through `IAuditRecorder` (`backend-feature`, "Security events"). `TokenEndpoint` and
+`ChangePasswordEndpoint` show the two ways. Ordinary changes to records need nothing: the interceptor
+records them.
+
 ## Finish the change
 
 1. Add tests — see the `backend-tests` skill. Endpoints have a matching

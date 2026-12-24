@@ -1,3 +1,4 @@
+using Backend.Features.Audit.Core;
 using Backend.Features.Identity.Core.Entities;
 using Backend.Features.Identity.Core.Sessions;
 using Backend.Features.Settings.Core;
@@ -236,7 +237,8 @@ public class TenantAuthorizationService(AppDbContext dbContext,
                                         ITenantMembershipQuery tenantMembershipQuery,
                                         ISessionIssuer sessionIssuer,
                                         ISessionStore sessionStore,
-                                        ISettingProvider settingProvider) : ITenantAuthorizationService
+                                        ISettingProvider settingProvider,
+                                        IAuditRecorder auditRecorder) : ITenantAuthorizationService
 {
     /// <summary>
     /// Name every tenant's system-created administrator role carries. A role name is unique within
@@ -634,9 +636,10 @@ public class TenantAuthorizationService(AppDbContext dbContext,
         var replacedSessionId = httpContextAccessor.HttpContext is { } caller && SessionClaims.ReadUserId(caller.User) == userId
             ? SessionClaims.ReadSessionId(caller.User)
             : null;
+        var replacedSession = replacedSessionId is null ? null : await sessionStore.GetAsync(replacedSessionId, cancellationToken);
         var authorizedStamp = replacedSessionId is null
             ? account.SecurityStamp
-            : (await sessionStore.GetAsync(replacedSessionId, cancellationToken))?.SecurityStamp ?? Guid.NewGuid();
+            : replacedSession?.SecurityStamp ?? Guid.NewGuid();
 
         // What the re-established session may do is read from current data for the tenant being
         // established and never copied from the session it replaces: the role assignments and the
@@ -678,7 +681,7 @@ public class TenantAuthorizationService(AppDbContext dbContext,
         // for jwt authentication. The issuer persists the pair, writes the recorded tenant onto its
         // row and rewrites the refreshToken cookie, so a re-established session is stored and carried
         // exactly the way a freshly signed-in one is.
-        return await refreshTokenIssuer.CreateCustomToken(
+        var reissued = await refreshTokenIssuer.CreateCustomToken(
             userId.ToString(),
             user => user.Claims.AddRange(claims),
             response => new TenantSessionDto
@@ -689,6 +692,30 @@ public class TenantAuthorizationService(AppDbContext dbContext,
                 RefreshToken = response.RefreshToken,
                 RefreshTokenExpiry = response.RefreshExpiry
             });
+
+        // Only now does the new session stand: the issuer refuses the pair when the account's access changed meanwhile.
+        await RecordScopeChangeAsync(account, session, replacedSession);
+        return reissued;
+    }
+
+    /// <summary>
+    /// Records that a session left the tenant it was in and entered another. Exiting while in no tenant leaves
+    /// none. Moving straight from one to the other is an entry in each one's log, and neither names the other.
+    /// </summary>
+    private async Task RecordScopeChangeAsync(User user, SessionRecord session, SessionRecord? replacedSession)
+    {
+        var account = new AuditAccount(user.Id, user.Username, user.IsPlatform);
+        if (replacedSession?.TenantId is not null && replacedSession.TenantId != session.TenantId)
+        {
+            await auditRecorder.RecordAsync(AuditEvent.InSession(
+                AuditAction.TenantLeft, account, replacedSession.TenantId, SessionAuditFields.Left(replacedSession)));
+        }
+
+        if (session.TenantId is not null)
+        {
+            await auditRecorder.RecordAsync(AuditEvent.InSession(
+                AuditAction.TenantEntered, account, session.TenantId, SessionAuditFields.Entered(session)));
+        }
     }
 
     /// <summary>

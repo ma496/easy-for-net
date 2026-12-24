@@ -13,6 +13,9 @@ public static class AuditConstants
     public const int IpAddressMaxLength = 64;
     public const int UserAgentMaxLength = 512;
 
+    /// <summary>The kind of an event about an account: the name of its entity type, which this slice may not refer to.</summary>
+    public const string AccountEntityType = "User";
+
     /// <summary>What stands between the parts of a record's name when it takes several.</summary>
     public const string EntityNameSeparator = " | ";
 }

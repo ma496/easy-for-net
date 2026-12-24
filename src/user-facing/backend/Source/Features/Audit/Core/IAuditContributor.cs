@@ -71,6 +71,25 @@ public sealed class AuditSave
     }
 
     internal void Add(AuditDraft draft) => _drafts.Add(draft);
+
+    /// <summary>
+    /// Makes the entry of the record an event is about say so, reading the record when this save does not
+    /// change it.
+    /// </summary>
+    internal void Name(AuditEventScope scope)
+    {
+        var draft = _drafts.Find(candidate => ReferenceEquals(candidate.Row?.Entity, scope.Record));
+        if (draft is null)
+        {
+            var row = DbContext.Entry(scope.Record);
+            var kind = AuditedKind.For(row.Metadata)
+                       ?? throw new InvalidOperationException($"{row.Metadata.ClrType.Name} is not [Audited], so no event can be recorded about it.");
+            draft = kind.Read(row);
+            Add(draft);
+        }
+
+        draft.Action = scope.Action;
+    }
 }
 
 /// <summary>
@@ -90,7 +109,9 @@ public sealed class AuditDraft
     /// <summary>The changed row, or <see langword="null"/> for an entry a contributor added.</summary>
     public EntityEntry? Row { get; }
 
-    public AuditAction Action { get; }
+    /// <summary>What the entry says happened.</summary>
+    public AuditAction Action { get; internal set; }
+
     public string EntityType { get; }
     public string? EntityId { get; }
 

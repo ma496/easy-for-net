@@ -80,6 +80,12 @@ administrator\".
    administrator supplies (canonical, site URL) are validated as absolute http(s). A visitor's
    personal upload is `accountOwned`, since every signed-in caller can read an application file.
    Uploads respect `Payload:MaximumSize`.
+9. **Security events.** A new security-relevant endpoint (one that issues or ends a session,
+   changes a credential or an email address, or refuses a sign-in) records an event through
+   `IAuditRecorder`: `BeginEvent` around the save when the event is a change, `RecordAsync` after the
+   outcome is settled otherwise. Refuse an entry or a log line that holds what an anonymous caller
+   typed, a reason that is a message instead of a code, a known and an unknown account that cost
+   different audit work.
 
 ## Verdict
 

@@ -1,4 +1,5 @@
 using Backend.External.Email;
+using Backend.Features.Audit.Core;
 using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Entities;
 using Backend.Features.Tenancy.Core.Hosting;
@@ -28,7 +29,8 @@ sealed class ChangeEmailEndpoint(AppDbContext dbContext,
                                  IUserService userService,
                                  ITokenService tokenService,
                                  IEmailBackgroundJobs emailBackgroundJobs,
-                                 ITenantHostResolver tenantHostResolver)
+                                 ITenantHostResolver tenantHostResolver,
+                                 IAuditRecorder auditRecorder)
     : Endpoint<ChangeEmailRequest, EmptyResponse>
 {
     public override void Configure()
@@ -69,7 +71,11 @@ sealed class ChangeEmailEndpoint(AppDbContext dbContext,
         await using (var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
             user.PendingEmail = newEmail;
-            await dbContext.SaveChangesAsync(cancellationToken);
+            using (auditRecorder.BeginEvent(user, AuditAction.EmailChangeRequested))
+            {
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
+
             await tokenService.InvalidateTokensAsync(user.Id, TokenPurpose.EmailChange, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }

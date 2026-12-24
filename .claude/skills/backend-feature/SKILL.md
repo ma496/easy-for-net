@@ -142,6 +142,27 @@ column-by-column entry says too little, add `Core/<Feature>AuditContributor.cs` 
 it injects no scoped service, and it reads names with one query per save. `IdentityAuditContributor`
 folds join rows into their owner, and `SettingsAuditContributor` expands a JSON column.
 
+**Security events.** Something a security review would ask about (a sign-in, a refusal, a credential
+change) is recorded with the Audit slice's `[AllowOutside]` `IAuditRecorder` and an `AuditAction` of
+its own, added in that slice's `Core/Enums.cs`:
+
+```csharp
+// The event is a change to an [Audited] record: name the save, and its one entry carries the action.
+using (auditRecorder.BeginEvent(user, AuditAction.PasswordChanged))
+{
+    await userService.UpdateAsync(user);
+}
+
+// The event changes no record: record it once the outcome is settled, outside any transaction.
+await auditRecorder.RecordAsync(AuditEvent.InSession(AuditAction.SignedOut, account, sessionTenantId));
+```
+
+`BeginEvent` needs the record tracked, and its entry is stored with the change or not at all.
+`RecordAsync` never throws and takes no cancellation token. When nobody was proven to be the account,
+use `AuditEvent.WithoutSession(...)` with a reason that is a stable code, never a message, and never
+store what was typed. Pass it the tenant the host or request named; the recorder checks that the account
+is its member before that tenant's log gets the entry.
+
 ## 4. Permissions, entitlements and settings
 
 If the feature guards anything, add `Core/<Feature>PermissionsProvider.cs` implementing
@@ -209,6 +230,7 @@ are not real features, so do not model new code on them or "fix" their intention
 - [ ] Features provider + `FeatureNames.cs` + `src/frontend/web/feature-names.ts`, if plan-gated
 - [ ] Settings provider + setting class + validator, if administrators change its behaviour at run time
 - [ ] Endpoints with a group, permissions and validators
+- [ ] Security-relevant endpoints record an event (`IAuditRecorder`)
 - [ ] Tests under `src/backend/Tests/Features/<Feature>/…`
 - [ ] `dotnet build EasyForNet.slnx` and `dotnet test --project src/backend/Tests/Backend.Tests.csproj` pass
       (the architecture tests — feature dependency, no-direct-use, tenant scoping — are part of that run)

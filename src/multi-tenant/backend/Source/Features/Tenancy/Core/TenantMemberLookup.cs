@@ -3,7 +3,8 @@ using Backend.Features.Tenancy.Core.Entities;
 namespace Backend.Features.Tenancy.Core;
 
 /// <summary>
-/// Says which accounts belong to a tenant while a save is in progress, for the audit log.
+/// Says which accounts belong to a tenant, for the audit log: while a save is in progress, or when all that
+/// is known of the tenant is the name an address or a request gave.
 /// </summary>
 /// <remarks>
 /// Any other question about who belongs to a tenant is <see cref="ITenantMembershipQuery"/>'s, which sees
@@ -22,6 +23,17 @@ public interface ITenantMemberLookup
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The ones of <paramref name="userIds"/> that are members.</returns>
     Task<IReadOnlySet<Guid>> FindMembersAsync(AppDbContext dbContext, Guid tenantId, IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The tenant an identifier names, only when the account is its member. Always one query, whether or not
+    /// the tenant or the account exists.
+    /// </summary>
+    /// <param name="dbContext">The context to read through.</param>
+    /// <param name="tenantIdentifier">The identifier, as it was given.</param>
+    /// <param name="userId">The account asked about.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The tenant, or <see langword="null"/>.</returns>
+    Task<Guid?> FindTenantOfMemberAsync(AppDbContext dbContext, string tenantIdentifier, Guid userId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>EF Core-backed implementation of <see cref="ITenantMemberLookup"/>.</summary>
@@ -51,5 +63,20 @@ public class TenantMemberLookup : ITenantMemberLookup
         }
 
         return members;
+    }
+
+    /// <inheritdoc />
+    public Task<Guid?> FindTenantOfMemberAsync(AppDbContext dbContext, string tenantIdentifier, Guid userId, CancellationToken cancellationToken = default)
+    {
+        var normalizedIdentifier = tenantIdentifier.Trim().ToLowerInvariant();
+
+        return dbContext.Tenants
+            .AsNoTracking()
+            .AcrossAllTenants()
+            .Where(tenant => tenant.IdentifierNormalized == normalizedIdentifier
+                             && dbContext.TenantMemberships.AcrossAllTenants()
+                                 .Any(membership => membership.TenantId == tenant.Id && membership.UserId == userId))
+            .Select(tenant => (Guid?)tenant.Id)
+            .FirstOrDefaultAsync(cancellationToken);
     }
 }

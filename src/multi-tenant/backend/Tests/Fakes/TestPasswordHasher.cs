@@ -60,9 +60,17 @@ public class TestPasswordHasher : IPasswordHasher
     }
 
     /// <summary>
-    /// Always <see langword="false"/>. Reporting a hash as outdated would make
-    /// <c>UserService.ValidatePasswordAsync</c> re-hash and save on every sign-in, which is the cost
-    /// this class exists to avoid.
+    /// Whether a hash was made with other iterations than this class uses, which none that a test stores by
+    /// ordinary means was. <see cref="OutdatedHash"/> makes one that was.
     /// </summary>
-    public bool NeedsRehash(string hashedPassword) => false;
+    public bool NeedsRehash(string hashedPassword) => !hashedPassword.StartsWith($"{Algorithm}.{Iterations}.", StringComparison.Ordinal);
+
+    /// <summary>A hash of the password that is verified and then upgraded.</summary>
+    public static string OutdatedHash(string password)
+    {
+        var salt = RandomNumberGenerator.GetBytes(SaltSize);
+        var hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, Iterations / 2, _hashAlgorithm, KeySize);
+
+        return $"{Algorithm}.{Iterations / 2}.{Convert.ToBase64String(salt)}.{Convert.ToBase64String(hash)}";
+    }
 }

@@ -140,7 +140,8 @@ On the properties of an audited entity:
 A join row that belongs to an owner's entry, or a JSON column that needs expanding, takes an
 `IAuditContributor` (see `backend-feature`). Load a row you edit **tracked**: the entry's old values
 come from the change tracker. `ExecuteUpdate`, `ExecuteDelete` and raw SQL are not recorded, so do not
-use them on an audited kind in a request.
+use them on an audited kind in a request. The one exception is a write that must leave no entry
+because nobody changed anything, such as the password hash `UserService` upgrades at sign-in.
 
 ## Configuration
 
