@@ -15,6 +15,7 @@ describe('getMatchedAuthUrl', () => {
     ['/localization', Allow.Localization_View],
     // Both-scoped as well: the platform's settings in no tenant, the tenant's own inside one.
     ['/settings', Allow.Settings_View],
+    ['/audit-log', Allow.AuditLog_View],
   ])('guards %s with the permission the screen requires', (url, permission) => {
     expect(getMatchedAuthUrl(url)?.permissions).toEqual([permission])
   })

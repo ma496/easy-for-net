@@ -160,7 +160,7 @@ export const DatePicker = (props: DatePickerProps) => {
           disabled={disabled}
         >
           <div className="flex w-full items-center">
-            {showIcon && <Calendar className="mr-2 h-4 w-4" />}
+            {showIcon && <Calendar className="me-2 h-4 w-4" />}
             <span className="flex-1">{formatSelectedDate()}</span>
           </div>
         </Button>

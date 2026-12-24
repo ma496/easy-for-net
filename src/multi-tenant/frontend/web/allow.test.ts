@@ -51,6 +51,11 @@ const settingsPermissions = {
   Settings_Update: 'Settings.Update',
 } as const
 
+/** The audit log's permission, scoped `Both`: the platform reads its own log, a tenant administrator its tenant's. */
+const auditLogPermissions = {
+  AuditLog_View: 'AuditLog.View',
+} as const
+
 /**
  * The job dashboard's permission, scoped `Platform`: only a platform account acting in no tenant,
  * whose role holds it, opens /hangfire.
@@ -110,6 +115,14 @@ describe('Allow', () => {
       .sort()
 
     expect(carried).toEqual(settingsNames)
+  })
+
+  it.each(Object.entries(auditLogPermissions))('mirrors %s as %s', (name, value) => {
+    expect(Allow[name as keyof typeof auditLogPermissions]).toBe(value)
+  })
+
+  it('carries every audit log permission the API enforces, and no others', () => {
+    expect(Object.keys(Allow).filter((name) => name.startsWith('AuditLog'))).toEqual(Object.keys(auditLogPermissions))
   })
 
   it.each(Object.entries(hangfirePermissions))('mirrors %s as %s', (name, value) => {

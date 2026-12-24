@@ -88,7 +88,7 @@ export const isWithoutUsableTenant = (user: GetUserInfoResponse | undefined): bo
  * users, platform roles, notifications belonging to no tenant - the tenancy screens read no tenant
  * data, and localization answers about the platform's own texts and languages
  * (its permission is scoped `Both`, exactly like the screen), as do settings, which answer about the
- * platform's own overrides every tenant inherits. Any feature added later stays
+ * platform's own overrides every tenant inherits, and the audit log, which shows the platform's own. Any feature added later stays
  * tenant-only until it is listed here.
  */
 const platformAccessiblePathPrefixes = [
@@ -101,6 +101,7 @@ const platformAccessiblePathPrefixes = [
   '/editions',
   '/localization',
   '/settings',
+  '/audit-log',
   platformScopedPathPrefix,
 ]
 

@@ -158,6 +158,10 @@ unbound one is inherited like any other property.
   property follows the layer below.
 - A validation failure on a secret is answered without its attempted value, but its message is sent
   as written — never put `{PropertyValue}` in the message of a rule on a secret.
+- **The audit log** records a changed setting property by property, with old and new values. For a
+  `[SecretSetting]` property it says only that it changed, never the value, plain or encrypted. A secret
+  left unmarked is recorded in clear, and entries cannot be edited afterwards. A stored property the
+  class no longer declares is treated as a secret.
 - A setting that names **where the server connects** — a host, a URL, a port — is chosen by every
   tenant administrator holding `Settings.Update`, so it is a server-side request forgery surface. Its
   validator must refuse loopback, private, link-local and cloud-metadata addresses (or check an

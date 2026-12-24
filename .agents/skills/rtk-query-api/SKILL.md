@@ -23,7 +23,7 @@ store/api/
 
 `<feature>` and `<area>` mirror the backend: `identity/users`, `identity/roles`, `identity/account`,
 `identity/permissions`, `notifications/notifications`, `file-management/files`, `tenancy/tenants`,
-`tenancy/editions`, `tenancy/features`, `localization/localization`, `settings/settings`.
+`tenancy/editions`, `tenancy/features`, `localization/localization`, `settings/settings`, `audit/audit-logs`.
 
 ## DTOs first
 
@@ -126,6 +126,8 @@ Do **not** add tags when there is nothing to invalidate:
   profile so the pending address shows from server data.
 - `permissions-api.ts` — the permission catalogue is static for the life of a deployment.
 - `files-api.ts` — uploads/downloads/deletes are addressed by file name, and nothing lists them.
+- `audit-logs-api.ts` — nearly every mutation adds an entry, so the screen refetches on opening
+  (`refetchOnMountOrArgChange`) rather than every slice invalidating it.
 - `tenantHostGet` (`GET /tenants/host`) — what the host names, for client use; the sign-in and sign-up pages read it on the server instead, through `lib/server/host-tenant.ts`. There is no endpoint to change the acting tenant: each host keeps its own session,
   so another tenant is another address and another document, and its cache starts empty. See the
   `multi-tenancy` skill.

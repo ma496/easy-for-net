@@ -24,6 +24,7 @@ public sealed class AuditChanges
 {
     /// <summary>Why something was refused, as a stable code and never a message. Only a failed sign-in has one.</summary>
     [JsonPropertyOrder(1)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public string? Reason { get; init; }
 
     /// <summary>The recorded fields, each named once.</summary>
@@ -53,24 +54,30 @@ public sealed class AuditFieldChange
     public string Name { get; init; } = null!;
 
     /// <summary>The value before, in its own JSON type.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public JsonNode? Old { get; init; }
 
     /// <summary>The value after, in its own JSON type.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public JsonNode? New { get; init; }
 
     /// <summary>For a field that is a set of names, the names it gained.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public IReadOnlyList<string>? Added { get; init; }
 
     /// <summary>For a field that is a set of names, the names it lost.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public IReadOnlyList<string>? Removed { get; init; }
 
     /// <summary>Whether the value is withheld: the entry says only that the field changed or was set.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Hidden { get; init; }
 
     /// <summary>
     /// Whether a value was longer than <see cref="ValueMaxLength"/> and only its beginning was kept. An
     /// array or an object that long is kept as the beginning of its JSON text.
     /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Cut { get; init; }
 
     /// <summary>A field whose value may be shown, cut when it is long.</summary>

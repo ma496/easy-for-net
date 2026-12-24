@@ -16,7 +16,8 @@ export function exportData(format: ExportFormat, rows: Record<string, any>[], sh
     void file.toFile(`${fileBaseName}.xlsx`)
   } else {
     const csv = [headers, ...rows.map((row) => headers.map((header) => normalizeCsvValue(row[header])))].map((row) => row.map(escapeCsvCell).join(',')).join('\r\n')
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    // Without the byte-order mark Excel reads a CSV in the system's own encoding and garbles anything but ASCII.
+    const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8;' })
     const link = document.createElement('a')
     const objectUrl = URL.createObjectURL(blob)
     link.href = objectUrl
@@ -33,7 +34,7 @@ const normalizeCellValue = (value: unknown): string | number | boolean | Date =>
 
 const normalizeCsvValue = (value: unknown): string => {
   const normalized = String(normalizeCellValue(value))
-  return /^[=+\-@]/.test(normalized) ? `'${normalized}` : normalized
+  return /^[=+\-@\t\r]/.test(normalized) ? `'${normalized}` : normalized
 }
 
 const escapeCsvCell = (value: string): string => `"${value.replaceAll('"', '""')}"`

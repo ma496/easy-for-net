@@ -23,7 +23,7 @@ store/api/
 
 `<feature>` and `<area>` mirror the backend: `identity/users`, `identity/roles`, `identity/account`,
 `identity/permissions`, `notifications/notifications`, `file-management/files`, `seo/pages`,
-`localization/localization`, `settings/settings`.
+`localization/localization`, `settings/settings`, `audit/audit-logs`.
 
 ## DTOs first
 
@@ -124,6 +124,8 @@ Do **not** add tags when there is nothing to invalidate:
   profile so the pending address shows from server data.
 - `permissions-api.ts` — the permission catalogue is static for the life of a deployment.
 - `files-api.ts` — uploads/downloads/deletes are addressed by file name, and nothing lists them.
+- `audit-logs-api.ts` — nearly every mutation adds an entry, so the screen refetches on opening
+  (`refetchOnMountOrArgChange`) rather than every slice invalidating it.
 - The public SEO endpoints (`/seo/resolve`, `/seo/sitemap`, `/seo/robots`) and the dictionary
   (`/localization/resources/{culture}`) have **no RTK Query endpoint at all**: the public pages read
   them on the server, through `lib/server/seo.tsx` and `i18n/server.ts` over `serverApiFetch`, cached

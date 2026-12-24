@@ -30,6 +30,11 @@ public class SecurityEventTests(App app) : AuditTestsBase(app)
         var tenant = await CreateTenantAsync();
         var account = await CreateTenantUserAsync(tenant.Id);
         var session = await SessionForAsync(account.Username);
+        var stored = await DbContext.AuthTokens.AcrossAllTenants().AsNoTracking()
+            .Where(token => token.UserId == account.Id)
+            .Select(token => new { token.AccessToken, token.RefreshToken })
+            .SingleAsync(TestContext.Current.CancellationToken);
+        var bearer = session.Client.DefaultRequestHeaders.Authorization!.Parameter!;
         await session.RenewAsync();
         await session.RenewAsync();
         (await session.Client.POSTAsync<SignoutEndpoint, EmptyResponse>()).Response.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -38,6 +43,7 @@ public class SecurityEventTests(App app) : AuditTestsBase(app)
         entries.Select(entry => entry.Action).Should().Equal(AuditAction.SignedIn, AuditAction.SignedOut);
         entries.Should().OnlyContain(entry => entry.ActorId == account.Id && entry.ActorName == account.Username
                                               && entry.EntityName == account.Username && entry.TenantId == tenant.Id);
+        await AssertNowhereInTheLogAsync(DbContext, bearer, stored.AccessToken, stored.RefreshToken);
     }
 
     [Fact]
@@ -183,6 +189,8 @@ public class SecurityEventTests(App app) : AuditTestsBase(app)
         var passwordToken = await tokens.GenerateTokenAsync(account.Id, TokenPurpose.PasswordReset);
         (await Anonymous().POSTAsync<ResetPasswordEndpoint, ResetPasswordRequest>(new() { Token = passwordToken.Value, Password = "Third#12345" }))
             .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await AssertNowhereInTheLogAsync(DbContext, emailToken.Value, passwordToken.Value);
 
         var entries = await ChangesOfAccountAsync(DbContext, account.Id);
         entries.Select(entry => entry.Action).Should().Equal(
@@ -424,6 +432,7 @@ public class SecurityEventTests(App app) : AuditTestsBase(app)
             (AuditAction.SignedIn, first.Id), (AuditAction.SignInTicketRedeemed, second.Id), (AuditAction.SignInFailed, second.Id));
         entries[1].ActorId.Should().Be(account.Id);
         ReasonOf(entries[2]).Should().Be(ErrorCodes.TenantSuspended.Value);
+        await AssertNowhereInTheLogAsync(DbContext, ticket, refused);
     }
 
     private static async Task SwitchAsync(HttpClient client, Guid tenantId)

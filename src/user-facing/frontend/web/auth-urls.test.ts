@@ -9,6 +9,7 @@ describe('getMatchedAuthUrl', () => {
     ['/admin/users', [Allow.Admin_Access, Allow.User_View]],
     ['/admin/localization', [Allow.Admin_Access, Allow.Localization_View]],
     ['/admin/settings', [Allow.Admin_Access, Allow.Settings_View]],
+    ['/admin/audit-log', [Allow.Admin_Access, Allow.AuditLog_View]],
     ['/admin/seo', [Allow.Admin_Access, Allow.Seo_View]],
     ['/admin/seo/create', [Allow.Admin_Access, Allow.Seo_Update]],
     ['/admin/users/6f5c1f1e-0000-0000-0000-000000000000/update', [Allow.Admin_Access, Allow.User_Update]],

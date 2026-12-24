@@ -158,6 +158,10 @@ falls back to its default like any other property.
   logged and ignored, and the property follows the default.
 - A validation failure on a secret is answered without its attempted value, but its message is sent
   as written — never put `{PropertyValue}` in the message of a rule on a secret.
+- **The audit log** records a changed setting property by property, with old and new values. For a
+  `[SecretSetting]` property it says only that it changed, never the value, plain or encrypted. A secret
+  left unmarked is recorded in clear, and entries cannot be edited afterwards. A stored property the
+  class no longer declares is treated as a secret.
 - A setting that names **where the server connects** — a host, a URL, a port — turns
   `Settings.Update` into the power to make the server send requests (and secrets) anywhere. Validate
   it as tightly as its use allows: an absolute `http(s)` URL where a URL is meant

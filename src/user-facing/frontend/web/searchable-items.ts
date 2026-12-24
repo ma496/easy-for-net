@@ -56,6 +56,10 @@ export const searchableItems: SearchableItem[] = [
     url: adminPath('/settings'),
   },
   {
+    title: 'search.auditLog',
+    url: adminPath('/audit-log'),
+  },
+  {
     title: 'search.notifications',
     url: adminPath('/notifications'),
   },

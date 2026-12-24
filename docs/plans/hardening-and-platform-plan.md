@@ -93,6 +93,10 @@ and say so.
 
 ## Phase 5 — Audit and activity log ("actions") (spec: `audit-log`)
 
+**Built**, in both templates, as `specs/audit-log.md` describes. It differs from the outline below in two
+ways: one permission, `AuditLog.View`, covers both scopes, and a tenant's log never identifies a platform
+account.
+
 Nothing records who did what. `AuditableEntity` keeps only the latest `CreatedBy/UpdatedBy`, soft
 delete has no `DeletedBy`, and `ExecuteUpdate`/`ExecuteDelete` skip stamping.
 

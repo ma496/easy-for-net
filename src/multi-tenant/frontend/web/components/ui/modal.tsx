@@ -1,6 +1,7 @@
 'use client'
 import { Dialog, DialogPanel, Transition, TransitionChild } from '@headlessui/react'
 import { Fragment, ReactNode, Children, isValidElement, createContext, useContext } from 'react'
+import { useTranslation } from '@/i18n'
 
 /** Allowed maximum widths for the Modal panel. */
 type ModalSize = 'sm' | 'lg' | 'xl'
@@ -32,12 +33,13 @@ const ModalContext = createContext<{ onClose: () => void } | null>(null)
  */
 const ModalHeader = ({ children, className = '', showCloseButton = true }: ModalHeaderProps) => {
   const context = useContext(ModalContext)
+  const { t } = useTranslation()
 
   return (
     <div className={`flex items-center justify-between gap-4 border-b border-border px-5 py-4 ${className}`}>
       <div className="text-base font-semibold tracking-tight text-foreground">{children}</div>
       {showCloseButton && context?.onClose && (
-        <button onClick={context.onClose} type="button" className="icon-btn -me-2 size-8" aria-label="Close modal">
+        <button onClick={context.onClose} type="button" className="icon-btn -me-2 size-8" aria-label={t('common.close') || 'Close'}>
           <svg
             xmlns="http://www.w3.org/2000/svg"
             width="18"

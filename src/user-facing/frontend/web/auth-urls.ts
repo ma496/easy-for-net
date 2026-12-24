@@ -29,6 +29,7 @@ export const authUrls: AuthUrl[] = [
   admin('/roles/{id}/change-permissions', Allow.Role_ChangePermissions),
   admin('/localization', Allow.Localization_View),
   admin('/settings', Allow.Settings_View),
+  admin('/audit-log', Allow.AuditLog_View),
   admin('/seo', Allow.Seo_View),
   admin('/seo/create', Allow.Seo_Update),
   admin('/seo/{id}/update', Allow.Seo_Update),

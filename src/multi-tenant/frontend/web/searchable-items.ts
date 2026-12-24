@@ -65,6 +65,10 @@ export const searchableItems: SearchableItem[] = [
     url: '/settings',
   },
   {
+    title: 'search.auditLog',
+    url: '/audit-log',
+  },
+  {
     title: 'search.notifications',
     url: '/notifications',
   },

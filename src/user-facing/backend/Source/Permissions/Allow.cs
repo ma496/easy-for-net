@@ -33,5 +33,7 @@ public partial class Allow
     public const string Seo_View = "Seo.View";
     public const string Seo_Update = "Seo.Update";
 
+    public const string AuditLog_View = "AuditLog.View";
+
     public const string Hangfire_Dashboard = "Hangfire.Dashboard";
 }

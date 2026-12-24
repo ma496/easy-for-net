@@ -1,5 +1,5 @@
 Record who changed what, and every sign-in and security event, in an audit log administrators can search and export
-Status: building
+Status: done
 
 Nothing records who did what: `AuditableEntity` keeps only the latest author, soft deletion does not say who
 deleted, and sign-ins, lockouts and permission changes leave no trace. This adds an append-only audit log in

@@ -148,6 +148,7 @@ describe('isPlatformAccessiblePath', () => {
     '/tenants/abc/detail',
     '/localization',
     '/settings',
+    '/audit-log',
   ])('lets a platform administrator with no tenant use %s', (pathname) => {
     expect(isPlatformAccessiblePath(pathname)).toBe(true)
   })
@@ -199,6 +200,15 @@ describe('isPathAvailable', () => {
     expect(isPathAvailable(platformAdmin, '/settings')).toBe(true)
     expect(isPathAvailable(platformInside, '/settings')).toBe(true)
     expect(isPathAvailable(memberInside, '/settings')).toBe(true)
+  })
+
+  it("opens the audit log in both scopes: the platform's own in no tenant, and a tenant's from inside it", () => {
+    const platformInside = userInfo({ isPlatform: true, tenants: [tenant('a')], activeTenant: tenant('a') })
+    const memberInside = userInfo({ tenants: [tenant('a')], activeTenant: tenant('a') })
+
+    expect(isPathAvailable(platformAdmin, '/audit-log')).toBe(true)
+    expect(isPathAvailable(platformInside, '/audit-log')).toBe(true)
+    expect(isPathAvailable(memberInside, '/audit-log')).toBe(true)
   })
 
   it("leaves the platform's own screens open to a caller acting in no tenant", () => {

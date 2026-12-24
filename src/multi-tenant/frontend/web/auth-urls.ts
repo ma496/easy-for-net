@@ -106,6 +106,11 @@ export const authUrls: AuthUrl[] = [
     url: '/settings',
     permissions: [Allow.Settings_View],
   },
+  {
+    // Both-scoped as well: the platform's own log in no tenant, the tenant's inside one.
+    url: '/audit-log',
+    permissions: [Allow.AuditLog_View],
+  },
 ]
 
 /**

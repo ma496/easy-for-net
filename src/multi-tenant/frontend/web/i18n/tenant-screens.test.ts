@@ -159,7 +159,7 @@ describe('tenant screen copy', () => {
  */
 
 /** The directory trees holding the screens and pieces held to the logical-utility rule. */
-const rtlScreenDirectories = ['app/[lang]/(app)/(tenancy)', 'app/[lang]/(auth)/select-tenant', 'app/[lang]/(app)/localization', 'app/[lang]/(app)/settings']
+const rtlScreenDirectories = ['app/[lang]/(app)/(tenancy)', 'app/[lang]/(auth)/select-tenant', 'app/[lang]/(app)/localization', 'app/[lang]/(app)/settings', 'app/[lang]/(app)/audit-log']
 
 /** Shared pieces outside those trees that are part of the tenant experience. */
 const rtlScreenFiles = [

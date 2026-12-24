@@ -1,4 +1,4 @@
-import { Users, Shield, Home, User, Lock, Bell, Languages, Settings, Search } from 'lucide-react'
+import { Users, Shield, Home, User, Lock, Bell, Languages, Settings, ScrollText, Search } from 'lucide-react'
 // efn:examples:start
 import { Palette, Zap, Calendar, TreePine, FormInput, Upload, Clock } from 'lucide-react'
 // efn:examples:end
@@ -104,6 +104,11 @@ export const navItems: (NavItem | NavItemGroup)[] = [
         title: 'navigation.settings',
         url: adminPath('/settings'),
         icon: Settings,
+      },
+      {
+        title: 'navigation.auditLog',
+        url: adminPath('/audit-log'),
+        icon: ScrollText,
       },
       {
         title: 'navigation.notifications',
