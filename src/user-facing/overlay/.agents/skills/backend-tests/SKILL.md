@@ -12,7 +12,7 @@ Stack: xUnit v3 + `FastEndpoints.Testing` + AwesomeAssertions + Bogus. Tests boo
 
 `App.PreSetupAsync` first clones the database from a template (`TestDatabaseTemplate`):
 `<db>_tpl_<key>` on the same server, a copy of the database as the host leaves it — migrated and
-seeded by `DataSeeder`, before `TestsDataSeeder` — keyed on the migrations, `ShareData/` and the
+seeded by `DataSeeder`, before `TestsDataSeeder` — keyed on the migrations, `ShareData/`, `Program.cs` and the
 `Seed` configuration and rebuilt at least daily. The first run after any of those change builds the
 database the long way and saves a new template; later runs skip the migrations and the seed. Every
 failure there is logged and falls back to the long way, so a server without the right to create

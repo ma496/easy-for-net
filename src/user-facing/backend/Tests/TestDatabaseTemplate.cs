@@ -18,8 +18,8 @@ namespace Backend.Tests;
 /// the server, and the run still starts from a database no test has touched.
 /// </para>
 /// <para>
-/// The template is keyed by what decides its contents - the migrations, the seeder and the
-/// <c>Seed</c> configuration - so changing any of them builds a new one, and it is rebuilt at least
+/// The template is keyed by what decides its contents - the migrations, the seeder, <c>Program.cs</c>
+/// and the <c>Seed</c> configuration - so changing any of them builds a new one, and it is rebuilt at least
 /// daily so a seed stamped with the time it ran never grows stale. Anything that goes wrong here is
 /// reported and the run falls back to building the database the long way; a template is a
 /// shortcut, never a requirement.
@@ -53,7 +53,7 @@ internal sealed class TestDatabaseTemplate
 
     /// <summary>
     /// The template for this checkout's test database, or null when there is nothing to key it on
-    /// (no repository around the test binaries, no connection string) - the run then builds as before.
+    /// (no sources beside the test binaries, no connection string) - the run then builds as before.
     /// </summary>
     public static TestDatabaseTemplate? Create()
     {
@@ -70,8 +70,8 @@ internal sealed class TestDatabaseTemplate
 
     private static TestDatabaseTemplate? CreateOrThrow()
     {
-        var repositoryRoot = FindRepositoryRoot();
-        if (repositoryRoot is null)
+        var source = FindSource();
+        if (source is null)
         {
             return null;
         }
@@ -98,7 +98,7 @@ internal sealed class TestDatabaseTemplate
         var database = builder.Database;
         builder.Database = "postgres";
         builder.Pooling = false;
-        return new TestDatabaseTemplate(builder.ConnectionString, database, $"{database}_tpl_{Key(repositoryRoot, configuration)}");
+        return new TestDatabaseTemplate(builder.ConnectionString, database, $"{database}_tpl_{Key(source, configuration)}");
     }
 
     /// <summary>
@@ -221,17 +221,19 @@ internal sealed class TestDatabaseTemplate
 
     /// <summary>
     /// Twelve hex characters over everything the template's contents follow from: each migration and
-    /// the seeder (path and bytes), and the <c>Seed</c> configuration the seeded accounts are
-    /// created with.
+    /// the seeder (path and bytes), <c>Program.cs</c>, which registers the recurring jobs, and the
+    /// <c>Seed</c> configuration the seeded accounts are created with.
     /// </summary>
-    private static string Key(string repositoryRoot, IConfiguration configuration)
+    /// <param name="source">The API project's directory, as <see cref="FindSource"/> finds it.</param>
+    /// <param name="configuration">The configuration the host reads under Testing.</param>
+    internal static string Key(string source, IConfiguration configuration)
     {
-        var source = Path.Combine(repositoryRoot, "src", "backend", "Source");
         var files = new[] { "Migrations", "ShareData" }
             .Select(directory => Path.Combine(source, directory))
             .Where(Directory.Exists)
             .SelectMany(directory => Directory.EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories))
-            .Select(path => Path.GetRelativePath(repositoryRoot, path).Replace('\\', '/'))
+            .Append(Path.Combine(source, "Program.cs"))
+            .Select(path => Path.GetRelativePath(source, path).Replace('\\', '/'))
             .Order(StringComparer.Ordinal);
 
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -240,7 +242,7 @@ internal sealed class TestDatabaseTemplate
         foreach (var file in files)
         {
             hash.AppendData(Encoding.UTF8.GetBytes(file));
-            hash.AppendData(File.ReadAllBytes(Path.Combine(repositoryRoot, file)));
+            hash.AppendData(File.ReadAllBytes(Path.Combine(source, file)));
         }
 
         foreach (var setting in configuration.GetSection("Seed").AsEnumerable().OrderBy(s => s.Key, StringComparer.Ordinal))
@@ -251,14 +253,18 @@ internal sealed class TestDatabaseTemplate
         return Convert.ToHexStringLower(hash.GetHashAndReset())[..12];
     }
 
-    /// <summary>The directory holding the solution, walking up from the test binaries.</summary>
-    private static string? FindRepositoryRoot()
+    /// <summary>
+    /// The API project's directory, <c>Source</c> beside this test project, walking up from the test
+    /// binaries, or null when they were moved away from the sources.
+    /// </summary>
+    internal static string? FindSource()
     {
         for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
         {
-            if (directory.EnumerateFiles("*.slnx").Any())
+            var source = Path.Combine(directory.FullName, "Source");
+            if (File.Exists(Path.Combine(source, "Program.cs")))
             {
-                return directory.FullName;
+                return source;
             }
         }
 
