@@ -257,6 +257,9 @@ RuleFor(request => request.SortField)
     .WithMessage("The sort field is not supported.");
 ```
 
+   The include also refuses a NUL in `Search`, which PostgreSQL answers with an error; give any other text
+   filter the same rule, `.HoldsNoNul()`.
+
 3. Start from the service's composable query when it defines who may be listed
    (`userService.TenantUsers()`), else the `DbSet`; add `.AsNoTracking()`, apply search/filters,
    take `CountAsync` for the total **before** paging, then `query.Process(request)` for sort +

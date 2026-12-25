@@ -137,8 +137,6 @@ sealed class AuditLogListRequest : ListRequestDto<Guid>
 /// </summary>
 sealed class AuditLogListValidator : Validator<AuditLogListRequest>
 {
-    private const string NulMessage = "The text holds a character that is not allowed.";
-
     public AuditLogListValidator()
     {
         Include(new ListRequestDtoValidator<Guid>());
@@ -150,13 +148,10 @@ sealed class AuditLogListValidator : Validator<AuditLogListRequest>
             .When(request => request.From.HasValue && request.To.HasValue)
             .WithErrorCode(ErrorCodes.AuditLogDateRangeInvalid.Value);
         RuleFor(request => request.Action).IsInEnum();
-        RuleFor(request => request.EntityType).MaximumLength(AuditConstants.EntityTypeMaxLength).Must(HoldNoNul).WithMessage(NulMessage);
-        RuleFor(request => request.EntityId).MaximumLength(AuditConstants.EntityIdMaxLength).Must(HoldNoNul).WithMessage(NulMessage);
-        RuleFor(request => request.Search).MaximumLength(AuditConstants.EntityNameMaxLength).Must(HoldNoNul).WithMessage(NulMessage);
+        RuleFor(request => request.EntityType).MaximumLength(AuditConstants.EntityTypeMaxLength).HoldsNoNul();
+        RuleFor(request => request.EntityId).MaximumLength(AuditConstants.EntityIdMaxLength).HoldsNoNul();
+        RuleFor(request => request.Search).MaximumLength(AuditConstants.EntityNameMaxLength);
     }
-
-    /// <summary>PostgreSQL refuses a NUL in a text, which would answer 500.</summary>
-    private static bool HoldNoNul(string? text) => text?.Contains('\0') != true;
 }
 
 /// <summary>Response payload of the audit log list: a page of entries and how many match in all.</summary>

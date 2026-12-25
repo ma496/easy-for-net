@@ -113,6 +113,7 @@ sealed class NotificationListValidator : Validator<NotificationListRequest>
     public NotificationListValidator()
     {
         Include(new ListRequestDtoValidator<Guid>());
+        RuleFor(request => request.Group).HoldsNoNul();
         RuleFor(request => request.SortField)
             .Must(field => string.IsNullOrWhiteSpace(field) ||
                            new[] { "Id", "Type", "TitleKey", "MessageKey", "Group", "CreatedAt", "UpdatedAt" }

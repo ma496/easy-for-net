@@ -20,6 +20,7 @@ public class ListRequestDtoValidator<TId> : Validator<ListRequestDto<TId>>
         RuleFor(x => x.IncludeIds)
             .Must(ids => ids is null || ids.Count <= 100)
             .WithMessage("No more than 100 IDs may be requested.");
+        RuleFor(x => x.Search).HoldsNoNul();
         RuleFor(x => x.SortDirection).IsInEnum()
             .When(x => !string.IsNullOrWhiteSpace(x.SortField));
     }
