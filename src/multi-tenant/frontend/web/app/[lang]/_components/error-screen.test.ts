@@ -1,7 +1,11 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { i18nConfig } from '@/i18n/config'
 import { ErrorScreen } from './error-screen'
+
+// Undefined in a project generated with English only.
+const otherLocale = i18nConfig.locales.find((locale) => locale !== i18nConfig.defaultLocale)
 
 const { location } = vi.hoisted(() => ({ location: { pathname: '/users', language: 'en' } }))
 
@@ -49,12 +53,16 @@ describe('ErrorScreen', () => {
     expect(render({ homeHref: '/admin' })).toContain('href="/ar/admin"')
   })
 
-  it.each([
-    ['/', '/'],
-    ['/ar', '/'],
-    ['/ar/admin', '/admin'],
-  ])('has no way home on %s when home is %s', (pathname, homeHref) => {
-    location.pathname = pathname
+  it('has no way home when it is home', () => {
+    location.pathname = '/'
+    expect(render({ homeHref: '/' })).not.toContain('<a ')
+  })
+
+  it.skipIf(!otherLocale).each([
+    ['', '/'],
+    ['/admin', '/admin'],
+  ])('has no way home on %s under a locale segment when home is %s', (path, homeHref) => {
+    location.pathname = `/${otherLocale}${path}`
     expect(render({ homeHref })).not.toContain('<a ')
   })
 })

@@ -18,7 +18,8 @@ public partial class AuditLogBulkChangeTests
     [Fact]
     public void Only_Retention_Changes_Or_Deletes_Entries_In_Bulk()
     {
-        var source = SourceDirectory();
+        var source = TestDatabaseTemplate.FindSource()
+            ?? throw new DirectoryNotFoundException("The backend's source is not above the test's output directory.");
         var files = Directory.EnumerateFiles(source, "*.cs", SearchOption.AllDirectories)
             .Select(path => (Path: path, Name: Path.GetRelativePath(source, path).Replace('\\', '/')))
             .Where(file => !file.Name.StartsWith("bin/") && !file.Name.StartsWith("obj/") && !file.Name.StartsWith("Migrations/"))
@@ -40,20 +41,6 @@ public partial class AuditLogBulkChangeTests
         => ChangesEntriesInBulk(statement).Should().Be(found);
 
     private static bool ChangesEntriesInBulk(string source) => BulkCall().IsMatch(source) || BulkSql().IsMatch(source);
-
-    private static string SourceDirectory()
-    {
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
-        {
-            var source = Path.Combine(directory.FullName, "Source");
-            if (File.Exists(Path.Combine(source, "Backend.csproj")))
-            {
-                return source;
-            }
-        }
-
-        throw new DirectoryNotFoundException("The backend's source is not above the test's output directory.");
-    }
 
     [GeneratedRegex(@"(\bAuditLogs\b|\bSet<AuditLog>)[^;]*\bExecute(Update|Delete)(Async)?\b")]
     private static partial Regex BulkCall();
