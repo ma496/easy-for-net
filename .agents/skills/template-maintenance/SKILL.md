@@ -182,9 +182,10 @@ Edit the source, then run `pnpm agents:sync`.
   updates, so renaming or moving those keys in `appsettings.json` must be mirrored in the generator.
 - `name` in the web `package.json` (`pnpm-lock.yaml` names no package), the root `package.json`, and
   `project.name` in `agentic.config.json` become the kebab-case name.
-- The display name: `Easy\s+For\s+Net` in every `.json` under the web app and in the API's shipped
-  translation resources (`Features/Localization/Core/Resources/*.json`) becomes the name in title
-  case.
+- The display name (`ReplaceDisplayNameAsync`): `Easy\s+For\s+Net` in every `.json`, `.ts` and `.tsx`
+  under the web app, in the API's shipped translation resources
+  (`Features/Localization/Core/Resources/*.json`) and in every `.cs` under the backend (the user-facing
+  `SeoSettings` defaults and the tests that expect them) becomes the name in title case.
 - Markdown under `.claude`, and markdown and TOML under `.agents`, `.codex` and `.opencode`
   (`RewriteAgentDocsAsync`): `Backend.` → `<Name>.` and `EasyForNet.slnx` → `<Name>.slnx`. Keep
   namespace references there `Backend.`-qualified so the rewrite catches them (a sentence ending in
@@ -295,7 +296,7 @@ pnpm gate                            # also runs every tool/*.Tests project it f
 
 The tool tests cover argument parsing, string helpers, `Helpers`, `NamespaceRewriter`, and the
 generator's file rewrites (`CustomizeAppSettingsAsync`, `WriteDockerEnvAsync`,
-`StripExampleRegionsAsync`, `RemoveExampleResourceKeysAsync`); `Generate` itself has no automated test (it shells out to `git`
+`StripExampleRegionsAsync`, `RemoveExampleResourceKeysAsync`, `ReplaceDisplayNameAsync`); `Generate` itself has no automated test (it shells out to `git`
 and `dotnet`).
 
 ### Testing the generator locally
