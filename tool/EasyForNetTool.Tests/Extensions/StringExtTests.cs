@@ -42,5 +42,23 @@ public class StringExtTests
         Assert.Equal("kebab-case", "kebab-case".ToKebabCase());
         Assert.Equal("kebab-case", "KebabCase".ToKebabCase());
         Assert.Equal("kebab-case", "kebabCase".ToKebabCase());
+        Assert.Equal("crm", "CRM".ToKebabCase());
+        Assert.Equal("crm-app", "CRMApp".ToKebabCase());
+        Assert.Equal("my-crm", "MyCRM".ToKebabCase());
+        Assert.Equal("plan-b-app", "PlanBApp".ToKebabCase());
+    }
+
+    /// <summary>
+    /// Tests that <see cref="StringExt.ToTitleCase"/> separates the words and keeps an acronym whole.
+    /// </summary>
+    [Fact]
+    public void ToTitleCase()
+    {
+        Assert.Equal("Shop", "Shop".ToTitleCase());
+        Assert.Equal("Title Case", "titleCase".ToTitleCase());
+        Assert.Equal("CRM", "CRM".ToTitleCase());
+        Assert.Equal("CRM App", "CRMApp".ToTitleCase());
+        Assert.Equal("My CRM", "MyCRM".ToTitleCase());
+        Assert.Equal("Plan B App", "PlanBApp".ToTitleCase());
     }
 }

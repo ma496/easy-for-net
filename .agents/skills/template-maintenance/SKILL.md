@@ -184,13 +184,15 @@ Edit the source, then run `pnpm agents:sync`.
   `project.name` in `agentic.config.json` become the kebab-case name.
 - The display name (`ReplaceDisplayNameAsync`): `Easy\s+For\s+Net` in every `.json`, `.ts` and `.tsx`
   under the web app, in the API's shipped translation resources
-  (`Features/Localization/Core/Resources/*.json`) and in every `.cs` under the backend (the user-facing
-  `SeoSettings` defaults and the tests that expect them) becomes the name in title case.
+  (`Features/Localization/Core/Resources/*.json`), in every `.cs` under the backend (the user-facing
+  `SeoSettings` defaults and the tests that expect them) and in `AGENTS.md` becomes the name in title
+  case, an acronym kept whole (`CRMApp` is `CRM App`, in the folder `crm-app`).
 - Markdown under `.claude`, and markdown and TOML under `.agents`, `.codex` and `.opencode`
   (`RewriteAgentDocsAsync`): `Backend.` → `<Name>.` and `EasyForNet.slnx` → `<Name>.slnx`. Keep
   namespace references there `Backend.`-qualified so the rewrite catches them (a sentence ending in
   the bare word "Backend" also matches).
-- The generated `AGENTS.md` and `CLAUDE.md` get **only** the `EasyForNet.slnx` rewrite, so
+- The generated `AGENTS.md` and `CLAUDE.md` get **only** the `EasyForNet.slnx` rewrite (and `AGENTS.md`
+  the display name), so
   `new-project-agents.md` must not name `Backend.` namespaces or `Backend.csproj`; it uses
   generic forms (`<RootNamespace>.Features.X`, `--project src/backend/Source`).
 

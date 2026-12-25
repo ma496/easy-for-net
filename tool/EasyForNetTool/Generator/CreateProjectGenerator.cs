@@ -528,8 +528,7 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
             RenameFile(backendTestProjectTargetPath, $"{backendTestProjectName}.csproj", $"{pascalCaseProjectName}.Tests.csproj");
             await AdjustNamespaceAsync(backendTestProjectTargetPath, backendProjectRootNamespace, pascalCaseProjectName);
             await AdjustNamespaceAsync(backendTestProjectTargetPath, backendTestProjectRootNamespace, $"{pascalCaseProjectName}.Tests");
-            var titleCaseProjectName = kebabCaseProjectName.Split('-').Select(x => char.ToUpper(x[0]) + x[1..]).Aggregate((current, next) => current + " " + next);
-            await ReplaceDisplayNameAsync(webTargetPath, backendTargetPath, titleCaseProjectName);
+            await ReplaceDisplayNameAsync(targetPath, argument.Name.ToTitleCase());
             // update package.json (pnpm-lock.yaml names no package, so it needs no rewrite)
             await JsonPropertyUpdater.UpdateJsonPropertyAsync(Path.Combine(webTargetPath, "package.json"), "name", kebabCaseProjectName);
             // the workspace scripts name the project in the session banner and the status line
@@ -1006,16 +1005,18 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
     /// <summary>
     /// Replaces the template's display name, Easy For Net, with the project's wherever a person can read
     /// it: the web app, with the English defaults its translator calls carry; the API's shipped locale
-    /// resources, whose brand name <c>GET /localization/resources</c> serves; and its C# defaults, such as
-    /// the user-facing template's site name and title template, with the tests that expect them.
+    /// resources, whose brand name <c>GET /localization/resources</c> serves; its C# defaults, such as the
+    /// user-facing template's site name and title template, with the tests that expect them; and
+    /// <c>AGENTS.md</c>, whose translator example carries the brand name's default.
     /// </summary>
-    /// <param name="webTargetPath">The generated web app.</param>
-    /// <param name="backendTargetPath">The generated backend, holding <c>Source</c> and <c>Tests</c>.</param>
+    /// <param name="targetPath">The generated project.</param>
     /// <param name="displayName">The project's name in title case.</param>
-    internal static async Task ReplaceDisplayNameAsync(string webTargetPath, string backendTargetPath, string displayName)
+    internal static async Task ReplaceDisplayNameAsync(string targetPath, string displayName)
     {
         const string templateName = @"Easy\s+For\s+Net";
-        await ReplaceInFiles(webTargetPath, templateName, displayName, ".json", ".ts", ".tsx");
+        var backendTargetPath = Path.Combine(targetPath, "src", "backend");
+        await ReplaceInFile(Path.Combine(targetPath, "AGENTS.md"), templateName, displayName);
+        await ReplaceInFiles(Path.Combine(targetPath, "src", "frontend", "web"), templateName, displayName, ".json", ".ts", ".tsx");
         await ReplaceInFiles(Path.Combine(backendTargetPath, "Source", "Features", "Localization", "Core", "Resources"), templateName, displayName, ".json");
         await ReplaceInFiles(backendTargetPath, templateName, displayName, ".cs");
     }

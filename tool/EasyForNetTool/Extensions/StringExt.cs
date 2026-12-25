@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace EasyForNetTool.Extensions;
 
@@ -27,12 +28,28 @@ public static class StringExt
     }
 
     /// <summary>
-    /// Converts a string to kebab-case by inserting hyphens before uppercase letters and lowercasing.
+    /// Converts a string to kebab-case by joining its words with hyphens and lowercasing
+    /// (<c>CRMApp</c> becomes <c>crm-app</c>).
     /// </summary>
     public static string ToKebabCase(this string value)
     {
-        return string.Concat(value.Select((x, i) => i > 0 && char.IsUpper(x) ? "-" + char.ToLowerInvariant(x) : char.ToLowerInvariant(x).ToString())).ToLowerInvariant();
+        return _wordStart.Replace(value, "-").ToLowerInvariant();
     }
+
+    /// <summary>
+    /// Converts a PascalCase or camelCase string to its words with a space between them, the first
+    /// letter of each uppercased and an acronym kept as written (<c>CRMApp</c> becomes <c>CRM App</c>).
+    /// </summary>
+    public static string ToTitleCase(this string value)
+    {
+        return string.Join(' ', _wordStart.Split(value).Select(Capitalize));
+    }
+
+    /// <summary>
+    /// The place before each word but the first: an uppercase letter after a lowercase one or a digit,
+    /// or the last of a run of them when a lowercase letter follows, so an acronym is one word.
+    /// </summary>
+    private static readonly Regex _wordStart = new("(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])");
 
     /// <summary>
     /// Lowercases the first character of the string.

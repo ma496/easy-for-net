@@ -20,12 +20,14 @@ public class ReplaceDisplayNameTests
         // Arrange
         var templatePath = Path.Combine(Path.GetDirectoryName(CustomizeAppSettingsTests.FindTemplateFile("agentic.config.json"))!, "src", template);
         var dir = Path.Combine(Path.GetTempPath(), "efn-display-name-" + Guid.NewGuid().ToString("N"));
-        var web = Path.Combine(dir, "frontend", "web");
-        var backend = Path.Combine(dir, "backend");
+        var source = Path.Combine(dir, "src");
         try
         {
-            Directory.CreateDirectory(web);
-            Directory.CreateDirectory(Path.Combine(backend, "Source", "Features", "Localization", "Core", "Resources"));
+            Directory.CreateDirectory(Path.Combine(source, "frontend", "web"));
+            Directory.CreateDirectory(Path.Combine(source, "backend", "Source", "Features", "Localization", "Core", "Resources"));
+            await File.WriteAllTextAsync(Path.Combine(dir, "AGENTS.md"),
+                CreateProjectGenerator.RenderEmbeddedDocument(ProjectTemplate.Find(template).AgentsResource, HarnessSelection.All),
+                TestContext.Current.CancellationToken);
             var copied = 0;
             foreach (var root in new[] { "backend", Path.Combine("frontend", "web") })
             {
@@ -34,7 +36,7 @@ public class ReplaceDisplayNameTests
                     var text = await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken);
                     if (!TemplateName.IsMatch(text))
                         continue;
-                    var target = Path.Combine(dir, Path.GetRelativePath(templatePath, file));
+                    var target = Path.Combine(source, Path.GetRelativePath(templatePath, file));
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                     await File.WriteAllTextAsync(target, text, TestContext.Current.CancellationToken);
                     copied++;
@@ -43,7 +45,7 @@ public class ReplaceDisplayNameTests
             Assert.NotEqual(0, copied);
 
             // Act
-            await CreateProjectGenerator.ReplaceDisplayNameAsync(web, backend, "Demo App");
+            await CreateProjectGenerator.ReplaceDisplayNameAsync(dir, "Demo App");
 
             // Assert
             var left = Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)
