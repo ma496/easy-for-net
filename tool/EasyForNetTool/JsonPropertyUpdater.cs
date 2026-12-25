@@ -11,6 +11,7 @@ public static class JsonPropertyUpdater
 {
     /// <summary>
     /// Updates a JSON property at the specified path with a new value, preserving the file structure.
+    /// A file without that property is left alone: the templates do not all have the same settings.
     /// </summary>
     /// <param name="filePath">The path to the JSON file.</param>
     /// <param name="propertyPath">Dot-separated path to the property (e.g., "ConnectionStrings.DefaultConnection").</param>
@@ -148,7 +149,7 @@ public static class JsonPropertyUpdater
             current = current[key]!;
         }
 
-        return true;
+        return current is JsonObject parent && parent.ContainsKey(parts[^1]);
     }
 
     /// <summary>

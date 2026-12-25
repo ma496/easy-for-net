@@ -66,6 +66,35 @@ public class JsonPropertyUpdaterTests
     }
 
     /// <summary>
+    /// Tests that a property the file does not have is not added, whether its section exists or not.
+    /// </summary>
+    [Theory]
+    [InlineData("Seed.TenantAdminPassword")]
+    [InlineData("Missing.Key")]
+    [InlineData("missing")]
+    public async Task Should_Not_Add_A_Missing_Property(string property)
+    {
+        // Arrange
+        var dir = CreateTempDir();
+        try
+        {
+            var path = Path.Combine(dir, "appsettings.json");
+            const string json = "{\n  \"Seed\": {\n    \"AdminPassword\": \"x\"\n  }\n}\n";
+            await File.WriteAllTextAsync(path, json, TestContext.Current.CancellationToken);
+
+            // Act
+            await JsonPropertyUpdater.UpdateJsonPropertyAsync(path, property, "demo");
+
+            // Assert
+            Assert.Equal(json, await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    /// <summary>
     /// Tests the rewrite against the template's own JSON files the generator renames a project in, so no
     /// value in them comes out escaped in a generated project.
     /// </summary>
