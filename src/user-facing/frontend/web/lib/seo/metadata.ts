@@ -18,7 +18,7 @@ export const absoluteUrl = (siteUrl: string, path: string): string => `${siteUrl
 export const pageTitle = (resolved: Pick<SeoResolveResponse, 'title' | 'titleTemplate' | 'siteName'>): string => {
   const title = resolved.title?.trim()
   if (!title) return resolved.siteName
-  return resolved.titleTemplate?.includes('%s') ? resolved.titleTemplate.replace('%s', title) : title
+  return resolved.titleTemplate?.includes('%s') ? resolved.titleTemplate.replace('%s', () => title) : title
 }
 
 /** Where the page is and which languages it is served in. */

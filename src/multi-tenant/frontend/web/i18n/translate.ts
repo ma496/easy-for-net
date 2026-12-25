@@ -5,15 +5,11 @@
  * that could not be reached at all) still renders readable English rather than the raw key.
  */
 export const translate = (resources: Record<string, string> | undefined, key: string, variables?: Record<string, string | number>): string => {
-  let text = resources?.[key] ?? ''
+  const text = resources?.[key] ?? ''
+  if (!variables) return text
 
-  if (variables) {
-    for (const [name, value] of Object.entries(variables)) {
-      text = text.replace(`\${${name}}`, String(value))
-    }
-  }
-
-  return text
+  // One pass with a function: a value is inserted as it is, even one holding `$&` or another `${name}`.
+  return text.replace(/\$\{([^}]+)\}/g, (placeholder, name: string) => (Object.hasOwn(variables, name) ? String(variables[name]) : placeholder))
 }
 
 /**

@@ -19,6 +19,14 @@ describe('translate', () => {
     expect(translate({ greeting: 'Hello ${name}, you have ${count} messages' }, 'greeting', { name: 'Ann', count: 3 })).toBe('Hello Ann, you have 3 messages')
   })
 
+  it('inserts a value as it is, a `$` pattern in it included', () => {
+    expect(translate({ record: 'Record: ${name}' }, 'record', { name: "a$&b$$c$'d" })).toBe("Record: a$&b$$c$'d")
+  })
+
+  it('does not fill in a placeholder that a value holds', () => {
+    expect(translate({ total: '${name}: ${count}' }, 'total', { name: 'x${count}', count: 3 })).toBe('x${count}: 3')
+  })
+
   it('leaves an unmatched placeholder untouched when no variable names it', () => {
     expect(translate({ greeting: 'Hello ${name}' }, 'greeting', { other: 'x' })).toBe('Hello ${name}')
   })

@@ -51,6 +51,10 @@ describe('pageTitle', () => {
   it('uses the title alone when the template has no placeholder', () => {
     expect(pageTitle(resolved({ titleTemplate: 'Example' }))).toBe('About us')
   })
+
+  it('keeps a `$` pattern in the title as it is written', () => {
+    expect(pageTitle(resolved({ title: 'Save $$ on A$&B' }))).toBe('Save $$ on A$&B | Example')
+  })
 })
 
 describe('toMetadata', () => {
