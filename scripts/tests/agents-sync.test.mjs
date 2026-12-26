@@ -420,6 +420,19 @@ test("diff: writes what differs, removes only its own stale files, refuses a for
   assert.deepEqual(foreign, [".agents/skills/mine/SKILL.md"]);
 });
 
+// Git for Windows checks text out with CRLF unless .gitattributes says otherwise, and the sync compares bytes.
+test("every file the sync compares is checked out with LF on every platform", (t) => {
+  const { files } = JSON.parse(readFileSync(join(REPO_ROOT, MANIFEST), "utf8"));
+  const paths = [...files, ...HARNESS_FILES.map(harnessFileSource)];
+  const { status, stdout } = spawnSync("git", ["check-attr", "-z", "--stdin", "eol"], { cwd: REPO_ROOT, encoding: "utf8", input: paths.join("\0") });
+  if (status !== 0) return t.skip("not a git checkout");
+  const fields = stdout.split("\0"); // path, "eol", value, …
+  const unpinned = [];
+  for (let i = 0; i + 2 < fields.length; i += 3) if (fields[i + 2] !== "lf") unpinned.push(fields[i]);
+  assert.equal(Math.floor(fields.length / 3), paths.length);
+  assert.deepEqual(unpinned, [], "give each one `text eol=lf` in .gitattributes");
+});
+
 test("--check passes on the committed mirrors and fails on a stale or hand-edited copy", () => {
   const run = (root) => spawnSync("node", [join(root, "scripts", "agents-sync.mjs"), "--check"], { encoding: "utf8" });
   assert.equal(run(REPO_ROOT).status, 0, run(REPO_ROOT).stderr);

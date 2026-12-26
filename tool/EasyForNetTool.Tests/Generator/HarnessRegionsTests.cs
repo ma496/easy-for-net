@@ -13,7 +13,8 @@ public class HarnessRegionsTests
     /// <summary>The heading of the README section that names Codex and OpenCode whatever the selection, with the setup for each.</summary>
     private const string AddLaterHeading = "### Turning Codex or OpenCode on or off";
 
-    private const string Document = """
+    /// <summary>A document with a region of each kind, its line endings LF even where this file is checked out with CRLF.</summary>
+    private static readonly string Document = """
         # Guide
         Claude Code reads this.
         <!-- efn:harness:codex:start -->
@@ -30,7 +31,7 @@ public class HarnessRegionsTests
         <!-- efn:harness:none:end -->
         The end.
 
-        """;
+        """.ReplaceLineEndings("\n");
 
     /// <summary>
     /// Tests that each selection keeps exactly its regions' lines and drops every marker line.
