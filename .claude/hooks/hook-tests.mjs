@@ -11,7 +11,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { dirname, join } from "node:path";
+import { dirname, join, win32 } from "node:path";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 
@@ -943,7 +943,7 @@ if (OPENCODE_ENABLED) {
 // --- one adapter, three harnesses ------------------------------------------------
 // lib/harness-input.mjs turns Claude Code's, Codex's and OpenCode's payloads into one record.
 // The shapes below are the verified ones in specs/multi-harness.md ("Harness formats").
-const { normalizeToolCall, patchPaths } = await import("./lib/harness-input.mjs");
+const { normalizeToolCall, patchPaths, resolvePath } = await import("./lib/harness-input.mjs");
 const PATCH = [
   "*** Begin Patch",
   `*** Add File: ${DOTENV}`,
@@ -1059,6 +1059,17 @@ for (const c of adapterCases) {
   const actual = normalizeToolCall(JSON.stringify(c.input));
   const ok = sameAs(actual, c.expect);
   report(ok, c.label, JSON.stringify(c.expect), ok ? "same" : JSON.stringify(actual));
+}
+// The same path whichever platform joins it: Windows' own rules are run here on every machine.
+for (const [label, cwd, file, expected] of [
+  ["adapter: Windows, a relative path", `D:${BS}repo`, "src/a.ts", "D:/repo/src/a.ts"],
+  ["adapter: Windows, a backslashed relative path", `D:${BS}repo`, `src${BS}a.ts`, "D:/repo/src/a.ts"],
+  ["adapter: Windows, a drive-less folder", "/r", "a.ts", "/r/a.ts"],
+  ["adapter: Windows, an absolute path is kept", "/r", `D:${BS}x${BS}a.ts`, `D:${BS}x${BS}a.ts`],
+]) {
+  const actual = resolvePath(cwd, file, win32);
+  report(actual === expected, label, expected, actual);
+  extraCases += 1;
 }
 // Input that is no tool call is null, which every guard reads as "allow", as before.
 for (const [label, raw] of [

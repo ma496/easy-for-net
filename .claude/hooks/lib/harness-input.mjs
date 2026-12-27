@@ -26,7 +26,7 @@
  * tool call it does not recognise is the opposite case: it is judged by what it carries (a
  * `command`, a `path`, a patch), never waved through because its name is new.
  */
-import { isAbsolute, join, win32 } from "node:path";
+import nodePath, { win32 } from "node:path";
 
 /** The whole of stdin, as text. */
 export function readStdin() {
@@ -51,8 +51,14 @@ export function patchPaths(patch) {
 
 const strings = (...values) => values.filter((v) => typeof v === "string" && v.length > 0);
 
-/** A path as the rules should see it: resolved against `cwd` when it is relative and `cwd` is known. */
-const resolved = (cwd) => (p) => (!cwd || isAbsolute(p) || win32.isAbsolute(p) ? p : join(cwd, p));
+/**
+ * A path as the rules should see it: resolved against `cwd` when it is relative and `cwd` is known.
+ * What it joins has forward slashes on every platform, as the rules are written; Windows opens
+ * such a path too. `path` is the platform's own `node:path`, passed in by the tests alone.
+ */
+export const resolvePath = (cwd, p, path = nodePath) =>
+  !cwd || path.isAbsolute(p) || win32.isAbsolute(p) ? p : path.join(cwd, p).split(path.sep).join("/");
+const resolved = (cwd) => (p) => resolvePath(cwd, p);
 
 /** A shell command that runs Codex's `apply_patch` carries the patch inline; its files are named in it. */
 const shellPatchPaths = (command) => (/\bapply_patch\b/.test(command) ? patchPaths(command) : []);
