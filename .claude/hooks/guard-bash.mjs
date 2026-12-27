@@ -282,7 +282,54 @@ for (const piece of splitTopLevel(scanned, isBreak)) {
     if (s) segments.push(s);
   }
 }
-const EXISTENCE_CHECK = /^\s*(ls|stat|test|\[|Test-Path)\s/i;
+
+// --- existence checks: what excuses a command that names a secret file -----------
+// Asking whether a file exists reveals nothing in it. The excuse goes to a plain check only: it is
+// refused for any shape not recognised below, because a shell has too many ways to open a file
+// from inside, around or after an `ls` to list them all.
+
+/** The line without the redirects that only quiet a command; the `&` of `2>&1` is no separator. */
+const quieted = scanned.replace(/(?:\d?>>?|&>)\s*\/dev\/null(?=[\s;&|)]|$)|\d?>&\d(?=[\s;&|)]|$)/g, " ");
+/** Each simple command of `quieted`, with the pipe stages after it and the text on either side. */
+const secretSegments = splitTopLevel(quieted, isBreak).flatMap((piece) => {
+  const text = quieted.slice(piece.start, piece.end);
+  const stages = splitTopLevel(text, isPipe);
+  return stages.map((stage, k) => ({
+    text: text.slice(stage.start, stage.end).trim(),
+    later: stages.slice(k + 1).map((next) => text.slice(next.start, next.end).trim()),
+    before: quieted.slice(0, piece.start + stage.start),
+    after: quieted.slice(piece.start + stage.end),
+  }));
+});
+
+const EXISTENCE_CHECK = /^(ls|stat|test|\[|Test-Path)\s/i;
+/** Substitutions that only build a path: the folder it starts from, a variable, PowerShell's Join-Path. */
+const PATH_BUILDER = /\$\((?:pwd|git rev-parse --show-toplevel)\)|\$\{\w+\}|\(Join-Path\s([^(){}`|;&<>]*)\)/gi;
+/** What may follow a check in a pipe: it filters the names. PowerShell's `cat` would open them. */
+const NAME_FILTER = /^(head|tail|wc|sort|uniq|cut|nl|column|tr|grep|egrep|fgrep)(\s|$)/;
+/** Whether a filter could run a command, or open the names it is given (`sort --files0-from`, quoted or not). */
+const filterOpens = (stage) => /[(){}`<>\n]/.test(stage) || /\s--f/.test(stage.replace(/["'\\]/g, ""));
+const GROUP_OPENS = /[({`]|\b(if|for|while|until|case|select)\b/;
+const GROUP_CLOSES = /[)}`]|\b(fi|done|esac)\b/;
+
+/** Whether a segment only asks if the files it names exist. `isSecret` finds a secret file in a text. */
+function onlyChecksExistence({ text, later, before, after }, isSecret) {
+  if (!EXISTENCE_CHECK.test(text)) return false;
+  // Where the command ends is unsure: a newline inside it, or a backslash before a quote or a
+  // separator, which bash reads as an escape and PowerShell as the end of a path (`ls C:\repo\; …`).
+  if (/\n|\\["';&|]/.test(text)) return false;
+  // Nothing in it runs another command. A bracket in plain quotes (`'%a (%U)'`) is only text.
+  const bare = text.replace(PATH_BUILDER, " $1 ").replace(/'[^']*'|"[^"]*"/g, (q) => (/^"[^]*[$`]/.test(q) ? q : " "));
+  if (/[(){}`]/.test(bare)) return false;
+  // It neither writes over the file nor reads from it, and no redirect was cut in two (`2>&-`).
+  if (/[<>]$/.test(text)) return false;
+  const redirect = text.search(/[<>]/);
+  if (redirect >= 0 && isSecret(text.slice(redirect))) return false;
+  // Nothing takes the names it prints: the pipe after it, a group or substitution around it, or `$_`.
+  if (later.some((stage) => !NAME_FILTER.test(stage) || filterOpens(stage))) return false;
+  if (GROUP_OPENS.test(before.replace(PATH_BUILDER, " ")) && GROUP_CLOSES.test(after.replace(PATH_BUILDER, " "))) return false;
+  return !/\$(_\b|\{_\})/.test(after);
+}
 
 /**
  * The line with git's global options removed, so a rule anchored on `git <verb>` sees the
@@ -481,6 +528,7 @@ if (opensSession) {
 // `.envrc` (direnv) is another file, not a dotenv one — the same line `secret-paths.mjs` draws.
 // Case is ignored, as Windows and macOS ignore it: `.ENV` opens the same file there.
 const ENV_REF = /(?:^|[\s"'`=(:;|&/\\,<>@])((?:[\w.:/\\-]*[/\\])?\.env(?:\.[\w-]+)*)(?![\w-])/gi;
+const namesEnv = (s) => [...s.matchAll(ENV_REF)].some((m) => !/\.example$/i.test(m[1]));
 const envRefs = [...scanned.matchAll(ENV_REF)]
   .map((m) => m[1])
   .filter((ref) => !/\.example$/i.test(ref));
@@ -490,8 +538,8 @@ if (envRefs.length > 0) {
   // documented bootstrap step — both stay allowed. Judged per segment: each segment that
   // names a dotenv file must itself be one of the two.
   const harmless = (s) =>
-    EXISTENCE_CHECK.test(s) || /^\s*(cp|Copy-Item)\s+(-[\w-]+\s+)*\.env\.example\s+\.env\s*$/i.test(s);
-  const offending = segments.find((s) => [...s.matchAll(ENV_REF)].some((m) => !/\.example$/i.test(m[1])) && !harmless(s));
+    onlyChecksExistence(s, namesEnv) || /^\s*(cp|Copy-Item)\s+(-[\w-]+\s+)*\.env\.example\s+\.env\s*$/i.test(s.text);
+  const offending = secretSegments.find((s) => namesEnv(s.text) && !harmless(s));
 
   if (offending) {
     block(
@@ -506,7 +554,8 @@ if (envRefs.length > 0) {
 // password and signing keys, and are not in source control. The base appsettings.json
 // carries placeholders only and stays readable.
 const APPSETTINGS_REF = /appsettings\.(Development|Testing|Production|Staging)\.json\b/i;
-if (segments.some((s) => APPSETTINGS_REF.test(s) && !EXISTENCE_CHECK.test(s))) {
+const namesAppsettings = (s) => APPSETTINGS_REF.test(s);
+if (secretSegments.some((s) => namesAppsettings(s.text) && !onlyChecksExistence(s, namesAppsettings))) {
   block(
     `this command touches ${scanned.match(APPSETTINGS_REF)[0]}, which holds live credentials. ` +
       "Never read, copy, or print it. appsettings.json is the shared template; use that. If you " +
@@ -517,10 +566,11 @@ if (segments.some((s) => APPSETTINGS_REF.test(s) && !EXISTENCE_CHECK.test(s))) {
 // The same files by their Windows short names (`ENV~1`, `APPSET~1.JSO`). To git, `env~1` is also the
 // commit before a branch's tip, but git prints files too (`git diff --no-index`), so none is let by.
 const SHORT_REF = new RegExp(`(?:^|[\\s"'\`=(:;|&/\\\\,<>@])(${SHORT_NAME.source})`, "i");
-const shortRef = segments.find((s) => SHORT_REF.test(s) && !EXISTENCE_CHECK.test(s));
+const namesShort = (s) => SHORT_REF.test(s);
+const shortRef = secretSegments.find((s) => namesShort(s.text) && !onlyChecksExistence(s, namesShort));
 if (shortRef) {
   block(
-    `this command names ${shortRef.match(SHORT_REF)[1]}, a Windows short name that may stand for a file ` +
+    `this command names ${shortRef.text.match(SHORT_REF)[1]}, a Windows short name that may stand for a file ` +
       "holding live credentials. Name the file in full; for a git revision, write `<branch>^`.",
   );
 }
