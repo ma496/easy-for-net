@@ -89,7 +89,8 @@ would want. The templates share no code, so a fix that applies to both is made i
   `agentic.config.json`, `docker-compose.yml`, `docker-compose.prod.yml`, `docker-compose.coolify.yml`
   (what `pnpm deploy:vps` points Coolify at), `.env.docker.example`, `.mcp.json`,
   `.envrc` (direnv: exports the chosen GitHub account's token as `GH_TOKEN`) (`CopyFiles` throws if one is missing)
-- `.github/workflows` (`CopyWorkflows`), as they are: a workflow names no template path.
+- `.github/workflows/ci.yml` and `audit.yml`, as they are: neither names a template path.
+  `CopyWorkflows` lists them by name, so `template.yml`, and any new workflow not added there, stays here.
   `.github/dependabot.yml` is written from the embedded `project-dependabot.yml`
   (`ProjectTemplate.DependabotResource`), which names the generated layout's directories, so a change to
   this repository's own `dependabot.yml` is made there too. Nothing else under `.github` ships
@@ -298,20 +299,30 @@ pnpm gate                            # also runs every tool/*.Tests project it f
 
 The tool tests cover argument parsing, string helpers, `Helpers`, `NamespaceRewriter`, and the
 generator's file rewrites (`CustomizeAppSettingsAsync`, `WriteDockerEnvAsync`,
-`StripExampleRegionsAsync`, `RemoveExampleResourceKeysAsync`, `ReplaceDisplayNameAsync`); `Generate` itself has no automated test (it shells out to `git`
-and `dotnet`).
+`StripExampleRegionsAsync`, `RemoveExampleResourceKeysAsync`, `ReplaceDisplayNameAsync`); `Generate` itself has no unit test (it shells out to `git`
+and `dotnet`): the `template.yml` workflow runs it on every pull request and on `main`.
+
+### Testing the generator in CI
+
+`.github/workflows/template.yml` does what the next section does by hand, for each template: it seeds
+the cache for 0.0.0 from the commit under test, generates a project with the default options, checks its
+first commit, builds the solution, adds the `Initial` migration, runs the backend tests against the
+PostgreSQL of the project's own `docker-compose.yml`, and type-checks and builds the web app. A new
+template joins its matrix (`CopyWorkflowsTests` fails until it does). It does not lint, run the web or
+engine tests, start the apps, or try `-m`, `-e` or `-H`: check those by hand when a change reaches them.
 
 ### Testing the generator locally
 
 The tool always copies from the cache for its version, never from this working tree. To run a
-change end to end, commit it on a branch, then seed a cache for a version that has no tag:
+change end to end, commit it on a branch, then seed a cache for a version that has no tag (on Linux
+the cache is under `~/.local/share` instead of `$LOCALAPPDATA`):
 
 ```sh
 rm -rf "$LOCALAPPDATA/EasyForNet/Templates/0.0.0"
 git clone . "$LOCALAPPDATA/EasyForNet/Templates/0.0.0"
 git -C "$LOCALAPPDATA/EasyForNet/Templates/0.0.0" checkout <your-branch>
-dotnet run --project tool/EasyForNetTool --property:Version=0.0.0 -- cp -n scratch-app -o <scratch dir>
-dotnet run --project tool/EasyForNetTool --property:Version=0.0.0 -- cp -n scratch-site -t user-facing -o <scratch dir>
+dotnet run --project tool/EasyForNetTool --framework net11.0 --property:Version=0.0.0 -- cp -n scratch-app -o <scratch dir>
+dotnet run --project tool/EasyForNetTool --framework net11.0 --property:Version=0.0.0 -- cp -n scratch-site -t user-facing -o <scratch dir>
 ```
 
 Then, for each template the change reaches, build the generated solution, add the `Initial`

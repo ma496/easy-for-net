@@ -1,0 +1,92 @@
+# A project generated from each template by the `dotnet efn` of the commit under test, then built and
+# tested as its owner would. Only this repository has it: a generated project gets the workflows
+# CreateProjectGenerator.CopyWorkflows names, and this is not one of them.
+name: Generated project
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: template-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  generate:
+    name: Generate (${{ matrix.template }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        template: [multi-tenant, user-facing]
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: src/${{ matrix.template }}/frontend/web/pnpm-lock.yaml
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      # The cache ci.yml saves, read only: one template's packages saved under its key would be all it ever held
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'global.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      # The tool copies from its cache for its own version, and clones that version's tag when there is none.
+      # No tag is v0.0.0, so a cache looked for anywhere but here fails instead of testing a release.
+      - name: Seed the template cache from this commit
+        run: git clone "$GITHUB_WORKSPACE" ~/.local/share/EasyForNet/Templates/0.0.0
+      # Outside the checkout, so nothing in it (global.json, .editorconfig, git) reaches the project
+      - name: Generate the project
+        env:
+          GIT_AUTHOR_NAME: CI
+          GIT_AUTHOR_EMAIL: ci@example.invalid
+          GIT_COMMITTER_NAME: CI
+          GIT_COMMITTER_EMAIL: ci@example.invalid
+        run: >-
+          dotnet run --project tool/EasyForNetTool --framework net11.0 --property:Version=0.0.0 --
+          cp -n generated-app -t ${{ matrix.template }} -o "$RUNNER_TEMP"
+      # The tool only warns when the first commit is refused
+      - name: Check the first commit
+        working-directory: ${{ runner.temp }}/generated-app
+        run: git log -1 --format=%s && test -z "$(git status --porcelain)"
+
+      - name: Build the solution
+        working-directory: ${{ runner.temp }}/generated-app
+        run: |
+          dotnet tool restore
+          dotnet build GeneratedApp.slnx
+      - name: Add the initial migration
+        working-directory: ${{ runner.temp }}/generated-app
+        run: dotnet ef migrations add Initial --project src/backend/Source
+      # The project's own compose file and settings, so the ports and passwords the generator wrote must agree
+      - name: Run the backend tests
+        working-directory: ${{ runner.temp }}/generated-app
+        run: |
+          docker compose up -d --wait postgres
+          dotnet test --project src/backend/Tests
+
+      - name: Install the web app
+        working-directory: ${{ runner.temp }}/generated-app/src/frontend/web
+        run: pnpm install --frozen-lockfile
+      - name: Type check the web app
+        working-directory: ${{ runner.temp }}/generated-app/src/frontend/web
+        run: pnpm exec tsc --noEmit
+      - name: Build the web app
+        working-directory: ${{ runner.temp }}/generated-app/src/frontend/web
+        run: pnpm build
