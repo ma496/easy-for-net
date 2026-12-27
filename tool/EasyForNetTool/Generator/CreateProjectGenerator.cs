@@ -379,17 +379,23 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
     }
 
     /// <summary>
+    /// The folder the template repository is cached in, one subfolder per tool version. The user's data folder
+    /// is created when it is missing (a fresh Linux account or a container): without that option .NET answers
+    /// an empty path for it, which would put the cache in whatever folder the tool runs in.
+    /// </summary>
+    internal static string TemplateCacheDirectory() => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create),
+        "EasyForNet",
+        "Templates");
+
+    /// <summary>
     /// Generates a new project from the template repository with the specified name and options.
     /// </summary>
     /// <param name="argument">The create-project argument containing name, output path, and the multi-language and examples flags.</param>
     public override async Task Generate(CreateProjectArgument argument)
     {
         var version = Helpers.GetVersion();
-        var templateBaseDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "EasyForNet",
-            "Templates"
-        );
+        var templateBaseDir = TemplateCacheDirectory();
         var versionedTemplateDir = Path.Combine(templateBaseDir, version);
         var gitUrl = "https://github.com/ma496/EasyForNet.git";
         var createdTemplateCache = false;
