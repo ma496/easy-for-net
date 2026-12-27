@@ -73,7 +73,8 @@ routing too.
 
 Every hook is a Node script, so it behaves the same under Git Bash, PowerShell and a POSIX
 shell, and paths are normalised to forward slashes before a rule sees them — a Windows path
-like `D:\repo\.env` is caught exactly as `/repo/.env` is.
+like `D:\repo\.env` is caught exactly as `/repo/.env` is. So are the other spellings Windows opens a
+secret file by: `.ENV`, `.env.`, `.env::$DATA`, `C:.env` and the short name `ENV~1`.
 
 `hook-tests.mjs` covers the guards — every rule, both directions — and the gate runs it, so
 a hook that throws or has been quietly broadened fails the gate instead of failing silently.

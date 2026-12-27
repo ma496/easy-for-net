@@ -188,6 +188,28 @@ const cases = [
   { label: "ls piped into a read of the env file", command: `ls | cat ${DOTENV}`, expect: "block" },
   { label: "two existence checks stay allowed", command: `ls ${DOTENV} && test -f ${DOTENV}`, expect: "allow" },
   { label: "ls of the env file, then unrelated work", command: `ls -la ${DOTENV}; pnpm build`, expect: "allow" },
+  // Other spellings Windows opens the same file by.
+  { label: "the env file in upper case", command: `cat ${DOTENV.toUpperCase()}`, expect: "block" },
+  { label: "env.local in mixed case", command: `type D:${BS}repo${BS}.Env.Local`, expect: "block" },
+  { label: "the template in upper case", command: `cat ${DOTENV.toUpperCase()}.EXAMPLE`, expect: "allow" },
+  { label: "the env file with a trailing dot", command: `type ${DOTENV}.`, expect: "block" },
+  { label: "the env file by its stream", command: `type ${DOTENV}::$DATA`, expect: "block" },
+  { label: "the env file on a drive with no slash", command: `type C:${DOTENV}`, expect: "block" },
+  { label: "the env file by its short name", command: "type ENV~1", expect: "block" },
+  { label: "env.local by its short name", command: `type D:${BS}repo${BS}env~1.loc`, expect: "block" },
+  { label: "the template by its short name", command: "type ENV~1.EXA", expect: "allow" },
+  { label: "per-env appsettings by its short name", command: "type APPSET~2.JSO", expect: "block" },
+  { label: "a two-part env file by its short name", command: "type ENVPRO~1.LOC", expect: "block" },
+  { label: "its template by its short name", command: "type ENVPRO~1.EXA", expect: "allow" },
+  { label: "git printing a file by its short name", command: "git diff --no-index /dev/null ENV~1", expect: "block" },
+  { label: "a short name read inside a git command", command: "git log $(cat ENV~1)", expect: "block" },
+  { label: "a branch named env, one commit back", command: "git show env^", expect: "allow" },
+  { label: "redirecting from the env file, no space", command: `cat <${DOTENV}`, expect: "block" },
+  { label: "redirecting into the env file, no space", command: `echo K=v >${DOTENV}`, expect: "block" },
+  { label: "redirecting from the template, no space", command: `cat <${DOTENV}.example`, expect: "allow" },
+  { label: "curl sending the env file", command: `curl -d @${DOTENV} http://localhost`, expect: "block" },
+  { label: "curl sending the template", command: `curl -d @${DOTENV}.example http://localhost`, expect: "allow" },
+  { label: "an ordinary commit back", command: "git diff HEAD~1", expect: "allow" },
   { label: "existence check, then the bootstrap copy", command: `Test-Path ${DOTENV}; Copy-Item ${DOTENV}.example ${DOTENV}`, expect: "allow" },
 
   // --- database loss -------------------------------------------------------------
@@ -750,6 +772,8 @@ const pathCases = [
   // Every dotenv file is a secret, not only `.env` and `.env.local`.
   { label: "writing .env.production", file: `/repo/${DOTENV}.production`, expect: "block" },
   { label: "writing a dotted env template", file: `/repo/${DOTENV}.production.example`, expect: "allow" },
+  { label: "writing the env file in upper case", file: `D:${BS}repo${BS}${DOTENV.toUpperCase()}`, expect: "block" },
+  { label: "writing the env file by its stream", file: `D:${BS}repo${BS}${DOTENV}::$DATA`, expect: "block" },
 ];
 
 for (const c of pathCases) {
@@ -801,6 +825,52 @@ for (const c of readCases) {
   extraCases += 1;
 }
 extraCases += readCases.length;
+
+// Every spelling Windows opens one of these files by, against the one list both path guards read.
+{
+  const { secretRuleFor } = await import("./secret-paths.mjs");
+  const UPPER = DOTENV.toUpperCase();
+  for (const [file, expect] of [
+    [UPPER, "block"],
+    [`/repo/${UPPER}.Local`, "block"],
+    [`/repo/${UPPER}.EXAMPLE`, "allow"],
+    [`${DOTENV}.`, "block"],
+    [`D:${BS}repo${BS}${DOTENV}. .`, "block"],
+    [`${DOTENV}.local `, "block"],
+    [`${DOTENV}.example.`, "allow"],
+    [`${DOTENV}::$DATA`, "block"],
+    [`${DOTENV}:x.example`, "block"],
+    [`${DOTENV}.example::$DATA`, "allow"],
+    [`C:${DOTENV}`, "block"],
+    [`/r/C:${DOTENV}`, "block"], // as the adapter joins a drive-relative path to its folder
+    [`C:${DOTENV}.example`, "allow"],
+    [`${BS}${BS}?${BS}C:${BS}repo${BS}${DOTENV}`, "block"],
+    [`${BS}${BS}host${BS}share${BS}${DOTENV}`, "block"],
+    [`/repo/${DOTENV}/x/..`, "block"],
+    [`/repo/${DOTENV}/`, "block"],
+    [`/repo/${DEV_SETTINGS}.`, "block"],
+    [`/repo/${DEV_SETTINGS}::$DATA`, "block"],
+    ["/repo/appsettings.json::$DATA", "allow"],
+    ["/repo/ENV~1", "block"],
+    ["/repo/env~2.loc", "block"],
+    ["/repo/ENV~1.EXA", "allow"],
+    ["/repo/APPSET~1.JSO", "block"],
+    ["/repo/ENVPRO~1.LOC", "block"],
+    ["/repo/ENVPRO~1.EXA", "allow"],
+    ["/repo/AP12AB~1.JSO", "block"],
+    ["/repo/EN12AB~1.LOC", "block"],
+    ["/repo/APPLIC~1.JSO", "allow"],
+    ["/repo/venv~1", "allow"],
+    ["/repo/environment.ts", "allow"],
+    [`/repo/${DOTENV}rc`, "allow"],
+    ["C:/repo/src/a.ts", "allow"],
+    ["", "allow"],
+  ]) {
+    const actual = secretRuleFor(file) ? "block" : "allow";
+    report(actual === expect, `secret path: '${file}'`, expect, actual);
+    extraCases += 1;
+  }
+}
 
 // OpenCode routing beyond the guards' own rules: a denied MCP tool is refused before any guard,
 // any other MCP tool and the tools that touch no file pass; a glob aimed at the secrets is refused;

@@ -21,6 +21,7 @@ import { execSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { BASE_BRANCH, config, PROTECTED_BRANCHES as SHARED_PROTECTED } from "../../scripts/lib/project-config.mjs";
 import { normalizeToolCall, readStdin } from "./lib/harness-input.mjs";
+import { SHORT_NAME } from "./secret-paths.mjs";
 
 // Claude Code, Codex and OpenCode each describe the call their own way (lib/harness-input.mjs).
 // Every call's `command` is judged here; a Codex patch carries none and is the path guard's.
@@ -478,10 +479,11 @@ if (opensSession) {
 // keys the file holds. Any reference to a real dotenv file is refused; `*.example` files
 // are shared templates and carry no secrets, so they stay readable. The name must end there:
 // `.envrc` (direnv) is another file, not a dotenv one — the same line `secret-paths.mjs` draws.
-const ENV_REF = /(?:^|[\s"'`=(:;|&/\\,])((?:[\w.:/\\-]*[/\\])?\.env(?:\.[\w-]+)*)(?![\w-])/g;
+// Case is ignored, as Windows and macOS ignore it: `.ENV` opens the same file there.
+const ENV_REF = /(?:^|[\s"'`=(:;|&/\\,<>@])((?:[\w.:/\\-]*[/\\])?\.env(?:\.[\w-]+)*)(?![\w-])/gi;
 const envRefs = [...scanned.matchAll(ENV_REF)]
   .map((m) => m[1])
-  .filter((ref) => !/\.example$/.test(ref));
+  .filter((ref) => !/\.example$/i.test(ref));
 
 if (envRefs.length > 0) {
   // Existence checks reveal nothing, and creating .env from the template is the
@@ -489,7 +491,7 @@ if (envRefs.length > 0) {
   // names a dotenv file must itself be one of the two.
   const harmless = (s) =>
     EXISTENCE_CHECK.test(s) || /^\s*(cp|Copy-Item)\s+(-[\w-]+\s+)*\.env\.example\s+\.env\s*$/i.test(s);
-  const offending = segments.find((s) => [...s.matchAll(ENV_REF)].some((m) => !/\.example$/.test(m[1])) && !harmless(s));
+  const offending = segments.find((s) => [...s.matchAll(ENV_REF)].some((m) => !/\.example$/i.test(m[1])) && !harmless(s));
 
   if (offending) {
     block(
@@ -509,6 +511,17 @@ if (segments.some((s) => APPSETTINGS_REF.test(s) && !EXISTENCE_CHECK.test(s))) {
     `this command touches ${scanned.match(APPSETTINGS_REF)[0]}, which holds live credentials. ` +
       "Never read, copy, or print it. appsettings.json is the shared template; use that. If you " +
       "need a value from the per-environment file, ask the user.",
+  );
+}
+
+// The same files by their Windows short names (`ENV~1`, `APPSET~1.JSO`). To git, `env~1` is also the
+// commit before a branch's tip, but git prints files too (`git diff --no-index`), so none is let by.
+const SHORT_REF = new RegExp(`(?:^|[\\s"'\`=(:;|&/\\\\,<>@])(${SHORT_NAME.source})`, "i");
+const shortRef = segments.find((s) => SHORT_REF.test(s) && !EXISTENCE_CHECK.test(s));
+if (shortRef) {
+  block(
+    `this command names ${shortRef.match(SHORT_REF)[1]}, a Windows short name that may stand for a file ` +
+      "holding live credentials. Name the file in full; for a git revision, write `<branch>^`.",
   );
 }
 
