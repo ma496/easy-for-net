@@ -1,5 +1,8 @@
 #!/bin/bash
 
+# Releases a version of the tool: tests and packs it, commits the version, tags it and pushes both.
+# The pushed tag starts .github/workflows/publish.yml, which publishes the package to NuGet.
+
 # Exit on error
 set -e
 
@@ -78,15 +81,15 @@ if ! ls tool/EasyForNetTool/bin/Release/*.nupkg 1> /dev/null 2>&1; then
     exit 1
 fi
 
-# Confirm before publishing
-read -p "Publish version $VERSION to NuGet? (y/N): " CONFIRM
+# Confirm before pushing the tag, which is what starts the publish
+read -p "Push v$VERSION and start its publish to NuGet? (y/N): " CONFIRM
 if [[ ! "$CONFIRM" =~ ^[Yy]$ ]]; then
     git restore -- "$CSPROJ"
     echo "Publishing cancelled"
     exit 0
 fi
 
-# Commit the version, tag that commit, and push both before the package becomes available.
+# Commit the version, tag that commit, and push both: the workflow publishes from the tag.
 if [ -n "$(git status --porcelain -- "$CSPROJ")" ]; then
     echo "Committing version $VERSION..."
     git add -- "$CSPROJ"
@@ -101,10 +104,4 @@ else
 fi
 git push --atomic origin "$BRANCH" "v$VERSION"
 
-if [ -n "$NUGET_API_KEY" ]; then
-    dotnet nuget push tool/EasyForNetTool/bin/Release/*.nupkg --source "https://api.nuget.org/v3/index.json" --api-key "$NUGET_API_KEY"
-else
-    dotnet nuget push tool/EasyForNetTool/bin/Release/*.nupkg --source "https://api.nuget.org/v3/index.json"
-fi
-
-echo "Package published successfully!"
+echo "Pushed v$VERSION. Approve the Publish workflow's run to publish it: https://github.com/ma496/easy-for-net/actions/workflows/publish.yml"

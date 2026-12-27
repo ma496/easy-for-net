@@ -90,7 +90,7 @@ would want. The templates share no code, so a fix that applies to both is made i
   (what `pnpm deploy:vps` points Coolify at), `.env.docker.example`, `.mcp.json`,
   `.envrc` (direnv: exports the chosen GitHub account's token as `GH_TOKEN`) (`CopyFiles` throws if one is missing)
 - `.github/workflows/ci.yml` and `audit.yml`, as they are: neither names a template path.
-  `CopyWorkflows` lists them by name, so `template.yml`, and any new workflow not added there, stays here.
+  `CopyWorkflows` lists them by name, so `template.yml`, `publish.yml`, and any new workflow not added there, stay here.
   `.github/dependabot.yml` is written from the embedded `project-dependabot.yml`
   (`ProjectTemplate.DependabotResource`), which names the generated layout's directories, so a change to
   this repository's own `dependabot.yml` is made there too. Nothing else under `.github` ships
@@ -294,7 +294,7 @@ change to one ships with the next package, not the next tag alone.
 dotnet test --project tool/EasyForNetTool.Tests/EasyForNetTool.Tests.csproj
 dotnet build EasyForNet.slnx
 pnpm gate                            # also runs every tool/*.Tests project it finds
-./publish-package.sh                 # interactive: version prompt + NuGet publish confirmation
+./publish-package.sh                 # interactive: version prompt, then pushes the tag publish.yml publishes to NuGet
 ```
 
 The tool tests cover argument parsing, string helpers, `Helpers`, `NamespaceRewriter`, and the
@@ -343,6 +343,13 @@ migration, and start both apps before publishing.
    committed or tagged.
 5. Commits the project file as `Bump version to $VERSION`, tags that commit `v$VERSION`, and pushes
    the branch and the tag to `origin` together (`git push --atomic`).
-6. `dotnet nuget push` to nuget.org, with `--api-key "$NUGET_API_KEY"` when that variable is set.
+
+The pushed tag starts `.github/workflows/publish.yml`, which waits for the approval of the `nuget`
+environment's reviewer, checks the tag against `<Version>`, runs the tool tests, packs and pushes to
+nuget.org. It stores no API key: `NuGet/login` trades the job's GitHub identity for a short-lived one
+through a Trusted Publishing policy on nuget.org, which names the repository (`ma496/easy-for-net`),
+the workflow file and the environment, so renaming any of them means changing the policy too. The
+nuget.org profile name is the `nuget` environment's secret `NUGET_USER`. When a run fails for a passing reason,
+re-run it; when the code needs a fix, release a new version and never move the tag.
 
 The commit and tag are pushed before the package so that no published version lacks its template.

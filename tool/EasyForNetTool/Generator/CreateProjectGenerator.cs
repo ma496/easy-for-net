@@ -1117,8 +1117,8 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
     /// <summary>
     /// Copies the GitHub Actions workflows a project runs, which read their paths from
     /// <c>agentic.config.json</c> and so suit any layout. They are named one by one: a workflow about the
-    /// template repository itself (<c>template.yml</c>, which generates projects) stays behind, as does the
-    /// rest of <c>.github</c>; a project's <c>dependabot.yml</c> is <see cref="ProjectTemplate.DependabotResource"/>.
+    /// template repository itself (<c>template.yml</c>, which generates projects, and <c>publish.yml</c>,
+    /// which publishes this tool) stays behind, as does the rest of <c>.github</c>; a project's <c>dependabot.yml</c> is <see cref="ProjectTemplate.DependabotResource"/>.
     /// </summary>
     internal static void CopyWorkflows(string templateDir, string targetPath)
     {

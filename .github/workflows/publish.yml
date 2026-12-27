@@ -1,0 +1,64 @@
+# Publishes the `dotnet efn` CLI to NuGet when a version tag is pushed, which publish-package.sh does.
+# Only this repository has it: a generated project gets the workflows CreateProjectGenerator.CopyWorkflows
+# names, and this is not one of them.
+#
+# No API key is stored. nuget.org trusts this repository, this file's name and the `nuget` environment
+# (its Trusted Publishing policy names all three, so renaming any of them breaks publishing), and gives
+# the job a key that lasts an hour. The environment's required reviewer approves each release.
+name: Publish
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish to NuGet
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: nuget
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The tool copies its templates from the tag of its own version, so the two must agree
+      - name: Check the tag matches the project version
+        run: |
+          version=$(sed -n 's|.*<Version>\([^<]*\)</Version>.*|\1|p' tool/EasyForNetTool/EasyForNetTool.csproj | head -n 1)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match project version $version"
+            exit 1
+          fi
+      # The tool tests run the repository's Node scripts
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      - run: dotnet test --project tool/EasyForNetTool.Tests/EasyForNetTool.Tests.csproj -c Release
+      - run: dotnet pack tool/EasyForNetTool/EasyForNetTool.csproj -c Release -o artifacts
+      # Just before the push: the key is short-lived
+      - name: Get a NuGet key
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ secrets.NUGET_USER }}
+      # A re-run after a push that did succeed is not an error
+      - name: Push the package
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: >-
+          dotnet nuget push artifacts/*.nupkg --source https://api.nuget.org/v3/index.json
+          --api-key "$NUGET_API_KEY" --skip-duplicate
