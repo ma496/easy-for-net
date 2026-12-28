@@ -190,6 +190,38 @@ public class TemplateLayoutTests
     }
 
     /// <summary>
+    /// Tests that a project starts with the opt-in git commands closed to agents, whatever the template
+    /// repository opens for itself, and that the other hook rules survive.
+    /// </summary>
+    [Theory]
+    [InlineData("multi-tenant")]
+    [InlineData("user-facing")]
+    public async Task WriteApps_Closes_The_Opt_In_Git_Commands(string templateName)
+    {
+        var dir = CreateTempDir();
+        try
+        {
+            var path = Path.Combine(dir, "agentic.config.json");
+            var config = JsonNode.Parse(await File.ReadAllTextAsync(CustomizeAppSettingsTests.FindTemplateFile("agentic.config.json"), TestContext.Current.CancellationToken))!;
+            config["hooks"]!["allowLocalMerge"] = true;
+            config["hooks"]!["allowBranchForceDelete"] = true;
+            await File.WriteAllTextAsync(path, config.ToJsonString(), TestContext.Current.CancellationToken);
+
+            await CreateProjectGenerator.WriteAppsAsync(path, ProjectTemplate.Find(templateName));
+
+            using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
+            var hooks = doc.RootElement.GetProperty("hooks");
+            Assert.False(hooks.GetProperty("allowLocalMerge").GetBoolean());
+            Assert.False(hooks.GetProperty("allowBranchForceDelete").GetBoolean());
+            Assert.NotEqual(0, hooks.GetProperty("deniedCommands").GetArrayLength());
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    /// <summary>
     /// Tests that a project starts with no accepted advisory, whatever the template repository accepts.
     /// </summary>
     [Theory]

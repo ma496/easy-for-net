@@ -130,3 +130,13 @@ test("a protected path is a regular expression or { pattern, message }", () => {
     assert.match(validateConfig(withPaths(bad)).join("\n"), /hooks\.protectedPaths/, JSON.stringify(bad));
   }
 });
+
+test("the opt-in git commands are true or false, and a missing one means false", () => {
+  for (const key of ["allowLocalMerge", "allowBranchForceDelete"]) {
+    const cfg = valid();
+    cfg.hooks[key] = "yes";
+    assert.match(validateConfig(cfg).join("\n"), new RegExp(`hooks\\.${key} must be true or false`));
+    delete cfg.hooks[key];
+    assert.deepEqual(validateConfig(cfg), []);
+  }
+});

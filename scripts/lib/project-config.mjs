@@ -126,6 +126,10 @@ const DEFAULTS = {
   hooks: {
     /** Extra shell patterns the Bash guard refuses, as regular expression strings. */
     deniedCommands: [],
+    /** Lets an agent run a local `git merge` (in `team`, not on the base branch). Pull requests stay the owner's. */
+    allowLocalMerge: false,
+    /** Lets an agent run `git branch -D` on branches it names, never a protected one. */
+    allowBranchForceDelete: false,
     /** Extra paths no agent may write to: regular expressions, or `{ pattern, message }`. */
     protectedPaths: [],
     /**
@@ -332,6 +336,10 @@ export function validateConfig(cfg) {
     problems.push(...regexProblems(rule?.paths, `hooks.conventions[${i}].paths`));
     problems.push(...regexProblems(rule?.except, `hooks.conventions[${i}].except`));
     problems.push(...regexProblems([rule?.forbid], `hooks.conventions[${i}].forbid`, rule?.flags ?? "g"));
+  }
+  for (const key of ["allowLocalMerge", "allowBranchForceDelete"]) {
+    const value = cfg.hooks?.[key];
+    if (value !== undefined && typeof value !== "boolean") problems.push(`hooks.${key} must be true or false (got ${JSON.stringify(value)})`);
   }
   const deniedMcp = cfg.hooks?.deniedMcpTools;
   if (deniedMcp !== undefined && deniedMcp !== null) {

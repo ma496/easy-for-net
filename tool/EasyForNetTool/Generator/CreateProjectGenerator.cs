@@ -957,7 +957,9 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
     /// <c>src/&lt;template&gt;</c>; the stack scripts read their paths from this list. The entries of
     /// <c>skills</c> naming a skill the template leaves out are dropped too, so the project's briefs never
     /// point at a procedure it does not have, and the advisories the template repository accepts for its
-    /// own dependency audit (<c>audit.accepted</c>) are emptied: a project accepts its own.
+    /// own dependency audit (<c>audit.accepted</c>) are emptied: a project accepts its own. The git
+    /// commands this repository opens to agents (<c>hooks.allowLocalMerge</c> and
+    /// <c>hooks.allowBranchForceDelete</c>) are closed again: a project opens them itself.
     /// </summary>
     /// <param name="configPath">The generated project's <c>agentic.config.json</c>.</param>
     /// <param name="template">The template the project was generated from.</param>
@@ -988,6 +990,11 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
         }
         if (json["audit"] is System.Text.Json.Nodes.JsonObject audit)
             audit["accepted"] = new System.Text.Json.Nodes.JsonArray();
+        if (json["hooks"] is System.Text.Json.Nodes.JsonObject hooks)
+        {
+            hooks["allowLocalMerge"] = false;
+            hooks["allowBranchForceDelete"] = false;
+        }
         var options = new System.Text.Json.JsonSerializerOptions
         {
             WriteIndented = true,

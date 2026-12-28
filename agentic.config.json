@@ -240,6 +240,8 @@
     "accepted": []
   },
   "hooks": {
+    "allowLocalMerge": true,
+    "allowBranchForceDelete": true,
     "deniedCommands": [
       {
         "pattern": "\\b(?:npm|pnpm|yarn|bun)(?:\\.cmd)?\\b[^\\n;&|]*\\bdeploy:vps\\b",

@@ -194,10 +194,14 @@ pnpm pr                             # the pull-request URL for the current branc
   - reading or writing `.env*` and the per-environment `appsettings.*.json`
   - edits to build output
   - `dotnet ef database drop` and destructive SQL
-  - `git reset --hard` and its equivalents (`checkout -- .`, `restore .`, `stash clear`, `branch -D`)
+  - `git reset --hard` and its equivalents (`checkout -- .`, `restore .`, `stash clear`)
+  - `git branch -D`, unless `hooks.allowBranchForceDelete` in `agentic.config.json` is `true` (on here, and written as off in a generated project); even then
+    only for branches written out in the command, never a protected one
   - `git add -A` and force-pushes
   - pushes to a protected branch (and, in `team`, a commit on the base branch)
-  - every merge route
+  - merging a pull request, by any route
+  - a local `git merge`, unless `hooks.allowLocalMerge` is `true` (on here, and written as off in a generated project); even then not on
+    a team's base branch
   - the VPS deploy (`pnpm deploy:vps`, through `hooks.deniedCommands`)
 
   In Claude Code these apply to the Bash and PowerShell tools alike, with git's global options

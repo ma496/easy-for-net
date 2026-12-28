@@ -356,6 +356,34 @@ function stripGitGlobals(text) {
   return out + text.slice(cursor);
 }
 const gitScanned = stripGitGlobals(scanned);
+/** The same line with its continuations joined, as bash (a backslash) and PowerShell (a backtick) read it. */
+const joinedScans = [/\\\r?\n/g, /`\r?\n/g].map((continuation) => stripGitGlobals(scanned.replace(continuation, "")));
+/** A redirect that hides nothing: to /dev/null, or one stream into another (`2>&1`). */
+const QUIET_REDIRECT = /(?:(?<=\s)\d)?(?:>>?|&>)\s*\/dev\/null(?=[\s;&|)]|$)|(?:(?<=\s)\d)?>&\d(?=[\s;&|)]|$)/g;
+/**
+ * The arguments of every `git <verb>` in both readings of the line, quiet redirects removed. `continued`:
+ * they stop at the other shell's line continuation, dropped here, so the other reading has the rest.
+ */
+function gitCalls(verb) {
+  return joinedScans.flatMap((joined) => {
+    const text = joined.replace(QUIET_REDIRECT, " ");
+    return [...text.matchAll(new RegExp(`\\bgit\\s+${verb}\\b([^\\n;&|]*)(&>)?`, "g"))].map((m) => {
+      const continued = text[m.index + m[0].length] === "\n" && /\s[\\`]\r?$/.test(m[1]);
+      return { args: continued ? m[1].replace(/[\\`]\r?$/, "") : m[1], continued, toFile: Boolean(m[2]), before: text.slice(0, m.index) };
+    });
+  });
+}
+/**
+ * Each simple command's words in both readings, for a rule whose words may have options between them:
+ * one pass, where a pattern spanning the gaps backtracks for minutes on a long line. Each reading is
+ * split twice, as it stands (a command inside `bash -c "…"`) and with each quoted value one word (`"a;b"`).
+ */
+const commandWords = joinedScans
+  .flatMap((t) => [t, t.replace(/"(?:\\.|[^"\\\n])*"|'[^'\n]*'/g, (q) => q.slice(1, -1).replace(/[\s;&|]/g, "_"))])
+  .flatMap((t) => t.split(/[\n;&|]/))
+  .map((c) => c.replace(/["'`()\\]/g, " ").split(/\s+/).filter(Boolean).map((w) => w.toLowerCase()));
+/** A mistyped workflow gets the stricter rules: the guards never run validateConfig. */
+const TEAM_RULES = config.project.workflow !== "solo";
 
 /**
  * The branch checked out where the command runs — what a bare `git push` sends, under git's
@@ -576,7 +604,16 @@ if (shortRef) {
 }
 
 // --- irreversible database loss ---------------------------------------------
-if (/\bdotnet[\s-]+ef\s+database\s+drop\b/i.test(scanned)) {
+// Options may sit between the words (`dotnet ef --project x database drop`), and the line may be continued.
+const EF_DROP = /\bdotnet[\s-]+ef\s+database\s+drop\b/i;
+const EF_REVERT_ALL = /\bdotnet[\s-]+ef\s+database\s+update\b[^\n;&|]*?\s0(?=\s|$|[;&|])/i;
+function runsEfDatabase(...verbs) {
+  return commandWords.some((words) => {
+    let at = words.findIndex((w, i) => /(?:^|\/)dotnet-ef(?:\.exe)?$/.test(w) || (w === "ef" && /(?:^|\/)dotnet(?:\.exe)?$/.test(words[i - 1] ?? "")));
+    return at >= 0 && ["database", ...verbs].every((verb) => (at = words.indexOf(verb, at + 1)) >= 0);
+  });
+}
+if (runsEfDatabase("drop") || joinedScans.some((t) => EF_DROP.test(t))) {
   block(
     "this drops the whole database — every row in it, with no undo. Only the user can ask for " +
       "it, in the turn it happens. To reshape the schema, add a migration instead.",
@@ -596,7 +633,7 @@ if (/\bdocker[\s-]+compose\b[^\n;&|]*\sdown\b[^\n;&|]*(\s-v\b|--volumes\b)/.test
 // Reverting to migration 0 runs every Down() — each table dropped in turn. The same loss
 // as `database drop`, spelled as an update.
 // The target is the first positional argument wherever it sits among the options.
-if (/\bdotnet[\s-]+ef\s+database\s+update\b[^\n;&|]*?\s0(?=\s|$|[;&|])/i.test(scanned)) {
+if (runsEfDatabase("update", "0") || joinedScans.some((t) => EF_REVERT_ALL.test(t))) {
   block(
     "`dotnet ef database update 0` reverts every migration, dropping every table and its rows. " +
       "Only the user can ask for it, in the turn it happens. To undo one migration, name the one before it.",
@@ -694,17 +731,40 @@ if (segments.some((s) => /^\s*sed\s+-n\b/.test(s) && /\s(-[a-zA-Z]*i\b|--in-plac
 }
 
 // `git branch -D` deletes a branch whether or not it was merged — the only copy of its
-// commits, if it was never pushed. `-d` refuses an unmerged branch and stays allowed.
-if (/\bgit\s+branch\b[^\n;&|]*\s(-[a-zA-Z]*D[a-zA-Z]*\b|--delete\s+--force\b|--force\s+--delete\b)/.test(gitScanned)) {
-  block("`git branch -D` deletes a branch even when its commits are merged nowhere. Use `git branch -d`, which refuses an unmerged branch.");
+// commits, if it was never pushed. So does any delete flag beside a force flag (`-d -f`). `-d`
+// alone refuses an unmerged branch and stays allowed.
+// `hooks.allowBranchForceDelete` opens it for branches named in the command, never a protected one.
+// Only plain names are let by, rather than known tricks refused: a redirect, a bracket or an escape
+// can hide a name from this check, and one the shell builds or `xargs` adds could be any branch.
+const PLAIN_ARGUMENT = /^(["']?)(?:--?[A-Za-z][\w-]*|--|\w[\w./#+-]*)\1$/;
+function forceDeletes(args) {
+  const flags = args.replace(/["'\\]/g, "").split(/\s+/).filter((t) => t.startsWith("-"));
+  const has = (short, long) =>
+    flags.some((t) => (t.startsWith("--") ? t.length > 2 && long.startsWith(t) : new RegExp(`^-[a-zA-Z]*${short}`).test(t)));
+  return flags.some((t) => /^-[a-zA-Z]*D/.test(t)) || (has("d", "--delete") && has("f", "--force"));
+}
+for (const { args, continued, toFile, before } of gitCalls("branch")) {
+  if (!forceDeletes(args)) continue;
+  if (config.hooks?.allowBranchForceDelete !== true) {
+    block("`git branch -D` deletes a branch even when its commits are merged nowhere. Use `git branch -d`, which refuses an unmerged branch.");
+  }
+  const tokens = args.split(/\s+/).filter(Boolean);
+  const names = tokens.map((t) => t.replace(/["']/g, "")).filter((t) => !t.startsWith("-"));
+  if ((names.length === 0 && !continued) || toFile || !tokens.every((t) => PLAIN_ARGUMENT.test(t)) || /\bxargs\b/.test(before)) {
+    block("`git branch -D` is allowed here only as a plain command naming each branch: `git branch -D feat/x fix/y`, with no brackets, variables, `xargs` or redirect to a file.");
+  }
+  // Any letter case: on Windows and macOS `MAIN` opens the same ref file as `main`.
+  const kept = names.find((n) => SHARED_PROTECTED.some((p) => p.toLowerCase() === n.toLowerCase().replace(/^refs\/heads\//, "")));
+  if (kept) block(`\`${kept}\` is a protected branch, which \`git branch -D\` never deletes.`);
 }
 
 // --- history rewrites and blind staging --------------------------------------
 // `-f` bundled with other short flags (`-uf`) and a `+` on a refspec force just the same.
-const pushSegments = [...gitScanned.matchAll(/\bgit\s+push\b([^\n;&|]*)/g)].map((m) => m[1]);
+// A redirect to a file names no ref, wherever it sits.
+const pushes = gitCalls("push").map((p) => ({ ...p, args: p.args.replace(/(?:(?<=\s)\d)?>>?\s*[^\s>]+/g, " ") }));
 if (
-  pushSegments.some(
-    (args) =>
+  pushes.some(
+    ({ args }) =>
       /(--force\b|--force-with-lease\b|--force-if-includes\b|(^|\s)-[a-zA-Z]*f[a-zA-Z]*(\s|$))/.test(args) ||
       args.trim().split(/\s+/).some((t) => /^\+\S/.test(t)),
   )
@@ -736,13 +796,15 @@ if (/\bgit\s+add\b(?:\s+-[\w-]+)*(?:\s+--)?\s+(-[a-zA-Z]*A[a-zA-Z]*\b|--all\b|\.
 // and so does a refspec of `HEAD`. Checking only named refspecs let a bare `git push` from a
 // checkout of main through, and main is the work branch whenever `project.branch` is unset.
 const PROTECTED_BRANCHES = new Set(SHARED_PROTECTED);
-for (const args of pushSegments) {
+// When neither reading reaches the end of the command, a push naming no ref is judged as a bare one.
+const allContinued = pushes.every((p) => p.continued);
+for (const { args, continued } of pushes) {
   // Quotes are the shell's, not the ref's: `'main'`, `HEAD:"main"` and the `main"` left by
   // `bash -c "git push origin main"` all push to main, and each slipped past unstripped.
   const tokens = args
     .trim()
     .split(/\s+/)
-    .map((t) => t.replace(/["']/g, ""))
+    .map((t) => t.replace(/["'(){}\\]/g, ""))
     .filter(Boolean);
   // Options that take a value, so the value is not read as a remote or refspec.
   const positional = [];
@@ -753,13 +815,15 @@ for (const args of pushSegments) {
     }
     if (!tokens[i].startsWith("-")) positional.push(tokens[i]);
   }
-  const refspecs = positional.length > 1 ? positional.slice(1) : ["HEAD"];
-  const pushesAll = tokens.some((t) => /^--(all|mirror)$/.test(t));
+  const refspecs = positional.length > 1 ? positional.slice(1) : continued && !allContinued ? [] : ["HEAD"];
+  // `:` alone pushes every branch both sides have.
+  const pushesAll = tokens.some((t) => /^--(all|branches|mirror)$/.test(t)) || refspecs.some((t) => /^\+?:$/.test(t));
   for (const token of pushesAll ? [...PROTECTED_BRANCHES] : refspecs) {
     let destination = (token.includes(":") ? token.split(":").pop() : token)
       .replace(/^\+/, "")
-      .replace(/^refs\/heads\//, "");
-    if (destination === "HEAD" || destination === "@") destination = currentBranch();
+      .replace(/^(?:refs\/)?heads\//, "");
+    // A name the shell builds whole is most often the current branch's; `v$VERSION` is not.
+    if (destination === "HEAD" || destination === "@" || /^[$`]/.test(destination)) destination = currentBranch();
     if (PROTECTED_BRANCHES.has(destination)) {
       block(
         `this pushes straight to \`${destination}\`. That branch only ever moves when the ` +
@@ -777,7 +841,7 @@ for (const args of pushSegments) {
 // bare flags anywhere in the command let any text that merely carries them slip past the
 // two rules below: `git commit -m "handle --continue"` on main was allowed to commit.
 // That is exactly how an over-broad exemption quietly disables the guard it belongs to.
-const MERGE_RECOVERY = /\bgit\s+merge\s+--(?:abort|continue)\b/;
+const MERGE_RECOVERY = /\bgit\s+merge\s+--(?:abort|continue)\b/g;
 
 // --- merging a pull request is the repo owner's, always -----------------------
 // They said it plainly: they merge their own PRs. No script, agent, or API call here
@@ -797,7 +861,25 @@ if (
 // `\b` after the verb also fires on the read-only plumbing — `merge-base`, `merge-tree`,
 // `merge-file` — none of which move a branch. Require the next character to be neither a
 // word character nor a hyphen, so only the real merge is caught.
-if (/\bgit\s+merge(?![-\w])/.test(gitScanned) && !MERGE_RECOVERY.test(gitScanned)) {
+// `hooks.allowLocalMerge` opens the local merge alone: pushing the result to a protected branch and
+// merging a pull request stay refused, and so does a merge on the base branch a team shares.
+// The branch is read before the command runs, so a command that first moves to another branch or
+// folder would merge, and push, somewhere this never looked: those steps are run one at a time.
+const merges = joinedScans.some((t) => /\bgit\s+merge(?![-\w])/.test(t.replace(MERGE_RECOVERY, " ")));
+const mergeOpen = config.hooks?.allowLocalMerge === true;
+if (merges && mergeOpen) {
+  const moves =
+    joinedScans.some((t) => /\bgit\s+(?:checkout|switch|symbolic-ref)\b/.test(t)) ||
+    /(?:^|[\s;&|({"'])(?:cd|chdir|pushd|popd|sl|Set-Location|Push-Location|Pop-Location)(?=\s|$)/im.test(scanned) ||
+    /\bgit\b[^\n;&|]*\s(?:-C|--git-dir|--work-tree)\b|\bGIT_(?:DIR|WORK_TREE)\b/.test(scanned);
+  if (moves && (TEAM_RULES || joinedScans.some((t) => /\bgit\s+push\b/.test(t)))) {
+    block(
+      "this moves to another branch or folder and merges in one command, so the branch it lands on cannot be " +
+        "checked. Switch first, then run the merge, and any push, each as a command of its own.",
+    );
+  }
+}
+if (merges && !(mergeOpen && !(TEAM_RULES && currentBranch() === BASE_BRANCH))) {
   block(
     config.project.workflow === "team"
       ? "merging branches is the repo owner's call. Leave the branch as it is and give them " +
@@ -807,7 +889,18 @@ if (/\bgit\s+merge(?![-\w])/.test(gitScanned) && !MERGE_RECOVERY.test(gitScanned
   );
 }
 
-if (/\bgh\s+pr\s+merge\b/.test(scanned)) {
+// gh takes `-R owner/repo` before either word.
+const mergesPr = commandWords.some((words) =>
+  words.some((w, i) => {
+    if (!/(?:^|\/)gh(?:\.exe)?$/.test(w)) return false;
+    let k = i + 1;
+    return ["pr", "merge"].every((verb) => {
+      while (words[k]?.startsWith("-")) k += /^(?:-r|--repo)$/.test(words[k]) ? 2 : 1;
+      return words[k++] === verb;
+    });
+  }),
+);
+if (mergesPr || joinedScans.some((t) => /\bgh\s+pr\s+merge\b/.test(t))) {
   block("merging a pull request is the repo owner's call. Hand them the PR URL instead.");
 }
 
@@ -817,7 +910,7 @@ if (/\bgh\s+pr\s+merge\b/.test(scanned)) {
 // without `reset --hard` (refused too) — refusing it here is cheaper than that dead end.
 // `commit-tree` only writes an object and stays allowed.
 if (
-  config.project.workflow === "team" &&
+  TEAM_RULES &&
   /\bgit\s+commit(?![-\w])/.test(gitScanned) &&
   currentBranch() === BASE_BRANCH
 ) {
@@ -834,7 +927,7 @@ if (
 // refuses a protected branch as a destination by any refspec, so local commits pile up and
 // nothing reaches a protected branch until the owner pushes it themselves.
 //
-// `git merge` stays blocked by the dedicated rule above; nothing here re-permits it.
+// `git merge` has its own rule above, which only `hooks.allowLocalMerge` opens.
 
 // --- rules this project added for itself --------------------------------------
 // `hooks.deniedCommands` in agentic.config.json: `{ "pattern": "...", "message": "..." }`.

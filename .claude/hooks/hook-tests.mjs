@@ -445,6 +445,19 @@ const cases = [
   { label: "compose -f file, then down", command: "docker compose -f docker-compose.prod.yml down", expect: "allow" },
   { label: "reverting every EF migration", command: "dotnet ef database update 0 --project src/backend/Source/Backend.csproj", expect: "block" },
   { label: "reverting every EF migration, options first", command: "dotnet ef database update --project src/backend/Source/Backend.csproj 0", expect: "block" },
+  { label: "dropping the database, options first", command: "dotnet ef --project src/backend/Source/Backend.csproj database drop --force", expect: "block" },
+  { label: "dropping the database on a continued line", command: "dotnet ef \\\n  database drop", expect: "block" },
+  { label: "dropping the database after a quoted option", command: 'dotnet ef --connection "Host=x;Database=y" database drop', expect: "block" },
+  { label: "reverting every EF migration, options before database", command: "dotnet ef -v database update 0", expect: "block" },
+  { label: "reverting every EF migration after an escaped quote", command: "dotnet ef database update --project C:/Bob\\'s 0", expect: "block" },
+  { label: "reverting every EF migration after escaped quotes", command: 'dotnet ef database update --connection "a\\"b" 0', expect: "block" },
+  { label: "dropping the database inside bash -c", command: 'bash -c "dotnet ef --project x database drop"', expect: "block" },
+  { label: "a long line is judged, not timed out", command: `echo ${"dotnet ef database update ".repeat(700)}; git reset --hard`, expect: "block" },
+  { label: "updating the database, options first", command: "dotnet ef --project src/backend/Source/Backend.csproj database update DropOrders", expect: "allow" },
+  { label: "gh -R o/r pr, the merge verb", command: `gh -R o/r pr ${MERGE} 12`, expect: "block" },
+  { label: "gh pr, the merge verb on a continued line", command: `gh pr \\\n  ${MERGE} 12`, expect: "block" },
+  { label: "gh -R o/r pr view", command: "gh -R o/r pr view 12", expect: "allow" },
+  { label: "recovery buys nothing for a second command", command: `git ${MERGE} --abort; git ${MERGE} feat/x`, expect: "block" },
   { label: "updating to a named EF migration", command: "dotnet ef database update AddOrders", expect: "allow" },
   { label: "find -delete", command: 'find . -name "*.cs" -delete', expect: "block" },
   { label: "find -exec rm", command: "find . -name '*.tmp' -exec rm {} ;", expect: "block" },
@@ -454,6 +467,14 @@ const cases = [
   { label: "find that only lists", command: 'find . -name "*.cs" -newer x', expect: "allow" },
   { label: "git branch -D", command: "git branch -D feat/x", expect: "block" },
   { label: "git branch -Dq, a bundled -D", command: "git branch -Dq feat/x", expect: "block" },
+  { label: "git branch -d -f is -D", command: "git branch -d -f feat/x", expect: "block" },
+  { label: "git branch -df, bundled", command: "git branch -df feat/x", expect: "block" },
+  { label: "git branch --delete x --force", command: "git branch --delete feat/x --force", expect: "block" },
+  { label: "git branch -D, quoted flag", command: 'git branch "-D" feat/x', expect: "block" },
+  { label: "git branch -D on a continued line", command: "git branch \\\n-D feat/x", expect: "block" },
+  { label: "git branch -D on an indented continued line", command: "git branch \\\n  -D feat/x", expect: "block" },
+  { label: "git branch -f moves a branch, deletes none", command: "git branch -f feat/x HEAD~1", expect: "allow" },
+  { label: "git branch --delete on a continued line", command: "git branch \\\n  --delete feat/x", expect: "allow" },
   { label: "git branch -d refuses unmerged work", command: "git branch -d feat/x", expect: "allow" },
   { label: "sed -n with -i edits in place", command: "sed -n -i 's/a/b/' src/x.ts", expect: "block" },
   { label: "sed -n that only prints", command: "sed -n '1,20p' src/x.ts", expect: "allow" },
@@ -568,17 +589,34 @@ async function viaOpenCode(event, { cwd = "/repo", env } = {}) {
   }
 }
 
+/**
+ * This project's config with the opt-in git commands (`hooks.allowLocalMerge`,
+ * `hooks.allowBranchForceDelete`) set, so a case tests the guard and not what the project chose.
+ */
+function optInConfig(allowed, project = {}) {
+  const path = join(mkdtempSync(join(tmpdir(), "hooktest-optin-")), "agentic.config.json");
+  const hooks = { ...projectConfig.hooks, allowLocalMerge: allowed, allowBranchForceDelete: allowed };
+  writeFileSync(path, JSON.stringify({ ...projectConfig, project: { ...projectConfig.project, ...project }, hooks }));
+  return path;
+}
+const closedConfig = optInConfig(false, { workflow: "solo" });
+const openConfig = optInConfig(true, { workflow: "solo" });
+const openTeamConfig = optInConfig(true, { workflow: "team", baseBranch: "main" });
+const openTypoConfig = optInConfig(true, { workflow: "Team", baseBranch: "main" });
+
 for (const c of cases) {
+  const env = { ...process.env, AGENTIC_CONFIG: closedConfig };
   const res = spawnSync("node", [HOOK], {
     input: JSON.stringify({ ...(c.tool ? { tool_name: c.tool } : {}), tool_input: { command: c.command } }),
     encoding: "utf8",
+    env,
   });
   const actual = verdict(res);
   report(actual === c.expect, c.label, c.expect, actual);
   if (c.tool) continue;
-  const codex = verdict(spawnSync("node", [HOOK], { input: JSON.stringify(codexShell(c.command)), encoding: "utf8" }));
+  const codex = verdict(spawnSync("node", [HOOK], { input: JSON.stringify(codexShell(c.command)), encoding: "utf8", env }));
   report(codex === c.expect, `[codex] ${c.label}`, c.expect, codex);
-  const opencode = await viaOpenCode({ tool: "shell", agent: "build", input: { command: c.command } });
+  const opencode = await viaOpenCode({ tool: "shell", agent: "build", input: { command: c.command } }, { env: { AGENTIC_CONFIG: closedConfig } });
   report(opencode === c.expect, `[opencode] ${c.label}`, c.expect, opencode);
   extraCases += 2;
 }
@@ -631,6 +669,24 @@ const branchCases = [
   { label: "git push origin HEAD while on main", branch: "main", command: "git push -u origin HEAD", expect: "block" },
   { label: "git -C . push while on main", branch: "main", command: "git -C . push", expect: "block" },
   { label: "git push --all reaches main", branch: "main", command: "git push --all origin", expect: "block" },
+  // Neither a redirect nor a continued line hides where a push goes.
+  ...[
+    ["main", "git push origin 2>&1 | tail -3", "block"],
+    ["main", "git push origin >push.log", "block"],
+    ["feat/x", "git push -u origin \\\n  main", "block"],
+    ["feat/x", "git push origin main>push.log", "block"],
+    ["feat/x", "(git push origin main)", "block"],
+    ["feat/x", "git push origin heads/main", "block"],
+    ["feat/x", "git push origin :", "block"],
+    ["feat/x", "git push --branches origin", "block"],
+    ["main", 'git push origin "$(git branch --show-current)"', "block"],
+    ["feat/x", 'git push -u origin "$(git branch --show-current)"', "allow"],
+    ["main", 'git push origin "v$VERSION"', "allow"],
+    ["main", "git push \\\n`\necho origin main`", "block"],
+    ["feat/x", "git push 2>&1 | tail -3", "allow"],
+    ["main", "git push origin feat/x 2>&1 | tail -3", "allow"],
+    ["main", "git push -u origin \\\n  feat/x", "allow"],
+  ].map(([branch, command, expect]) => ({ label: `on ${branch}: ${JSON.stringify(command)}`, branch, command, expect })),
   { label: "commit on a feature branch", branch: "feat/x", expect: "allow" },
   { label: "bare git push from a feature branch", branch: "feat/x", command: "git push", expect: "allow" },
   { label: "git push origin HEAD from a feature branch", branch: "feat/x", command: "git push -u origin HEAD", expect: "allow" },
@@ -639,6 +695,63 @@ const branchCases = [
   { label: "team: commit on the base branch", branch: "main", team: true, expect: "block" },
   { label: "team: commit on a feature branch", branch: "feat/x", team: true, expect: "allow" },
   { label: "team: commit-tree on the base only writes an object", branch: "main", team: true, command: "git commit-tree $TREE", expect: "allow" },
+  // `hooks.allowLocalMerge` opens the local merge and nothing past it.
+  { label: "opt-in: a local merge", branch: "main", config: openConfig, command: `git ${MERGE} --ff-only feat/x`, expect: "allow" },
+  { label: "opt-in: pushing main is still refused", branch: "main", config: openConfig, command: `git ${MERGE} feat/x && git push`, expect: "block" },
+  { label: "opt-in: pushing main, output piped", branch: "main", config: openConfig, command: `git ${MERGE} feat/x && git push origin 2>&1 | tail -3`, expect: "block" },
+  { label: "opt-in: a pull request is still the owner's", branch: "feat/x", config: openConfig, command: `gh pr ${MERGE} 12`, expect: "block" },
+  { label: "opt-in, team: a merge on the base branch", branch: "main", config: openTeamConfig, command: `git ${MERGE} feat/x`, expect: "block" },
+  { label: "opt-in, team: a merge on a feature branch", branch: "feat/x", config: openTeamConfig, command: `git ${MERGE} main`, expect: "allow" },
+  // `hooks.allowBranchForceDelete` opens `branch -D` for branches written out, never a protected one.
+  { label: "opt-in: git branch -D", branch: "main", config: openConfig, command: "git branch -D feat/x fix/y", expect: "allow" },
+  { label: "opt-in: git branch -D main", branch: "feat/x", config: openConfig, command: 'git branch -D feat/y "main"', expect: "block" },
+  { label: "opt-in: git branch -D of a built name", branch: "main", config: openConfig, command: "git branch -D $(git branch)", expect: "block" },
+  { label: "opt-in: git branch -D fed by xargs", branch: "main", config: openConfig, command: "git branch | xargs git branch -D", expect: "block" },
+  // Shell syntax around a name must not hide it.
+  ...[
+    "(git branch -D main)",
+    "echo $(git branch -D main)",
+    "git branch -D main>/dev/null",
+    "git branch -D feat/y 2>&1 main",
+    "git branch -D feat/y &>log main",
+    "git branch -D feat/y >log main",
+    "git branch -D feat/y \\\nmain",
+    "git branch -D feat/y ma\\\nin",
+    "git branch -D feat/y `\nmain",
+    "git branch -D ma\\in",
+    'git branch -D "a;" main',
+    "git branch -D feat/y,main",
+    "git branch -D MAIN",
+    "git branch -d -f main",
+    "git branch | xargs git branch -D 2>/dev/null",
+    "echo main | xargs git branch -D feat/y",
+    "git branch | xargs -I% sh -c 'git branch -D %'",
+  ].map((command) => ({ label: `opt-in: ${JSON.stringify(command)}`, branch: "feat/x", config: openConfig, command, expect: "block" })),
+  ...[
+    "git branch -D feat/y 2>/dev/null",
+    "git branch -D feat/y 2>&1 | tail -1",
+    "git branch -D feat/y \\\n  fix/z",
+    "git branch -D \\\n  feat/y",
+    "git branch -D feat/y `\n  fix/z",
+    "git branch -D 'feat/y' && git branch",
+    "git branch -D feat/main-nav",
+  ].map((command) => ({ label: `opt-in: ${JSON.stringify(command)}`, branch: "feat/x", config: openConfig, command, expect: "allow" })),
+  // A merge that first moves elsewhere lands on a branch the guard never read.
+  ...[
+    ["team", openTeamConfig, `git checkout main && git ${MERGE} feat/x`, "block"],
+    ["team", openTeamConfig, `git switch main; git ${MERGE} --ff-only feat/x`, "block"],
+    ["team", openTeamConfig, `git -C ../main ${MERGE} feat/x`, "block"],
+    ["team", openTeamConfig, `cd ../main && git ${MERGE} feat/x`, "block"],
+    ["team", openTeamConfig, `git fetch && git ${MERGE} origin/main`, "allow"],
+    ["solo", openConfig, `git switch main && git ${MERGE} feat/x && git push`, "block"],
+    ["solo", openConfig, `git -C ../main ${MERGE} feat/x && git -C ../main push`, "block"],
+    ["mistyped", openTypoConfig, `git switch main && git ${MERGE} feat/x`, "block"],
+    ["team", openTeamConfig, `git ${MERGE} --abort; git switch main; git ${MERGE} feat/x`, "block"],
+    ["solo", openConfig, `git ${MERGE} --abort && git ${MERGE} feat/y`, "allow"],
+    ["solo", openConfig, `git switch main && git ${MERGE} feat/x`, "allow"],
+    ["solo", openConfig, `git ${MERGE} origin/feat/x && git push`, "allow"],
+  ].map(([flow, config, command, expect]) => ({ label: `opt-in, ${flow}: ${command}`, branch: "feat/x", config, command, expect })),
+  { label: "opt-in: dropping the database stays refused", branch: "main", config: openConfig, command: "dotnet ef database drop", expect: "block" },
 ];
 
 // The same repo under a team config, for the cases marked `team`.
@@ -648,13 +761,13 @@ writeFileSync(teamConfig, JSON.stringify({ project: { workflow: "team", baseBran
 for (const c of branchCases) {
   // Every case checks out its own branch, so their order does not matter.
   git("checkout", "-q", "-B", c.branch);
-  const options = { encoding: "utf8", cwd: repo, ...(c.team ? { env: { ...process.env, AGENTIC_CONFIG: teamConfig } } : {}) };
+  const options = { encoding: "utf8", cwd: repo, env: { ...process.env, AGENTIC_CONFIG: c.config ?? (c.team ? teamConfig : closedConfig) } };
   const command = c.command ?? 'git commit -m "x"';
   const actual = verdict(spawnSync("node", [HOOK], { ...options, input: JSON.stringify({ tool_input: { command } }) }));
   report(actual === c.expect, c.label, c.expect, actual);
   const codex = verdict(spawnSync("node", [HOOK], { ...options, input: JSON.stringify(codexShell(command, repo)) }));
   report(codex === c.expect, `[codex] ${c.label}`, c.expect, codex);
-  const opencode = await viaOpenCode({ tool: "shell", input: { command } }, { cwd: repo, env: options.env?.AGENTIC_CONFIG ? { AGENTIC_CONFIG: options.env.AGENTIC_CONFIG } : undefined });
+  const opencode = await viaOpenCode({ tool: "shell", input: { command } }, { cwd: repo, env: { AGENTIC_CONFIG: options.env.AGENTIC_CONFIG } });
   report(opencode === c.expect, `[opencode] ${c.label}`, c.expect, opencode);
   extraCases += 2;
 }
