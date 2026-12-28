@@ -38,7 +38,9 @@ sealed class LocalizationChangeStream(ILocalizationResourceChanges changes, Time
 
         response.StatusCode = StatusCodes.Status200OK;
         response.ContentType = ContentType;
-        response.Headers.CacheControl = "no-cache";
+        // no-transform: a compressing proxy in between (Next's own compression, when `/api` is reached through
+        // a rewrite) would otherwise gzip the stream and hold the events in its buffer.
+        response.Headers.CacheControl = "no-cache, no-transform";
         // nginx (and proxies honouring the same header) would otherwise hold the events in its buffer.
         response.Headers["X-Accel-Buffering"] = "no";
 

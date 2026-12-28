@@ -25,7 +25,7 @@ public class LocalizationChangeStreamTests
         (await run.NextEventAsync()).Should().Be("event: version\ndata: {\"version\":\"v1\"}\n\n");
         run.Response.StatusCode.Should().Be(StatusCodes.Status200OK);
         run.Response.ContentType.Should().Be("text/event-stream");
-        run.Response.Headers.CacheControl.ToString().Should().Be("no-cache");
+        run.Response.Headers.CacheControl.ToString().Should().Be("no-cache, no-transform");
         run.Response.Headers["X-Accel-Buffering"].ToString().Should().Be("no");
     }
 

@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { decideVersion, nextReconnectDelayMs, parseVersionEventData, translationChangesUrl } from './translation-reload'
 
 describe('decideVersion', () => {
-  it('takes the first version as the baseline without refreshing', () => {
-    expect(decideVersion(null, 'a1')).toEqual({ refresh: false, last: 'a1' })
+  it('refreshes on the first version, since the page may have been rendered with an older one', () => {
+    expect(decideVersion(null, 'a1')).toEqual({ refresh: true, last: 'a1' })
   })
 
   it('refreshes when a later version differs from the last one', () => {
