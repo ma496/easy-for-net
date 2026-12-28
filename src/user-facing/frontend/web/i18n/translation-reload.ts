@@ -21,12 +21,14 @@ export interface TranslationVersionDecision {
 
 /**
  * Decides what one announced version means, given the last version this page saw (`null` when it has
- * seen none). The first version is the baseline the page was rendered with, so it refreshes nothing; a
- * version that differs from the last one - including the first one after a reconnect, as when the API
- * restarted with edited files - refreshes; the same version again (a heartbeat) does not.
+ * seen none). The first version refreshes: nothing says which version the page was rendered with, so a file
+ * saved between the render and the first event would otherwise stay unseen until the next edit. The cost is
+ * one extra soft refresh per page load. A version that differs from the last one - including the first one
+ * after a reconnect, as when the API restarted with edited files - refreshes; the same version again (a
+ * heartbeat) does not.
  */
 export function decideVersion(last: string | null, received: string): TranslationVersionDecision {
-  return { refresh: last !== null && last !== received, last: received }
+  return { refresh: last !== received, last: received }
 }
 
 /**

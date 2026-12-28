@@ -11,10 +11,10 @@ import { decideVersion, nextReconnectDelayMs, parseVersionEventData, translation
  * rendered by `next dev`.
  *
  * **Stream.** One `EventSource` to the API's `/localization/resources/changes`, same-origin through the
- * development proxy. Each `version` event goes through `decideVersion`: the first is the baseline, a
- * different one later calls `router.refresh()` - a soft refresh that re-renders the server components, so
- * the root layout fetches the dictionary again while client state is kept - and the same one again is a
- * heartbeat.
+ * development proxy. Each `version` event goes through `decideVersion`: the first one, and a different one
+ * later, call `router.refresh()` - a soft refresh that re-renders the server components, so the root layout
+ * fetches the dictionary again while client state is kept - and the same one again is a heartbeat. The first
+ * refreshes because a file may have been saved after the page was rendered and before the stream opened.
  *
  * **Reconnecting.** An `error` - the API restarting, or a 404 where the stream is not served - closes the
  * stream, and it is reopened after `nextReconnectDelayMs` (1 s doubling, capped at 30 s), reset by the
