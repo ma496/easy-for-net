@@ -21,7 +21,7 @@ import { execSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { BASE_BRANCH, config, PROTECTED_BRANCHES as SHARED_PROTECTED } from "../../scripts/lib/project-config.mjs";
 import { normalizeToolCall, readStdin } from "./lib/harness-input.mjs";
-import { branchesPushed, dropComments, UNKNOWN } from "./lib/push-branches.mjs";
+import { branchesReached, dropComments, UNKNOWN } from "./lib/moved-branches.mjs";
 import { SHORT_NAME } from "./secret-paths.mjs";
 
 // Claude Code, Codex and OpenCode each describe the call their own way (lib/harness-input.mjs).
@@ -210,7 +210,13 @@ function blankSearchPatterns(input) {
             const takesMessage = /^-[a-zA-Z]*m$/.test(t.value) || t.value === "--message";
             const candidate = takesMessage ? next : /^(-m|--message=)./.test(t.value) && t.quoted ? t : null;
             if (!candidate?.quoted) return;
-            if (/\$\(|`|\\"/.test(input.slice(candidate.start, candidate.end))) return;
+            // Bash runs nothing inside single quotes, so a message that is one such string is prose. Only
+            // when its opening quote surely opens one: after a comment's apostrophe, a nested quote or a
+            // heredoc this tokeniser may have it backwards, and in arithmetic (`$((…))`, `a[…]`) single
+            // quotes quote nothing. Either way the `$(…)` in it would run.
+            const raw = input.slice(candidate.start, candidate.end);
+            const surelyProse = /^(?:-m|--message=)?'[^']*'$/.test(raw) && !/["'\\`#([{]|<</.test(input.slice(0, candidate.start));
+            if (!surelyProse && /\$\(|`|\\"/.test(raw)) return;
             blanks.push(candidate);
           });
         }
@@ -408,6 +414,23 @@ const block = (reason) => {
   console.error(`Blocked: ${reason}`);
   process.exit(2);
 };
+
+/**
+ * The protected branch a `git <verb>` in the command may act on once the moves before it have run,
+ * `UNKNOWN` when the text cannot say, `undefined` when there is none. Both shells' line
+ * continuations are read.
+ */
+function movedBranch(options) {
+  for (const continuation of [/\\\r?\n/g, /`\r?\n/g]) {
+    const [branch] = branchesReached(scanned.replace(continuation, "").replace(QUIET_REDIRECT, " "), {
+      cwd: call.cwd && existsSync(call.cwd) ? call.cwd : process.cwd(),
+      powershell: /powershell/i.test(tool ?? ""),
+      ...options,
+    });
+    if (branch !== undefined) return branch;
+  }
+  return undefined;
+}
 
 // --- a patch through the shell must be written out ------------------------------
 // Codex puts an `apply_patch` helper on its shell's PATH. The path guard reads the files a patch
@@ -811,7 +834,8 @@ function pushDestinations(args, continued) {
   const tokens = args
     .trim()
     .split(/\s+/)
-    .map((t) => t.replace(/["'(){}\\]/g, ""))
+    // The backtick that closes a substitution too; one that opens it says the name is built.
+    .map((t) => t.replace(/["'(){}\\]/g, "").replace(/(?<=[^`])`$/, ""))
     .filter(Boolean);
   // Options that take a value, so the value is not read as a remote or refspec.
   const positional = [];
@@ -849,14 +873,12 @@ for (const { args, continued } of pushes) {
 // The branch above is the one checked out now. A line that first goes elsewhere pushes from there:
 // `git switch main && git push`, `cd ../main && git push`, `git -C ../main push`.
 if (pushes.length) {
-  for (const continuation of [/\\\r?\n/g, /`\r?\n/g]) {
-    const [branch] = branchesPushed(scanned.replace(continuation, "").replace(QUIET_REDIRECT, " "), {
-      cwd: call.cwd && existsSync(call.cwd) ? call.cwd : process.cwd(),
-      powershell: /powershell/i.test(tool ?? ""),
-      protectedNames: [...PROTECTED_BRANCHES],
-      sendsCurrent: (args, continued) => pushDestinations(dropRedirects(args), continued).includes(null),
-    });
-    if (branch === undefined) continue;
+  const branch = movedBranch({
+    verb: "push",
+    protectedNames: [...PROTECTED_BRANCHES],
+    usesCurrent: (args, continued) => pushDestinations(dropRedirects(args), continued).includes(null),
+  });
+  if (branch !== undefined) {
     const retry = "name the branch (`git push origin feat/x`), or run the push as a command of its own once you are on it.";
     block(
       branch === UNKNOWN
@@ -948,6 +970,19 @@ if (
     `this commits on \`${BASE_BRANCH}\`, the base branch a team shares (\`project.workflow: "team"\`). ` +
       "Create a branch of your own first (`git switch -c <type>/<slug>`) and commit there.",
   );
+}
+// As with a push: `git switch main && git commit` commits on the branch the line has moved to.
+if (TEAM_RULES && joinedScans.some((t) => /\bcommit\b/.test(t))) {
+  const branch = movedBranch({ verb: "commit", protectedNames: [BASE_BRANCH] });
+  if (branch !== undefined) {
+    block(
+      branch === UNKNOWN
+        ? "this moves to another branch or folder and then commits, so the branch it commits on cannot be checked. " +
+            "Move first, then run the commit as a command of its own."
+        : `this moves to \`${branch}\` and may commit there, and that is the base branch a team shares. ` +
+            "Commit on a branch of your own: join the steps that reach it with `&&`, or run the commit as a command of its own once you are on it.",
+    );
+  }
 }
 
 // --- committing on the work branch is allowed, deliberately ----------------------

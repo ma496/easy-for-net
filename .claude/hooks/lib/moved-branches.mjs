@@ -1,10 +1,10 @@
 /**
- * Which branches a command's pushes may send when they name none. `git switch main && git push` run
- * from a feature branch pushes main, so the branch checked out before the command runs is not enough:
- * the line is walked command by command, keeping the folder and each checkout's branch as it goes.
+ * Which branches a command's pushes or commits may act on. `git switch main && git push` run from a
+ * feature branch pushes main, so the branch checked out before the command runs is not enough: the
+ * line is walked command by command, keeping the folder and each checkout's branch as it goes.
  *
- * A later move replaces an earlier one only while `&&` joins it to the push, since then its failure
- * stops the push too. After `;`, `||`, `|`, `&` or a newline both stay possible. A relative `cd` is
+ * A later move replaces an earlier one only while `&&` joins it to the push or commit, since then its
+ * failure stops that too. After `;`, `||`, `|`, `&` or a newline both stay possible. A relative `cd` is
  * read from where the one before it leads: one into a folder that exists is taken to have worked.
  *
  * It reads text, as the guard does: a move made by an alias, a script or another program is not seen.
@@ -82,6 +82,22 @@ const blankRedirects = (text) =>
     quoted ? all : " ".repeat(all.length),
   );
 
+/** What stands before a quoted script: `bash -c`, `sh -euo pipefail -c`, `eval`. */
+const TAKES_SCRIPT = /(?:^|[^\w.-])(?:(?:ba|z|da|k)?sh|eval)(?:\.exe)?(?:\s+[-+\w]+)*\s+\$?$/;
+/**
+ * Bash's backticks written as `$(…)`, which the walk splits on. One escaped or in single quotes runs
+ * nothing, unless the quoted text is itself a script (`bash -c '…'`), which the inner shell reads.
+ */
+const dollarSubstitutions = (text) =>
+  text.replace(/\\.|"(?:\\.|[^"\\])*"|'[^']*'|`[^`]*`/gs, (all, at) => {
+    if (all[0] === "`") return `$(${all.slice(1, -1)})`;
+    if (all[0] === "\\" || !all.includes("`")) return all;
+    const isScript = TAKES_SCRIPT.test(text.slice(Math.max(0, at - 100), at));
+    if (all[0] === "'") return isScript ? `'${dollarSubstitutions(all.slice(1, -1))}'` : all;
+    if (isScript) return all.replace(/\\?`([^`]*?)\\?`/g, (pair, run) => `$(${run})`);
+    return all.replace(/\\.|`([^`]*)`/gs, (part, run) => (run === undefined ? part : `$(${run})`));
+  });
+
 /** How many times `quote` opens or closes a string here; in double quotes an escaped one does neither. */
 const quotesIn = (text, quote) => (quote === '"' ? text.replace(/[\\`]./g, "") : text).split(quote).length - 1;
 
@@ -106,7 +122,7 @@ function enter(from, word) {
 /** The branch a git command leaves checked out: its name, and whether it surely names a branch. */
 function switchesTo(verb, words) {
   const args = words.map(plain).map((w) => (w.includes("{") ? w : w.replace(/\}+$/, ""))).filter(Boolean);
-  const takesValue = { rebase: /^(?:--onto|-X|--strategy-option|-s|--strategy|-x|--exec)$/, "symbolic-ref": /^-m$/ }[verb];
+  const takesValue = { rebase: /^(?:--onto|-X|--strategy-option|-s|--strategy|-x|--exec)$/, "symbolic-ref": /^-m$/, checkout: /^--conflict$/, switch: /^--conflict$/ }[verb];
   const names = args.filter((a, i) => (a === "-" || !a.startsWith("-")) && !takesValue?.test(args[i - 1] ?? ""));
   if (verb === "symbolic-ref") return names[0] === "HEAD" && names[1] ? { name: names[1], sure: true } : null;
   if (verb === "rebase") return names[1] ? { name: names[1] } : null;
@@ -126,11 +142,13 @@ function switchesTo(verb, words) {
 }
 
 /**
- * Every branch the pushes in `text` that name none may send, with `UNKNOWN` among them when it cannot
- * be told. `sendsCurrent(args)` says whether a push's arguments leave the branch to git.
+ * Every protected branch that may be checked out where `text` runs `git <verb>`, with `UNKNOWN` among
+ * them when it cannot be told. `usesCurrent(args)` says whether the arguments leave the branch to git,
+ * which a push's may not.
  */
-export function branchesPushed(text, { cwd, powershell, protectedNames, sendsCurrent }) {
-  const line = dropComments(text)
+export function branchesReached(text, { verb: wanted, cwd, powershell, protectedNames, usesCurrent = () => true }) {
+  const uncommented = dropComments(text);
+  const line = (powershell ? uncommented : dollarSubstitutions(uncommented))
     .replace(/\$\(\s*git\s+rev-parse\s+--show-toplevel\s*\)/g, ROOT)
     .replace(/\$(?:PWD\b|\{PWD\})/g, HERE)
     // The `&` of a redirect separates nothing.
@@ -140,7 +158,7 @@ export function branchesPushed(text, { cwd, powershell, protectedNames, sendsCur
   const branches = new Map();
   const outer = [];
   const entered = [];
-  const pushed = new Set();
+  const reached = new Set();
   let afterOr = false;
   let otherGitDir = false;
   // The `bash -c "…"` being read: the quote around its script, and the folder to go back to after it.
@@ -170,25 +188,28 @@ export function branchesPushed(text, { cwd, powershell, protectedNames, sendsCur
     // Two folders the text does not name are not the same one.
     if (places.includes(UNKNOWN) && folder.at !== UNKNOWN) branches.delete(UNKNOWN);
     const verb = plain(words[i]?.raw ?? "").replace(/[}`]+$/, "");
-    if (verb === "push") {
+    if (verb === wanted) {
       const rest = line.slice(start + words[i].end);
       const args = /^[^\n;&|]*/.exec(rest)[0];
       const continued = rest[args.length] === "\n" && /\s[\\`]\r?$/.test(args);
-      if (sendsCurrent(args, continued)) for (const at of places) for (const branch of branchIn(at).all()) pushed.add(branch);
+      if (usesCurrent(args, continued)) for (const at of places) for (const branch of branchIn(at).all()) reached.add(branch);
       return;
     }
     const target = switchesTo(verb, words.slice(i + 1).map((w) => w.raw));
     if (!target?.name) return;
     for (const at of places) {
       const track = branchIn(at);
-      let name = target.name.replace(/^(?:refs\/)?heads\//, "");
+      // No branch name holds a backslash: `ma\in` is main to the shell.
+      let name = target.name.replace(/\\/g, "").replace(/^(?:refs\/)?heads\//, "");
       let sure = target.sure;
       if (name === "-" || name === "@{-1}") {
         name = track.previous;
         sure = true;
-      } else if (/[$`]/.test(name)) {
-        // `feat/$NAME` can be no protected branch; `$NAME` can.
-        const written = name.replace(/[$`].*$/s, "").toLowerCase();
+      } else if (/^@\{-/.test(name)) {
+        name = UNKNOWN;
+      } else if (/[$`]|\{[^{},]*,/.test(name)) {
+        // `feat/$NAME` can be no protected branch; `$NAME` and `{main,}` can.
+        const written = name.replace(/[$`{].*$/s, "").toLowerCase();
         if (protectedNames.some((p) => p.toLowerCase().startsWith(written))) name = UNKNOWN;
       }
       // Renaming some other branch leaves this one checked out.
@@ -278,5 +299,5 @@ export function branchesPushed(text, { cwd, powershell, protectedNames, sendsCur
     }
     separator = m[0];
   }
-  return [...pushed].filter((b) => b === UNKNOWN || isProtected(b));
+  return [...reached].filter((b) => b === UNKNOWN || isProtected(b));
 }
