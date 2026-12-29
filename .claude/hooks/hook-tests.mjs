@@ -11,7 +11,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { dirname, join, win32 } from "node:path";
+import { basename, dirname, join, win32 } from "node:path";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 
@@ -630,6 +630,11 @@ git("init", "-b", "main");
 git("config", "user.email", "test@example.com");
 git("config", "user.name", "Hook Test");
 git("commit", "--allow-empty", "-m", "init");
+// A second checkout that stays on main, for a command that goes there before it pushes.
+const mainCheckout = mkdtempSync(join(tmpdir(), "hooktest-main-")).replace(/\\/g, "/");
+spawnSync("git", ["clone", "-q", repo, mainCheckout]);
+mkdirSync(join(repo, "sub"));
+mkdirSync(join(repo, "other"));
 
 const branchCases = [
   // Committing on main is allowed by design: work happens on the default branch in place,
@@ -673,6 +678,12 @@ const branchCases = [
   ...[
     ["main", "git push origin 2>&1 | tail -3", "block"],
     ["main", "git push origin >push.log", "block"],
+    ["main", "git push # send it off", "block"],
+    ["feat/x", 'git push -o "see #12" origin main', "block"],
+    ["feat/x", 'git push -o "see #12" --force origin feat/x', "block"],
+    ["feat/x", 'bash -c "git push -o \\"see #12\\" origin main"', "block"],
+    ["feat/x", 'git push -o "see #12" origin feat/x', "allow"],
+    ["feat/x", "git push origin feat/x # not main", "allow"],
     ["feat/x", "git push -u origin \\\n  main", "block"],
     ["feat/x", "git push origin main>push.log", "block"],
     ["feat/x", "(git push origin main)", "block"],
@@ -687,6 +698,92 @@ const branchCases = [
     ["main", "git push origin feat/x 2>&1 | tail -3", "allow"],
     ["main", "git push -u origin \\\n  feat/x", "allow"],
   ].map(([branch, command, expect]) => ({ label: `on ${branch}: ${JSON.stringify(command)}`, branch, command, expect })),
+  // A push naming no branch sends the one the command has moved to, not the one it started on.
+  ...[
+    ["git switch main && git push", "block"],
+    ["git checkout main; git push -u origin HEAD", "block"],
+    ["git switch main && git pull && git push 2>&1 | tail -3", "block"],
+    ["git switch \\\n  main && git push", "block"],
+    ['bash -c "git checkout main && git push"', "block"],
+    ['git switch main && git push origin "$(git branch --show-current)"', "block"],
+    ["git checkout -B main && git push", "block"],
+    ["git checkout --track origin/main && git push", "block"],
+    ["git symbolic-ref HEAD refs/heads/main && git push", "block"],
+    ["git branch -m main && git push", "block"],
+    ["git switch - && git push", "block"],
+    ['git switch "$BRANCH" && git push', "block"],
+    [`cd ${mainCheckout} && git push`, "block"],
+    [`cd "${mainCheckout}" && git push origin`, "block"],
+    [`cd ${dirname(mainCheckout)} && cd ${basename(mainCheckout)} && git push`, "block"],
+    [`git -C ${mainCheckout} push`, "block"],
+    [`git -C "${mainCheckout}" push origin HEAD`, "block"],
+    [`GIT_DIR=${mainCheckout}/.git git push`, "block"],
+    ["cd ../not-made-yet && git push", "block"],
+    ["git rebase feat/x main && git push", "block"],
+    ["git switch main && git checkout a.txt && git push", "block"],
+    ["git switch main; git switch -c feat/z; git push", "block"],
+    ["git switch main || git switch -c feat/z && git push", "block"],
+    ["{ git switch main; }; git push", "block"],
+    ["git switch main >log && git push", "block"],
+    ["git switch main > log 2>&1 && git push", "block"],
+    ["git checkout main 2> err && git push", "block"],
+    ["git switch main &> log && git push", "block"],
+    ["git switch main  # back to main\ngit pull\ngit push", "block"],
+    ["git checkout -qB main origin/main && git push", "block"],
+    ["git switch -fC main origin/main && git push", "block"],
+    ['timeout 5 bash -o pipefail -c "git switch main" && git push', "block"],
+    ['cmd /c "git switch main && git push"', "block"],
+    ["export A=1 GIT_DIR=../x/.git; git push", "block"],
+    ['echo "->" && git switch main && echo "done" && git push', "block"],
+    ["(git switch main && git switch -c feat/z)\ngit push", "block"],
+    [`cd ${mainCheckout} && bash -c "cd ${dirname(mainCheckout)} && ls" && git push`, "block"],
+    [`cd ${mainCheckout} && sh -c 'cd /' && git push`, "block"],
+    [`bash -c "cd ${mainCheckout} && git commit -m \\"x\\" && git push"`, "block"],
+    [`A="x" bash -c 'cd ${mainCheckout} && git push'`, "block"],
+    [`bash -euo pipefail -c "cd ${mainCheckout} && git push"`, "block"],
+    ['bash -c "git checkout main 2>&1" && git push', "block"],
+    ["git switch main && git branch -M old feat/y && git push", "block"],
+    ["git switch main && git checkout -p feat/x && git push", "block"],
+    ["cd $A && git switch -c feat/z && cd $B && git push", "block"],
+    ["`git switch main && git push`", "block"],
+    ["cd - && git push", "block"],
+    ["cd sub && git switch main && cd .. && git push", "block"],
+    [`(cd sub && ls) && cd ${mainCheckout} && git push`, "block"],
+    [`(cd sub && ls) && git -C ../${basename(mainCheckout)} push`, "block"],
+    [`cd ${mainCheckout}; git push`, "block"],
+    ["git switch main && git pull && git switch -c feat/z && git push -u origin HEAD", "allow"],
+    ["git switch main &&\n  git pull &&\n  git switch -c feat/z &&\n  git push -u origin HEAD", "allow"],
+    ["git switch main && git pull && git switch - && git push", "allow"],
+    ["git switch main && git pull && git switch -c feat/z > log && git push", "allow"],
+    ["git switch main && git checkout -qb feat/z && git push -u origin HEAD", "allow"],
+    ["git push # then main; cd elsewhere", "allow"],
+    ["(git switch main && git pull && git switch -c feat/z) && git push", "allow"],
+    [`bash -c "cd ${mainCheckout} && git pull" && git push`, "allow"],
+    ['bash -c "cd sub && ls" && git push', "allow"],
+    [`bash -c "cd ${mainCheckout} && echo \\"hi\\"" && git push`, "allow"],
+    ['git commit -m "fix #12" && git push', "allow"],
+    ["git rebase origin/main && git push", "allow"],
+    ["(cd sub && ls) && (cd other && ls) && git push", "allow"],
+    ["cd sub && ls && cd - && cd other && ls && git push", "allow"],
+    ["pushd sub && ls && popd && pushd other && ls && popd && git push", "allow"],
+    [`(cd ${mainCheckout} && git pull) && git push`, "allow"],
+    [`git -C ${mainCheckout} push origin feat/x && git push`, "allow"],
+    ['git -C "$(git rev-parse --show-toplevel)" push', "allow"],
+    ['cd "$PWD" && git push', "allow"],
+    ["echo 'then cd elsewhere' && git push", "allow"],
+    ["git switch -c feat/$NAME && git push -u origin HEAD", "allow"],
+    ["git switch -c feat/y && git push -u origin HEAD", "allow"],
+    ["git switch -c feat/y main && git push -u origin HEAD", "allow"],
+    ["git switch feat/y && git push", "allow"],
+    ["git checkout main -- a.txt && git push", "allow"],
+    ["git push && git switch main", "allow"],
+    ["git switch main && git push origin feat/x", "allow"],
+    [`cd ${mainCheckout} && git push origin feat/x`, "allow"],
+    ["cd . && git push", "allow"],
+    ["git -C . push", "allow"],
+    ['cd "$(git rev-parse --show-toplevel)" && git push', "allow"],
+    ['git push origin "$(git symbolic-ref --short HEAD)"', "allow"],
+  ].map(([command, expect]) => ({ label: `on feat/x: ${JSON.stringify(command)}`, branch: "feat/x", command, expect })),
   { label: "commit on a feature branch", branch: "feat/x", expect: "allow" },
   { label: "bare git push from a feature branch", branch: "feat/x", command: "git push", expect: "allow" },
   { label: "git push origin HEAD from a feature branch", branch: "feat/x", command: "git push -u origin HEAD", expect: "allow" },

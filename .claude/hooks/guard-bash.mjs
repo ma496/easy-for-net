@@ -21,6 +21,7 @@ import { execSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { BASE_BRANCH, config, PROTECTED_BRANCHES as SHARED_PROTECTED } from "../../scripts/lib/project-config.mjs";
 import { normalizeToolCall, readStdin } from "./lib/harness-input.mjs";
+import { branchesPushed, dropComments, UNKNOWN } from "./lib/push-branches.mjs";
 import { SHORT_NAME } from "./secret-paths.mjs";
 
 // Claude Code, Codex and OpenCode each describe the call their own way (lib/harness-input.mjs).
@@ -389,14 +390,18 @@ const TEAM_RULES = config.project.workflow !== "solo";
  * The branch checked out where the command runs — what a bare `git push` sends, under git's
  * default push mode. Codex runs a hook in the session's folder but a command in its own
  * `workdir`, which the payload's `cwd` names, so that is where to ask.
+ * Asked once: a line may hold hundreds of pushes.
  */
+let checkedOut;
 function currentBranch() {
+  if (checkedOut !== undefined) return checkedOut;
   const cwd = call.cwd && existsSync(call.cwd) ? call.cwd : undefined;
   try {
-    return execSync("git rev-parse --abbrev-ref HEAD", { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    checkedOut = execSync("git rev-parse --abbrev-ref HEAD", { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   } catch {
-    return "";
+    checkedOut = "";
   }
+  return checkedOut;
 }
 
 const block = (reason) => {
@@ -760,8 +765,9 @@ for (const { args, continued, toFile, before } of gitCalls("branch")) {
 
 // --- history rewrites and blind staging --------------------------------------
 // `-f` bundled with other short flags (`-uf`) and a `+` on a refspec force just the same.
-// A redirect to a file names no ref, wherever it sits.
-const pushes = gitCalls("push").map((p) => ({ ...p, args: p.args.replace(/(?:(?<=\s)\d)?>>?\s*[^\s>]+/g, " ") }));
+// A redirect to a file names no ref, wherever it sits, and neither does a comment.
+const dropRedirects = (args) => dropComments(args).replace(/(?:(?<=\s)\d)?>>?\s*[^\s>]+/g, " ");
+const pushes = gitCalls("push").map((p) => ({ ...p, args: dropRedirects(p.args) }));
 if (
   pushes.some(
     ({ args }) =>
@@ -798,7 +804,8 @@ if (/\bgit\s+add\b(?:\s+-[\w-]+)*(?:\s+--)?\s+(-[a-zA-Z]*A[a-zA-Z]*\b|--all\b|\.
 const PROTECTED_BRANCHES = new Set(SHARED_PROTECTED);
 // When neither reading reaches the end of the command, a push naming no ref is judged as a bare one.
 const allContinued = pushes.every((p) => p.continued);
-for (const { args, continued } of pushes) {
+/** The branches a push's arguments name on the remote; `null` for whichever is checked out when it runs. */
+function pushDestinations(args, continued) {
   // Quotes are the shell's, not the ref's: `'main'`, `HEAD:"main"` and the `main"` left by
   // `bash -c "git push origin main"` all push to main, and each slipped past unstripped.
   const tokens = args
@@ -817,23 +824,46 @@ for (const { args, continued } of pushes) {
   }
   const refspecs = positional.length > 1 ? positional.slice(1) : continued && !allContinued ? [] : ["HEAD"];
   // `:` alone pushes every branch both sides have.
-  const pushesAll = tokens.some((t) => /^--(all|branches|mirror)$/.test(t)) || refspecs.some((t) => /^\+?:$/.test(t));
-  for (const token of pushesAll ? [...PROTECTED_BRANCHES] : refspecs) {
-    let destination = (token.includes(":") ? token.split(":").pop() : token)
+  if (tokens.some((t) => /^--(all|branches|mirror)$/.test(t)) || refspecs.some((t) => /^\+?:$/.test(t))) return [...PROTECTED_BRANCHES];
+  return refspecs.map((token) => {
+    const destination = (token.includes(":") ? token.split(":").pop() : token)
       .replace(/^\+/, "")
       .replace(/^(?:refs\/)?heads\//, "");
     // A name the shell builds whole is most often the current branch's; `v$VERSION` is not.
-    if (destination === "HEAD" || destination === "@" || /^[$`]/.test(destination)) destination = currentBranch();
+    return destination === "HEAD" || destination === "@" || /^[$`]/.test(destination) ? null : destination;
+  });
+}
+const OWNER_PUSHES =
+  config.project.workflow === "team"
+    ? "In a team it moves through a pull request: push a branch of your own and give them the PR URL (`pnpm pr`)."
+    : "Leave the commits local, tell them what is waiting, and give them the command to run " +
+      "themselves (`! git push` in this prompt).";
+for (const { args, continued } of pushes) {
+  for (const named of pushDestinations(args, continued)) {
+    const destination = named ?? currentBranch();
     if (PROTECTED_BRANCHES.has(destination)) {
-      block(
-        `this pushes straight to \`${destination}\`. That branch only ever moves when the ` +
-          "repo owner moves it. " +
-          (config.project.workflow === "team"
-            ? "In a team it moves through a pull request: push a branch of your own and give them the PR URL (`pnpm pr`)."
-            : "Leave the commits local, tell them what is waiting, and give them the command to run " +
-              "themselves (`! git push` in this prompt)."),
-      );
+      block(`this pushes straight to \`${destination}\`. That branch only ever moves when the repo owner moves it. ${OWNER_PUSHES}`);
     }
+  }
+}
+// The branch above is the one checked out now. A line that first goes elsewhere pushes from there:
+// `git switch main && git push`, `cd ../main && git push`, `git -C ../main push`.
+if (pushes.length) {
+  for (const continuation of [/\\\r?\n/g, /`\r?\n/g]) {
+    const [branch] = branchesPushed(scanned.replace(continuation, "").replace(QUIET_REDIRECT, " "), {
+      cwd: call.cwd && existsSync(call.cwd) ? call.cwd : process.cwd(),
+      powershell: /powershell/i.test(tool ?? ""),
+      protectedNames: [...PROTECTED_BRANCHES],
+      sendsCurrent: (args, continued) => pushDestinations(dropRedirects(args), continued).includes(null),
+    });
+    if (branch === undefined) continue;
+    const retry = "name the branch (`git push origin feat/x`), or run the push as a command of its own once you are on it.";
+    block(
+      branch === UNKNOWN
+        ? `this moves to another branch or folder and then pushes without naming a branch, so what it pushes cannot be checked. Instead, ${retry}`
+        : `this moves to \`${branch}\` and may push it, and that branch only ever moves when the repo owner moves it. ` +
+            `To push another branch, ${retry} To push \`${branch}\`: ${OWNER_PUSHES}`,
+    );
   }
 }
 
