@@ -13,6 +13,7 @@ shipped docs name those paths; here they are `src/<template>/backend` and `src/<
 ## Commands
 
 Run from the repository root. PostgreSQL and Redis come from `docker compose up -d`.
+In a git worktree, run `pnpm worktree:setup` first: it gives the worktree its own databases, ports and packages.
 
 ```sh
 pnpm dev [--app user-facing]    # the whole app: PostgreSQL, Redis, the API, the web app

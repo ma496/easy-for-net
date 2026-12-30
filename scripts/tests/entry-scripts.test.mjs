@@ -31,6 +31,7 @@ const ENTRIES = [
   { file: "deploy-vps.mjs", args: ["--help"] },
   { file: "dev-proxy.mjs", args: ["--help"] },
   { file: "stack.mjs", args: ["status"] },
+  { file: "worktree.mjs", args: ["--help"] },
 ];
 
 for (const { file, args } of ENTRIES) {

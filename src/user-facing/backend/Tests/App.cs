@@ -32,12 +32,17 @@ public class App : AppFixture<Program>
 
     private TestDatabaseTemplate? _template;
 
+    /// <summary>False until <see cref="TestDatabaseGuard"/> has passed: a database it refused is not dropped either.</summary>
+    private bool _databaseIsOurs;
+
     /// <summary>
     /// Clones the test database from its template, when a current one exists, before the host starts
     /// and migrates it - see <see cref="TestDatabaseTemplate"/>.
     /// </summary>
     protected override async ValueTask PreSetupAsync()
     {
+        TestDatabaseGuard.EnsureConfigured();
+        _databaseIsOurs = true;
         _template = TestDatabaseTemplate.Create();
         if (_template is not null)
         {
@@ -94,6 +99,11 @@ public class App : AppFixture<Program>
     /// </summary>
     protected override async ValueTask TearDownAsync()
     {
+        if (!_databaseIsOurs)
+        {
+            return;
+        }
+
         await DeleteLeftoverUploadsAsync();
 
         try

@@ -77,7 +77,8 @@
       "mcp__playwright__browser_console_messages",
       "mcp__playwright__browser_network_requests",
       "mcp__playwright__browser_close",
-      "Bash(pnpm skills:link)"
+      "Bash(pnpm skills:link)",
+      "Bash(pnpm worktree:setup)"
     ],
     "ask": [
       "Bash(git push*)"

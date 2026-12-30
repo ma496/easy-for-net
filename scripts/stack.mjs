@@ -40,7 +40,7 @@ import { apiBinDir, listProcesses, matchApiProcesses, recordedApiAlive } from ".
 import { backendFingerprint, freshnessVerdict, readApiRecord, removeApiRecord, writeApiRecord } from "./lib/api-freshness.mjs";
 import { apiAdoptionVerdict } from "./lib/api-identity.mjs";
 import { ensureDependencies, taskDependencies } from "./lib/dependencies.mjs";
-import { DEV_PORTS, isPortFree, nextFreePort, readWebSettings, webOriginOverrides } from "./lib/dev-ports.mjs";
+import { DEV_PORTS, isPortFree, nextFreePort, readDevPorts, readWebSettings, webOriginOverrides } from "./lib/dev-ports.mjs";
 import {
   DEFAULT_STACK_MAX_MINUTES,
   STACK_FAILURE,
@@ -213,16 +213,22 @@ async function upLocked() {
 }
 
 /**
- * One free port per process, each from its usual default upwards, never two the same. A port in
+ * One free port per process, each from this checkout's `pnpm dev` port upwards, never two the same. A port in
  * `preferred` (the ports of the stack being replaced) is taken first when it is free.
  */
 async function pickPorts(preferred = {}) {
   const ports = {};
   const taken = [];
-  for (const { key, fallback } of DEV_PORTS) {
-    const want = Number.isInteger(preferred?.[key]) ? preferred[key] : fallback;
-    const free = (await isPortFree(want)) && !taken.includes(want) ? want : await nextFreePort(fallback, { taken });
-    if (!free) failUp(`no free port near ${fallback} for the ${key}.`);
+  let usual;
+  try {
+    usual = readDevPorts({ root: REPO_ROOT });
+  } catch (err) {
+    failUp(err.message);
+  }
+  for (const { key } of DEV_PORTS) {
+    const want = Number.isInteger(preferred?.[key]) ? preferred[key] : usual[key];
+    const free = (await isPortFree(want)) && !taken.includes(want) ? want : await nextFreePort(usual[key], { taken });
+    if (!free) failUp(`no free port near ${usual[key]} for the ${key}.`);
     ports[key] = free;
     taken.push(free);
   }

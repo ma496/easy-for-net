@@ -27,7 +27,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { apiAdoptionVerdict } from "./lib/api-identity.mjs";
-import { isPortFree } from "./lib/dev-ports.mjs";
+import { devApiPort, isPortFree } from "./lib/dev-ports.mjs";
 import { workingTreePaths } from "./lib/changed-paths.mjs";
 import { gateBuilt, readGateReport, stepTimings } from "./lib/gate-report.mjs";
 import { IS_WINDOWS, killTree, runCommandSync, sleepSync, spawnCommand, scriptArgs } from "./lib/proc.mjs";
@@ -56,9 +56,9 @@ const CHECKS = (config.verify.checks ?? []).map((c) => ({
 // *preference*, not a guarantee: if whatever answers there turns out to be serving some
 // other checkout, this run moves to a free port and starts its own. Both are mutable for
 // that reason.
-// DEV_API_PORT, when the environment names one, is where `pnpm dev` put this checkout's API, so
-// that is where an API worth adopting would be.
-let PORT = Number(argOf("port", process.env.DEV_API_PORT || (SERVICE?.port ?? 3000)));
+// DEV_API_PORT, from the environment or the root .env, is where `pnpm dev` puts this checkout's API,
+// so that is where an API worth adopting would be.
+let PORT = Number(argOf("port", devApiPort({ root: ROOT, fallback: SERVICE?.port ?? 3000 })));
 // An explicit --api names one specific server. Relocating away from it would silently
 // ignore the operator, so an identity mismatch there is a failure rather than a move.
 const API_PINNED = argv.includes("--api");

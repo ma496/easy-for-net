@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import net from "node:net";
-import { isPortFree, knownHolderHint, nextFreePort, parseDevPortLines, readDevPorts, webOriginOverrides } from "../lib/dev-ports.mjs";
+import { devApiPort, isPortFree, knownHolderHint, nextFreePort, parseDevPortLines, readDevPorts, webOriginOverrides } from "../lib/dev-ports.mjs";
 
 // --- reading the ports ---------------------------------------------------------------------
 
@@ -35,6 +35,11 @@ test("a value that is not a port is refused, naming the variable", () => {
 
 test("two ports set to the same number are refused", () => {
   assert.throws(() => readDevPorts({ env: { DEV_API_PORT: "3000" }, envFile: null }), /DEV_PROXY_PORT and DEV_API_PORT/);
+});
+
+test("the API's port falls back to the caller's default only when nothing names one", () => {
+  assert.equal(devApiPort({ env: {}, envFile: "DEV_API_PORT=5010", fallback: 5100 }), 5010);
+  assert.equal(devApiPort({ env: {}, envFile: null, fallback: 5100 }), 5100);
 });
 
 // --- the API's Web origins -----------------------------------------------------------------
