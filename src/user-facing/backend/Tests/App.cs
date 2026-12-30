@@ -2,6 +2,7 @@ using Backend.Features.FileManagement.Core;
 using Backend.Tests.Architect;
 using Backend.Tests.Fakes;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace Backend.Tests;
 
@@ -24,6 +25,11 @@ namespace Backend.Tests;
 /// </remarks>
 public class App : AppFixture<Program>
 {
+    /// <summary>
+    /// The environment variable that, set to <c>1</c>, prints the host's logs while the tests run.
+    /// </summary>
+    private const string LogsVariable = "TEST_LOGS";
+
     private TestDatabaseTemplate? _template;
 
     /// <summary>
@@ -42,9 +48,19 @@ public class App : AppFixture<Program>
     /// <summary>
     /// Configures the web host builder for the test application.
     /// </summary>
+    /// <remarks>
+    /// The host logs nothing unless <see cref="LogsVariable"/> asks for it. Many tests provoke a failure
+    /// on purpose (a unique index refusing a row, an unreachable session store), so a passing run would
+    /// otherwise print hundreds of lines of errors and stack traces that mean nothing is wrong.
+    /// </remarks>
     protected override void ConfigureApp(IWebHostBuilder a)
     {
         a.UseEnvironment("Testing");
+
+        if (Environment.GetEnvironmentVariable(LogsVariable) != "1")
+        {
+            a.ConfigureLogging(logging => logging.ClearProviders());
+        }
     }
 
     /// <summary>

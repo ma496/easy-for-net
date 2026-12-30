@@ -31,6 +31,9 @@ Every invocation pays a fixed start-up — host boot, the test database, the see
 seconds whatever the filter selects, so one run of three classes costs far less than three runs
 of one. Build once, then pass `--no-build` until you edit source again, and combine filters with `|`.
 
+The host's logs are off, since tests that provoke failures would fill a passing run with stack traces.
+To see them while chasing a failure, set `TEST_LOGS=1` for the run, with a filter on the failing test.
+
 If the run fails at startup, the database is almost always the cause — check that PostgreSQL is up
 and the connection string in `appsettings.Testing.json` resolves. Redis is not needed: the Testing
 host keeps sessions in one in-memory store.
