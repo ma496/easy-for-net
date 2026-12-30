@@ -7,6 +7,7 @@ tenant: the platform is at `app.<domain>`, each tenant at `<tenant>.<domain>`.
 ## Commands
 
 Run from the repository root. PostgreSQL and Redis come from `docker compose up -d`.
+In a git worktree, run `pnpm worktree:setup` first: it gives the worktree its own databases, ports and packages.
 
 ```sh
 pnpm dev                    # the whole app: PostgreSQL, Redis, the API, the web app

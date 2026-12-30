@@ -18,6 +18,8 @@
     "stop": "node scripts/stop-app.mjs",
     "stop:api": "node scripts/stop-api.mjs",
     "stack": "node scripts/stack.mjs",
+    "worktree:setup": "node scripts/worktree.mjs setup",
+    "worktree:clean": "node scripts/worktree.mjs clean",
     "audit:deps": "node scripts/audit.mjs",
     "agent": "node scripts/agent.mjs",
     "pr": "node scripts/open-pr.mjs",

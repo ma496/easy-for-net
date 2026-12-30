@@ -288,6 +288,9 @@ uploads/
 # The link scripts/link-skills.mjs makes to .agents/skills on each machine
 /.claude/skills
 
+# The worktrees Claude Code makes inside the checkout
+/.claude/worktrees/
+
 # Screenshots and traces of the Playwright MCP server (scripts/mcp/playwright.mjs)
 /.playwright-mcp/
 

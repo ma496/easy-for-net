@@ -10,8 +10,8 @@
  * Each is read from the environment first, then from the root `.env` (the file Docker Compose
  * reads for DEV_POSTGRES_PORT / DEV_REDIS_PORT), then the default. Only these three keys are
  * read from `.env` (`readDotenvValues`): it holds the production secrets too, and nothing here
- * needs them. Only the developer-run scripts (dev.mjs, serve-api.mjs) read the file; the engine
- * (verify.mjs) takes the ports from the environment alone.
+ * needs them. Every script that starts the app takes its ports from here, so checkouts whose `.env`
+ * files name different ports (`pnpm worktree:setup`) never reach for the same one.
  *
  * Why a port is checked before anything binds it: the dev proxy listens on the loopback
  * addresses, and Windows and macOS both let a socket bind `127.0.0.1:3000` while another process
@@ -79,6 +79,12 @@ export function readDevPorts({ env = process.env, root, envFile } = {}) {
     }
   }
   return ports;
+}
+
+/** The port this checkout's API runs on: DEV_API_PORT from the environment or `<root>/.env`, else `fallback`. */
+export function devApiPort({ env = process.env, root, envFile, fallback }) {
+  const { api, sources } = readDevPorts({ env, root, envFile });
+  return sources.api === "default" && fallback ? fallback : api;
 }
 
 /** Whether something accepts a TCP connection on `host:port` within `timeoutMs`. */

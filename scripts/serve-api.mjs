@@ -5,7 +5,7 @@
  *   PORT=5100 node scripts/serve-api.mjs           # a plain `dotnet run` of the build it starts with
  *   node scripts/serve-api.mjs --watch             # under `dotnet watch` — what `pnpm dev` runs
  *
- * Without PORT it takes DEV_API_PORT, then 5000 — the same default `pnpm dev` uses.
+ * Without PORT it takes DEV_API_PORT (the environment, then the root .env), then 5000, as `pnpm dev` does.
  *
  * The launch profile is skipped on purpose: it pins the URL to :5000, and a live check that
  * starts its own service on a free port must actually get that port. The environment is set
@@ -33,12 +33,13 @@
 import { realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { backendFingerprint, removeApiRecord, writeApiRecord } from "./lib/api-freshness.mjs";
+import { devApiPort } from "./lib/dev-ports.mjs";
 import { isAlive, killTree, spawnPortable, scriptArgs, sleepSync } from "./lib/proc.mjs";
 import { REPO_ROOT, appArg, selectApp } from "./lib/project-config.mjs";
 import { restartReason, watchLineEvent } from "./lib/watch-output.mjs";
 
 const args = scriptArgs();
-const port = Number(process.env.PORT || process.env.DEV_API_PORT || "5000");
+const port = Number(process.env.PORT || devApiPort({ root: REPO_ROOT }));
 // Which app's API: `--app <name>`, else EFN_APP, else the first in agentic.config.json `apps`.
 const app = selectApp(appArg(args));
 // A flag only, never an inherited environment variable, so verify and the stack always get the plain run.

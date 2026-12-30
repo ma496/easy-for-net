@@ -57,6 +57,25 @@ GitHub Actions runs the same checks on every pull request and on `main` (`.githu
 
 The API that `verify` starts for the live check waits on `scripts/pg-ready.mjs` and `scripts/redis-ready.mjs` (a TCP probe of `ConnectionStrings:Redis`), both listed under `verify.service.dependsOn` in `agentic.config.json`. It never reuses a stale API: every script that starts one records it in `.agent-runs/api-<port>.json` with its pid and a fingerprint of the backend source it serves (`scripts/lib/api-freshness.mjs`), and before adopting an API already running on its port, `verify` asks `scripts/api-fresh.mjs` (`verify.service.freshness`) — one the source has moved past is stopped and replaced on the same port, and one with no record is never adopted. `pnpm stack up` checks its recorded stack the same way before reusing it.
 
+## Git worktrees
+
+Several worktrees can build, test and run at once, each on its own data:
+
+```sh
+git worktree add ../users -b feat/users
+cd ../users && pnpm worktree:setup       # once per worktree; safe to run again (--no-install skips the web packages)
+git worktree remove ../users             # when done, then, from any other checkout:
+pnpm worktree:clean                      # drop the databases of worktrees that are gone (--list only shows them)
+```
+
+`worktree:setup` copies the git-ignored settings from the main checkout and gives the worktree its own
+development and test databases, Redis key prefix and ports, which it prints. The new development database is
+migrated and seeded when the API first starts, so it holds the seeded accounts and none of the main checkout's
+data. PostgreSQL and Redis themselves are shared, so `docker compose down` in any checkout stops them for all.
+
+A browser keeps one set of cookies per host whatever the port, so signing in to one worktree's app signs the
+same browser out of another's at that host. Use a private window or a second profile to be signed in to both.
+
 ## GitHub account
 
 `gh` acts as the account chosen with `git config agentic.githubAccount <login>`, else
