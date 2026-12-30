@@ -18,9 +18,9 @@
 
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="" />
-    <!-- Shipped inside the tool and written out as AGENTS.md, the guide every agent harness reads, when a project is created. -->
+    <!-- Shipped inside the tool and written out as AGENTS.md, the guide every coding agent reads, when a project is created. -->
     <EmbeddedResource Include="new-project-agents.md" LogicalName="EasyForNetTool.new-project-agents.md" />
-    <!-- Written out as every project's CLAUDE.md: it imports AGENTS.md and adds what only Claude Code has. -->
+    <!-- Written out as every project's CLAUDE.md: it only imports AGENTS.md. -->
     <EmbeddedResource Include="project-claude.md" LogicalName="EasyForNetTool.project-claude.md" />
     <!-- Written out as every project's .github/dependabot.yml, for the generated layout. -->
     <EmbeddedResource Include="project-dependabot.yml" LogicalName="EasyForNetTool.project-dependabot.yml" />

@@ -57,7 +57,7 @@ public class TemplateArgumentTests
     }
 
     /// <summary>
-    /// Tests that every excluded skill names a real directory under <c>.claude/skills</c>, so a rename
+    /// Tests that every excluded skill names a real directory under <c>.agents/skills</c>, so a rename
     /// fails here rather than shipping the skill silently to the template that should not have it.
     /// </summary>
     [Fact]
@@ -66,6 +66,6 @@ public class TemplateArgumentTests
         var root = Path.GetDirectoryName(Generator.CustomizeAppSettingsTests.FindTemplateFile("agentic.config.json"))!;
 
         foreach (var skill in ProjectTemplate.All.SelectMany(t => t.ExcludedSkills))
-            Assert.True(File.Exists(Path.Combine(root, ".claude", "skills", skill, "SKILL.md")), $"{skill} has no SKILL.md.");
+            Assert.True(File.Exists(Path.Combine(root, ".agents", "skills", skill, "SKILL.md")), $"{skill} has no SKILL.md.");
     }
 }

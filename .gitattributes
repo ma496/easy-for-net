@@ -1,15 +1,11 @@
 * text=auto
 
-# Scripts and the spec commands read these files line by line; keep them LF on every checkout.
+# Scripts and agents read these files line by line; keep them LF on every checkout.
 *.mjs text eol=lf
-specs/** text eol=lf
+.scratch/** text eol=lf
 docs/** text eol=lf
-.claude/** text eol=lf
-# Generated from .claude/ and scripts/agents/harness-files/ by pnpm agents:sync and compared byte for
-# byte by its --check, so the sources, the copies and the manifest all stay LF.
-scripts/agents/harness-files/** text eol=lf
-.agents-sync.json text eol=lf
 .agents/** text eol=lf
+.claude/** text eol=lf
 .codex/** text eol=lf
 .opencode/** text eol=lf
 opencode.json text eol=lf
@@ -21,8 +17,5 @@ package.json text eol=lf
 .envrc text eol=lf
 docker/** text eol=lf
 src/*/overlay/docker/** text eol=lf
-# A template overlay's agentic files and their copies, compared byte for byte like the root's.
-src/*/overlay/.claude/** text eol=lf
 src/*/overlay/.agents/** text eol=lf
-src/*/overlay/.codex/** text eol=lf
-src/*/overlay/.opencode/** text eol=lf
+src/*/overlay/docs/** text eol=lf

@@ -198,101 +198,6 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
         @"^[ \t]*(?://[ \t]*efn:examples:(?<kind>start|end)|/\*[ \t]*efn:examples:(?<kind>start|end)[ \t]*\*/)[ \t]*$");
 
     /// <summary>
-    /// Matches a line that opens or closes a harness region in an embedded document: an HTML comment
-    /// <c>&lt;!-- efn:harness:&lt;name&gt;:start --&gt;</c> or <c>...:end --&gt;</c>, alone on its line.
-    /// </summary>
-    private static readonly Regex _harnessMarkerLine = new(
-        @"^[ \t]*<!--[ \t]*efn:harness:(?<name>[a-z]+):(?<kind>start|end)[ \t]*-->[ \t]*$");
-
-    /// <summary>
-    /// The harness region names and whether a selection keeps each: <c>codex</c> and <c>opencode</c>
-    /// with that harness, <c>any</c> with either, <c>none</c> (a Claude-only alternative) with neither.
-    /// </summary>
-    private static readonly Dictionary<string, Func<HarnessSelection, bool>> _harnessRegions = new()
-    {
-        [HarnessSelection.CodexName] = h => h.Codex,
-        [HarnessSelection.OpenCodeName] = h => h.OpenCode,
-        ["any"] = h => h.Codex || h.OpenCode,
-        ["none"] = h => !h.Codex && !h.OpenCode,
-    };
-
-    /// <summary>
-    /// Removes the harness regions <paramref name="harnesses"/> does not keep from a document - the
-    /// lines between an <c>efn:harness:&lt;name&gt;:start</c> and its <c>:end</c> marker, markers
-    /// included - and only the marker lines of the regions it keeps, so no marker reaches a generated
-    /// project. Regions do not nest.
-    /// </summary>
-    /// <param name="text">The document.</param>
-    /// <param name="harnesses">The harnesses the project is generated for.</param>
-    /// <param name="source">The document's name, for the error message.</param>
-    /// <returns>The document for that selection.</returns>
-    /// <exception cref="InvalidOperationException">A marker is malformed, names an unknown region, is unbalanced or nested.</exception>
-    internal static string ApplyHarnessRegions(string text, HarnessSelection harnesses, string source)
-    {
-        if (!text.Contains("efn:harness"))
-            return text;
-
-        // keep the document's own line endings: split on \n and leave any \r on its line
-        var lines = text.Split('\n');
-        var kept = new List<string>(lines.Length);
-        string? open = null;
-        var keep = true;
-        for (var i = 0; i < lines.Length; i++)
-        {
-            var line = lines[i];
-            var marker = _harnessMarkerLine.Match(line.TrimEnd('\r'));
-            if (!marker.Success)
-            {
-                if (line.Contains("efn:harness"))
-                    throw new InvalidOperationException($"Malformed efn:harness marker in '{source}' at line {i + 1}: it must be '<!-- efn:harness:<name>:start -->' or ':end -->' alone on its line.");
-                if (keep)
-                    kept.Add(line);
-                continue;
-            }
-
-            var name = marker.Groups["name"].Value;
-            if (!_harnessRegions.TryGetValue(name, out var isKept))
-                throw new InvalidOperationException($"Unknown efn:harness region '{name}' in '{source}' at line {i + 1}; known: {string.Join(", ", _harnessRegions.Keys)}.");
-            if (marker.Groups["kind"].Value == "start")
-            {
-                if (open is not null)
-                    throw new InvalidOperationException($"efn:harness:{name}:start in '{source}' at line {i + 1} opens inside the {open} region; regions do not nest.");
-                open = name;
-                keep = isKept(harnesses);
-            }
-            else
-            {
-                if (open != name)
-                    throw new InvalidOperationException($"Unbalanced efn:harness:{name}:end in '{source}' at line {i + 1}: {(open is null ? "no region is open" : $"the open region is {open}")}.");
-                open = null;
-                keep = true;
-            }
-        }
-        if (open is not null)
-            throw new InvalidOperationException($"Unclosed efn:harness:{open} region in '{source}'.");
-
-        return string.Join('\n', kept);
-    }
-
-    /// <summary>
-    /// Reads an embedded document and keeps the harness regions <paramref name="harnesses"/> asks for
-    /// (see <see cref="ApplyHarnessRegions"/>).
-    /// </summary>
-    /// <param name="resourceFileName">The name of the embedded file, as declared by its logical name.</param>
-    /// <param name="harnesses">The harnesses the project is generated for.</param>
-    /// <returns>The document as the generated project gets it.</returns>
-    internal static string RenderEmbeddedDocument(string resourceFileName, HarnessSelection harnesses)
-    {
-        var assembly = typeof(CreateProjectGenerator).Assembly;
-        var resourceName = $"{assembly.GetName().Name}.{resourceFileName}";
-
-        using var stream = assembly.GetManifestResourceStream(resourceName)
-            ?? throw new Exception($"Embedded file '{resourceName}' was not found in the tool package.");
-        using var reader = new StreamReader(stream);
-        return ApplyHarnessRegions(reader.ReadToEnd(), harnesses, resourceFileName);
-    }
-
-    /// <summary>
     /// Matches a <c>navigation</c> or <c>search</c> key that belongs to a component example page
     /// (<c>uiButtons</c>, <c>uiDatePicker</c>, ...).
     /// </summary>
@@ -467,7 +372,8 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
             // .env.development is git-ignored in the template, so seed it from the tracked example file
             CopyFrom(webProjectPath, webTargetPath, ".env.example", ".env.development");
             CopyFiles(versionedTemplateDir, targetPath, ".editorconfig", ".gitignore", ".gitattributes", "global.json", "package.json", "agentic.config.json",
-                "docker-compose.yml", "docker-compose.prod.yml", "docker-compose.coolify.yml", ".env.docker.example", ".mcp.json", ".envrc");
+                "docker-compose.yml", "docker-compose.prod.yml", "docker-compose.coolify.yml", ".env.docker.example", ".mcp.json", ".envrc",
+                "CODING_STANDARDS.md", "skills-lock.json");
             // a PostgreSQL or Redis already running on this machine keeps its port; the project's containers take the next free one
             var devPorts = DevPorts.Find(DevPorts.IsFree);
             // .env is git-ignored in the template, so it is written from the tracked example with this project's values
@@ -480,32 +386,25 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
             CopyDirectory($"{versionedTemplateDir}/.vscode", $"{targetPath}/.vscode", true);
             CopyWorkflows(versionedTemplateDir, targetPath);
             WriteEmbeddedFile(ProjectTemplate.DependabotResource, Path.Combine(targetPath, ".github", "dependabot.yml"));
-            // the agentic layer for Claude Code (.claude) and the Codex and OpenCode copies of the harnesses asked for
-            var harnesses = argument.SelectedHarnesses;
-            Console.WriteLine($"Agent harnesses: {harnesses}");
-            CopyAgentLayer(versionedTemplateDir, targetPath, template, harnesses);
-            // AGENTS.md and README.md keep the Codex and OpenCode passages of the harnesses asked for only
-            await File.WriteAllTextAsync(Path.Combine(targetPath, "AGENTS.md"), RenderEmbeddedDocument(template.AgentsResource, harnesses));
+            // the skills every agent reads, each agent's small settings, and the documents the skills use
+            CopyAgentLayer(versionedTemplateDir, targetPath, template);
+            WriteEmbeddedFile(template.AgentsResource, Path.Combine(targetPath, "AGENTS.md"));
             WriteEmbeddedFile(ProjectTemplate.ClaudeResource, Path.Combine(targetPath, "CLAUDE.md"));
-            await File.WriteAllTextAsync(Path.Combine(targetPath, "README.md"), RenderEmbeddedDocument(template.ReadmeResource, harnesses));
+            WriteEmbeddedFile(template.ReadmeResource, Path.Combine(targetPath, "README.md"));
+            // the tooling ships whole
+            CopyDirectory($"{versionedTemplateDir}/scripts", $"{targetPath}/scripts", true);
+            // what the template does differently from the shared root files (its deployment, its
+            // architecture documents, the skills that describe it) replaces them
+            ApplyOverlay(templateSourcePath, targetPath);
+            await WriteAppsAsync(Path.Combine(targetPath, "agentic.config.json"), template);
             // the documents, the web app's server-side API address and the launch profile name the ports this project runs on
             foreach (var file in new[]
                      {
-                         Path.Combine(targetPath, "AGENTS.md"), Path.Combine(targetPath, "CLAUDE.md"), Path.Combine(targetPath, "README.md"),
+                         Path.Combine(targetPath, "AGENTS.md"), Path.Combine(targetPath, "README.md"),
                          Path.Combine(webTargetPath, ".env.development"),
                          Path.Combine(backendTargetPath, "Source", "Properties", "launchSettings.json"),
-                     })
+                     }.Concat(Directory.EnumerateFiles(Path.Combine(targetPath, "docs"), "*.md", SearchOption.AllDirectories)))
                 await WriteDevPortsAsync(file, devPorts);
-            // the tooling ships whole, and specs/ ships with its guides only, so a new project
-            // starts with no specs, build records or lessons
-            CopyDirectory($"{versionedTemplateDir}/scripts", $"{targetPath}/scripts", true);
-            CopySpecsSkeleton(versionedTemplateDir, targetPath);
-            // what the template does differently from the shared root files (its deployment, the
-            // skills that describe it) replaces them, before the markdown under .claude is rewritten
-            ApplyOverlay(templateSourcePath, targetPath, harnesses);
-            await WriteAppsAsync(Path.Combine(targetPath, "agentic.config.json"), template);
-            await WriteHarnessesAsync(Path.Combine(targetPath, "agentic.config.json"), harnesses);
-            await PruneSyncManifestAsync(targetPath, AgentLayerExclusions(template), harnesses);
 
             Console.WriteLine("Customizing project files...");
             var (backendProjectName, backendProjectRootNamespace) = Helpers.GetProjectInfo(backendProjectTargetPath);
@@ -537,15 +436,12 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
             await ReplaceDisplayNameAsync(targetPath, argument.Name.ToTitleCase());
             // update package.json (pnpm-lock.yaml names no package, so it needs no rewrite)
             await JsonPropertyUpdater.UpdateJsonPropertyAsync(Path.Combine(webTargetPath, "package.json"), "name", kebabCaseProjectName);
-            // the workspace scripts name the project in the session banner and the status line
+            // the workspace scripts name the project
             await JsonPropertyUpdater.UpdateJsonPropertyAsync(Path.Combine(targetPath, "package.json"), "name", kebabCaseProjectName);
             await JsonPropertyUpdater.UpdateJsonPropertyAsync(Path.Combine(targetPath, "agentic.config.json"), "project.name", kebabCaseProjectName);
-            // update AGENTS.md, CLAUDE.md and README.md
-            await ReplaceInFile(Path.Combine(targetPath, "AGENTS.md"), @"EasyForNet\.slnx", $@"{pascalCaseProjectName}.slnx");
-            await ReplaceInFile(Path.Combine(targetPath, "CLAUDE.md"), @"EasyForNet\.slnx", $@"{pascalCaseProjectName}.slnx");
+            // update README.md, then every document and skill, which reference the template's namespaces and solution file
             await ReplaceInFile(Path.Combine(targetPath, "README.md"), @"\{\{Name\}\}", pascalCaseProjectName);
             await ReplaceInFile(Path.Combine(targetPath, "README.md"), @"\{\{name\}\}", kebabCaseProjectName);
-            // update the skill guides and their copies, which reference the template's namespaces and solution file
             await RewriteAgentDocsAsync(targetPath, backendProjectRootNamespace, pascalCaseProjectName);
 
             // The component example pages (ProjectTemplate.ExamplePagesPath) ship only on request; the code that exists for
@@ -602,7 +498,10 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
                 await ExecuteCommand("dotnet", $"sln \"{solutionPath}\" add --include-references false \"{projectFile}\"");
             }
 
-            // the spec commands read diffs and commit task by task, so the project starts as a repository with one commit
+            // Claude Code reads skills through a link this machine makes
+            await LinkSkillsAsync(targetPath);
+
+            // the skills read diffs and commit ticket by ticket, so the project starts as a repository with one commit
             await InitializeGitRepositoryAsync(targetPath);
 
             Console.WriteLine("Project creation completed successfully!");
@@ -713,7 +612,7 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
     {
         if (!IsGitInstalled())
         {
-            Console.WriteLine("Git was not found, so no repository was created. Run `git init` in the project before running the spec commands.");
+            Console.WriteLine("Git was not found, so no repository was created. Run `git init` in the project before running the skills that commit.");
             return;
         }
 
@@ -778,12 +677,13 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
 
     /// <summary>
     /// Recursively copies a directory from source to target, optionally ignoring certain subdirectory names.
+    /// A linked directory is skipped: <c>.claude/skills</c> is one, and each machine makes its own.
     /// </summary>
     private static void CopyDirectory(string sourceDir, string targetDir, bool recursive, string[]? ignoreDirectories = null, bool overwrite = false)
     {
         var dir = new DirectoryInfo(sourceDir);
         var dirs = dir.GetDirectories()
-            .Where(d => ignoreDirectories is null || !ignoreDirectories.Contains(d.Name))
+            .Where(d => d.LinkTarget is null && (ignoreDirectories is null || !ignoreDirectories.Contains(d.Name)))
             .ToArray();
 
         Directory.CreateDirectory(targetDir);
@@ -806,160 +706,96 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
     }
 
     /// <summary>
-    /// The folders of the agentic layer: <c>.claude</c>, the source, and the Codex and OpenCode copies
-    /// <c>pnpm agents:sync</c> writes from it.
+    /// The folders the coding agents read: the skills in <c>.agents</c>, one copy for every agent, and
+    /// the settings of Claude Code, Codex and OpenCode.
     /// </summary>
-    internal static readonly string[] AgentLayerDirectories = [".claude", ".agents", ".codex", ".opencode"];
+    internal static readonly string[] AgentLayerDirectories = [".agents", ".claude", ".codex", ".opencode"];
 
     /// <summary>
-    /// The directory names left out of every folder of the agentic layer, at any depth: the
-    /// <c>new-project</c> and <c>template-maintenance</c> skills describe working on the template
-    /// repository itself, the <c>lessons</c> recorded here are about it too, and the template's
-    /// excluded skills describe something it does not have (tenancy, plans). The same names drop a
-    /// skill's Codex copy under <c>.agents/skills</c>.
+    /// The skills a generated project does not get: <c>new-project</c> and <c>template-maintenance</c>
+    /// describe working on the template repository itself, and the template's excluded skills describe
+    /// something it does not have (tenancy, plans).
     /// </summary>
     internal static string[] AgentLayerExclusions(ProjectTemplate template) =>
-        ["new-project", "template-maintenance", "lessons", .. template.ExcludedSkills];
+        ["new-project", "template-maintenance", .. template.ExcludedSkills];
 
     /// <summary>
-    /// Copies the agentic layer - <c>.claude</c> and the sync manifest <c>.agents-sync.json</c>
-    /// always, Codex's committed copies (<c>.agents</c>, <c>.codex</c>) when Codex is on and
-    /// OpenCode's (<c>.opencode</c>, <c>opencode.json</c>) when OpenCode is - with
-    /// <see cref="AgentLayerExclusions"/> left out of each. No Node runs here: the copies are the
-    /// committed ones, and a template's overlay carries the copies of the files it replaces.
+    /// Copies what the coding agents read: <see cref="AgentLayerDirectories"/> without
+    /// <see cref="AgentLayerExclusions"/>, OpenCode's <c>opencode.json</c>, and <c>docs/agents</c>,
+    /// where the workflow skills find the issue tracker, the triage labels and the domain documents.
     /// </summary>
     /// <param name="templateDir">The template repository's root.</param>
     /// <param name="targetPath">The generated project's root.</param>
     /// <param name="template">The template the project is generated from.</param>
-    /// <param name="harnesses">The harnesses the project is set up for.</param>
-    internal static void CopyAgentLayer(string templateDir, string targetPath, ProjectTemplate template, HarnessSelection harnesses)
+    internal static void CopyAgentLayer(string templateDir, string targetPath, ProjectTemplate template)
     {
         var excluded = AgentLayerExclusions(template);
-        foreach (var dir in AgentLayerDirectories.Where(d => !harnesses.IsDisabledPath(d)))
+        foreach (var dir in AgentLayerDirectories)
             CopyDirectory(Path.Combine(templateDir, dir), Path.Combine(targetPath, dir), true, excluded);
-        CopyFiles(templateDir, targetPath, SyncManifest);
-        if (harnesses.OpenCode)
-            CopyFiles(templateDir, targetPath, "opencode.json");
+        CopyFiles(templateDir, targetPath, "opencode.json");
+        CopyDirectory(Path.Combine(templateDir, "docs", "agents"), Path.Combine(targetPath, "docs", "agents"), true);
     }
 
-    /// <summary>The sync manifest <c>pnpm agents:sync</c> writes at the repository root.</summary>
-    internal const string SyncManifest = ".agents-sync.json";
-
     /// <summary>
-    /// Drops from the sync manifest (<c>.agents-sync.json</c>) every file it lists under a
-    /// directory <paramref name="excludedNames"/> names, and every file of a harness that is off
-    /// (under <c>.agents</c>, <c>.codex</c> or <c>.opencode</c>, and <c>opencode.json</c>) - what
-    /// <see cref="CopyAgentLayer"/> left out - so the project's own <c>pnpm agents:sync --check</c>
-    /// finds the manifest it would write for its <c>harnesses.enabled</c>. The manifest's other keys
-    /// do not depend on the harnesses. It is written back as <c>JSON.stringify(manifest, null, 2)</c>
-    /// writes it.
+    /// Runs the project's <c>scripts/link-skills.mjs</c>, which links <c>.claude/skills</c> to
+    /// <c>.agents/skills</c>. The project is complete without it, since <c>pnpm install</c> makes the
+    /// same link, so a failure (no Node, say) is reported and generation carries on.
     /// </summary>
     /// <param name="targetPath">The generated project's root.</param>
-    /// <param name="excludedNames">The directory names left out of the agentic layer.</param>
-    /// <param name="harnesses">The harnesses the project is set up for.</param>
-    internal static async Task PruneSyncManifestAsync(string targetPath, IReadOnlyCollection<string> excludedNames, HarnessSelection harnesses)
+    private static async Task LinkSkillsAsync(string targetPath)
     {
-        var manifestPath = Path.Combine(targetPath, SyncManifest);
-        if (!File.Exists(manifestPath))
-            return;
-        var manifest = JsonNode.Parse(await File.ReadAllTextAsync(manifestPath))!.AsObject();
-        if (manifest["files"] is not JsonArray files)
-            return;
-        foreach (var entry in files.ToList())
+        try
         {
-            var path = entry?.GetValue<string>();
-            if (path is not null && (path.Split('/').SkipLast(1).Any(excludedNames.Contains) || harnesses.IsDisabledPath(path)))
-                files.Remove(entry);
+            await ExecuteCommand("node", $"\"{Path.Combine(targetPath, "scripts", "link-skills.mjs")}\"");
         }
-        await File.WriteAllTextAsync(manifestPath, ToNodeJson(manifest));
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Warning: Claude Code's link to the skills was not made: {ex.Message}");
+            Console.WriteLine("Make it with: pnpm skills:link");
+        }
     }
 
     /// <summary>
-    /// <paramref name="node"/> as Node's <c>JSON.stringify(node, null, 2)</c> writes it, with a final
-    /// newline: two-space indentation, <c>"key": value</c>, an empty object or array as <c>{}</c> or
-    /// <c>[]</c>, and nothing but what JSON requires escaped.
-    /// </summary>
-    internal static string ToNodeJson(JsonNode node)
-    {
-        var options = new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, NewLine = "\n" };
-        return node.ToJsonString(options) + "\n";
-    }
-
-    /// <summary>
-    /// Rewrites the template's root namespace (<c>Backend.</c>) and solution file name
-    /// (<c>EasyForNet.slnx</c>) to the project's in the agentic layer's documents: markdown under
-    /// <c>.claude</c>, and markdown and TOML under its copies, so each copy still reads as the sync
-    /// would write it from the rewritten source.
+    /// Rewrites the template's root namespace (<c>Backend.</c>, project file names included) and
+    /// solution file name (<c>EasyForNet.slnx</c>) to the project's in the markdown an agent reads:
+    /// <c>AGENTS.md</c>, <c>CODING_STANDARDS.md</c>, <c>docs</c> and the skills.
     /// </summary>
     /// <param name="targetPath">The generated project's root.</param>
     /// <param name="oldRootNamespace">The template's root namespace.</param>
     /// <param name="pascalCaseProjectName">The project's name, its new root namespace.</param>
     internal static async Task RewriteAgentDocsAsync(string targetPath, string oldRootNamespace, string pascalCaseProjectName)
     {
-        foreach (var dir in AgentLayerDirectories)
+        var files = new[] { "AGENTS.md", "CODING_STANDARDS.md" }.Select(f => Path.Combine(targetPath, f))
+            .Concat(new[] { "docs", ".agents" }.Select(d => Path.Combine(targetPath, d)).Where(Directory.Exists)
+                .SelectMany(d => Directory.EnumerateFiles(d, "*.md", SearchOption.AllDirectories)))
+            .Where(File.Exists)
+            .ToList();
+        foreach (var file in files)
         {
-            var path = Path.Combine(targetPath, dir);
-            if (!Directory.Exists(path))
-                continue;
-            await ReplaceInFiles(path, $@"{Regex.Escape(oldRootNamespace)}\.", $@"{pascalCaseProjectName}.", ".md", ".toml");
-            await ReplaceInFiles(path, @"EasyForNet\.slnx", $@"{pascalCaseProjectName}.slnx", ".md", ".toml");
+            await ReplaceInFile(file, $@"\b{Regex.Escape(oldRootNamespace)}\.(?=\w)", $"{pascalCaseProjectName}.");
+            await ReplaceInFile(file, @"EasyForNet\.slnx", $"{pascalCaseProjectName}.slnx");
         }
     }
 
     /// <summary>
     /// Copies the template's <c>overlay</c> directory, when it has one, over the generated project's
-    /// root: each file in it replaces the shared file at the same relative path, or is added. The
-    /// overlay's copies for a harness that is off (its <c>.agents</c>, <c>.codex</c> and
-    /// <c>.opencode</c> folders, and an <c>opencode.json</c>) are left out, as the root's are.
+    /// root: each file in it replaces the shared file at the same relative path, or is added.
     /// </summary>
     /// <param name="templateSourcePath">The template's directory, <c>src/&lt;template&gt;</c> in the template repository.</param>
     /// <param name="targetPath">The generated project's root.</param>
-    /// <param name="harnesses">The harnesses the project is set up for.</param>
-    internal static void ApplyOverlay(string templateSourcePath, string targetPath, HarnessSelection harnesses)
+    internal static void ApplyOverlay(string templateSourcePath, string targetPath)
     {
-        var overlay = new DirectoryInfo(Path.Combine(templateSourcePath, ProjectTemplate.OverlayDirectory));
-        if (!overlay.Exists)
-            return;
-        foreach (var file in overlay.GetFiles().Where(f => f.Name != ".gitkeep" && !harnesses.IsDisabledPath(f.Name)))
-            file.CopyTo(Path.Combine(targetPath, file.Name), overwrite: true);
-        foreach (var dir in overlay.GetDirectories().Where(d => !harnesses.IsDisabledPath(d.Name)))
-            CopyDirectory(dir.FullName, Path.Combine(targetPath, dir.Name), true, overwrite: true);
-    }
-
-    /// <summary>
-    /// Writes <c>harnesses.enabled</c> in the generated project's <c>agentic.config.json</c>: the
-    /// harnesses besides Claude Code it is set up for, Codex before OpenCode, which its own
-    /// <c>pnpm agents:sync</c> writes the copies of. The rest of <c>harnesses</c> is kept, and the file
-    /// is written as <see cref="WriteAppsAsync"/> writes it.
-    /// </summary>
-    /// <param name="configPath">The generated project's <c>agentic.config.json</c>.</param>
-    /// <param name="harnesses">The harnesses the project is set up for.</param>
-    internal static async Task WriteHarnessesAsync(string configPath, HarnessSelection harnesses)
-    {
-        if (!File.Exists(configPath))
-            return;
-        var json = JsonNode.Parse(await File.ReadAllTextAsync(configPath))!.AsObject();
-        if (json["harnesses"] is not JsonObject block)
-        {
-            block = [];
-            json["harnesses"] = block;
-        }
-        var enabled = new JsonArray();
-        foreach (var name in harnesses.Enabled)
-            enabled.Add(name);
-        block["enabled"] = enabled;
-        await File.WriteAllTextAsync(configPath, ToNodeJson(json));
+        var overlay = Path.Combine(templateSourcePath, ProjectTemplate.OverlayDirectory);
+        if (Directory.Exists(overlay))
+            CopyDirectory(overlay, targetPath, true, overwrite: true);
     }
 
     /// <summary>
     /// Rewrites <c>apps</c> in the generated project's <c>agentic.config.json</c> to the one application
     /// it has, at the generated layout. The template repository lists one entry per template, under
-    /// <c>src/&lt;template&gt;</c>; the stack scripts read their paths from this list. The entries of
-    /// <c>skills</c> naming a skill the template leaves out are dropped too, so the project's briefs never
-    /// point at a procedure it does not have, and the advisories the template repository accepts for its
-    /// own dependency audit (<c>audit.accepted</c>) are emptied: a project accepts its own. The git
-    /// commands this repository opens to agents (<c>hooks.allowLocalMerge</c> and
-    /// <c>hooks.allowBranchForceDelete</c>) are closed again: a project opens them itself.
+    /// <c>src/&lt;template&gt;</c>; the stack scripts read their paths from this list. The advisories the
+    /// template repository accepts for its own dependency audit (<c>audit.accepted</c>) are emptied: a
+    /// project accepts its own.
     /// </summary>
     /// <param name="configPath">The generated project's <c>agentic.config.json</c>.</param>
     /// <param name="template">The template the project was generated from.</param>
@@ -968,37 +804,23 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
         if (!File.Exists(configPath))
             return;
         var text = await File.ReadAllTextAsync(configPath);
-        var json = System.Text.Json.Nodes.JsonNode.Parse(text)!.AsObject();
-        var hosts = new System.Text.Json.Nodes.JsonArray();
+        var json = JsonNode.Parse(text)!.AsObject();
+        var hosts = new JsonArray();
         foreach (var host in template.DevHosts)
             hosts.Add(host);
-        json["apps"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject
+        json["apps"] = new JsonArray(new JsonObject
         {
             ["name"] = "app",
             ["backend"] = "src/backend",
             ["web"] = "src/frontend/web",
             ["devHosts"] = hosts,
         });
-        if (json["skills"] is System.Text.Json.Nodes.JsonArray skills)
-        {
-            foreach (var entry in skills.ToList())
-            {
-                var name = entry?["skill"]?.GetValue<string>();
-                if (name is not null && template.ExcludedSkills.Contains(name))
-                    skills.Remove(entry);
-            }
-        }
-        if (json["audit"] is System.Text.Json.Nodes.JsonObject audit)
-            audit["accepted"] = new System.Text.Json.Nodes.JsonArray();
-        if (json["hooks"] is System.Text.Json.Nodes.JsonObject hooks)
-        {
-            hooks["allowLocalMerge"] = false;
-            hooks["allowBranchForceDelete"] = false;
-        }
-        var options = new System.Text.Json.JsonSerializerOptions
+        if (json["audit"] is JsonObject audit)
+            audit["accepted"] = new JsonArray();
+        var options = new JsonSerializerOptions
         {
             WriteIndented = true,
-            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
             NewLine = "\n",
         };
         await File.WriteAllTextAsync(configPath, json.ToJsonString(options) + "\n");
@@ -1020,7 +842,7 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
     /// it: the web app, with the English defaults its translator calls carry; the API's shipped locale
     /// resources, whose brand name <c>GET /localization/resources</c> serves; its C# defaults, such as the
     /// user-facing template's site name and title template, with the tests that expect them; and
-    /// <c>AGENTS.md</c>, whose translator example carries the brand name's default.
+    /// <c>docs</c>, whose translator example carries the brand name's default.
     /// </summary>
     /// <param name="targetPath">The generated project.</param>
     /// <param name="displayName">The project's name in title case.</param>
@@ -1028,7 +850,7 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
     {
         const string templateName = @"Easy\s+For\s+Net";
         var backendTargetPath = Path.Combine(targetPath, "src", "backend");
-        await ReplaceInFile(Path.Combine(targetPath, "AGENTS.md"), templateName, displayName);
+        await ReplaceInFiles(Path.Combine(targetPath, "docs"), templateName, displayName, ".md");
         await ReplaceInFiles(Path.Combine(targetPath, "src", "frontend", "web"), templateName, displayName, ".json", ".ts", ".tsx");
         await ReplaceInFiles(Path.Combine(backendTargetPath, "Source", "Features", "Localization", "Core", "Resources"), templateName, displayName, ".json");
         await ReplaceInFiles(backendTargetPath, templateName, displayName, ".cs");
@@ -1132,17 +954,6 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
         var workflows = Path.Combine(targetPath, ".github", "workflows");
         Directory.CreateDirectory(workflows);
         CopyFiles(Path.Combine(templateDir, ".github", "workflows"), workflows, "audit.yml", "ci.yml");
-    }
-
-    /// <summary>
-    /// Lays out <c>specs/</c> with its guide and worked example but none of the template repository's own
-    /// specs. The git-ignored <c>.tasks/</c> appears when <c>/spec-plan</c> first writes to it, and
-    /// <c>.claude/memory/lessons/</c> with the first lesson.
-    /// </summary>
-    internal static void CopySpecsSkeleton(string templateDir, string targetPath)
-    {
-        Directory.CreateDirectory(Path.Combine(targetPath, "specs"));
-        CopyFiles(Path.Combine(templateDir, "specs"), Path.Combine(targetPath, "specs"), "README.md", "TEMPLATE.md");
     }
 
     /// <summary>

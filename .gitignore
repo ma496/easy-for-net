@@ -285,8 +285,11 @@ uploads/
 # Per-machine tool records: the API fingerprint verify and serve-api keep, the browser-check stack, logs
 .agent-runs/
 
-# Local spec task progress written by /spec-plan and /spec-build (specs/README.md → Tasks)
-/.tasks/
+# The link scripts/link-skills.mjs makes to .agents/skills on each machine
+/.claude/skills
 
 # Screenshots and traces of the Playwright MCP server (scripts/mcp/playwright.mjs)
 /.playwright-mcp/
+
+# The root has no packages: `pnpm install` there only links the skills
+/pnpm-lock.yaml

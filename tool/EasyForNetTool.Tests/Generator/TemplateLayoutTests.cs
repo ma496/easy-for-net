@@ -28,7 +28,7 @@ public class TemplateLayoutTests
             await File.WriteAllTextAsync(Path.Combine(target, "docker", "Caddyfile"), "shared", TestContext.Current.CancellationToken);
             await File.WriteAllTextAsync(Path.Combine(target, "kept.txt"), "kept", TestContext.Current.CancellationToken);
 
-            CreateProjectGenerator.ApplyOverlay(template, target, HarnessSelection.All);
+            CreateProjectGenerator.ApplyOverlay(template, target);
 
             Assert.Equal("overlay", await File.ReadAllTextAsync(Path.Combine(target, "docker", "Caddyfile"), TestContext.Current.CancellationToken));
             Assert.Equal("added", await File.ReadAllTextAsync(Path.Combine(target, "extra.txt"), TestContext.Current.CancellationToken));
@@ -49,102 +49,9 @@ public class TemplateLayoutTests
         var dir = CreateTempDir();
         try
         {
-            CreateProjectGenerator.ApplyOverlay(Path.Combine(dir, "template"), dir, HarnessSelection.All);
+            CreateProjectGenerator.ApplyOverlay(Path.Combine(dir, "template"), dir);
 
             Assert.Empty(Directory.GetFileSystemEntries(dir));
-        }
-        finally
-        {
-            Directory.Delete(dir, true);
-        }
-    }
-
-    /// <summary>
-    /// Tests that an overlay's copies for a harness that is off stay out of the project, while its
-    /// other files, <c>.claude</c> included, and the copies of a harness that is on still land.
-    /// </summary>
-    [Fact]
-    public async Task ApplyOverlay_Skips_The_Copies_Of_A_Harness_That_Is_Off()
-    {
-        var dir = CreateTempDir();
-        try
-        {
-            var template = Path.Combine(dir, "template");
-            var target = Path.Combine(dir, "target");
-            Directory.CreateDirectory(target);
-            foreach (var file in new[] { ".claude/agents/a.md", ".agents/skills/a/SKILL.md", ".codex/agents/a.toml", ".opencode/agents/a.md", "opencode.json", "docker/Caddyfile" })
-            {
-                var path = Path.Combine(template, "overlay", file);
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                await File.WriteAllTextAsync(path, "overlay", TestContext.Current.CancellationToken);
-            }
-
-            CreateProjectGenerator.ApplyOverlay(template, target, new HarnessSelection(Codex: false, OpenCode: true));
-
-            Assert.True(File.Exists(Path.Combine(target, ".claude", "agents", "a.md")));
-            Assert.True(File.Exists(Path.Combine(target, "docker", "Caddyfile")));
-            Assert.True(File.Exists(Path.Combine(target, ".opencode", "agents", "a.md")));
-            Assert.True(File.Exists(Path.Combine(target, "opencode.json")));
-            Assert.False(Directory.Exists(Path.Combine(target, ".agents")));
-            Assert.False(Directory.Exists(Path.Combine(target, ".codex")));
-        }
-        finally
-        {
-            Directory.Delete(dir, true);
-        }
-    }
-
-    /// <summary>
-    /// Tests that <c>harnesses.enabled</c> lists the harnesses asked for besides Claude Code, Codex
-    /// first, keeps the rest of <c>harnesses</c>, and leaves the file as <c>WriteApps</c> writes it.
-    /// </summary>
-    [Theory]
-    [InlineData("claude", new string[0])]
-    [InlineData("claude,codex", new[] { "codex" })]
-    [InlineData("opencode", new[] { "opencode" })]
-    [InlineData("all", new[] { "codex", "opencode" })]
-    public async Task WriteHarnesses_Writes_The_Enabled_Harnesses(string value, string[] expected)
-    {
-        var dir = CreateTempDir();
-        try
-        {
-            var path = Path.Combine(dir, "agentic.config.json");
-            File.Copy(CustomizeAppSettingsTests.FindTemplateFile("agentic.config.json"), path);
-
-            await CreateProjectGenerator.WriteHarnessesAsync(path, HarnessSelection.Parse(value));
-
-            var text = await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken);
-            using var doc = JsonDocument.Parse(text);
-            var harnesses = doc.RootElement.GetProperty("harnesses");
-            Assert.Equal(expected, harnesses.GetProperty("enabled").EnumerateArray().Select(e => e.GetString()!));
-            Assert.Equal(131072, harnesses.GetProperty("codex").GetProperty("projectDocMaxBytes").GetInt32());
-            Assert.True(doc.RootElement.TryGetProperty("departments", out _));
-            Assert.DoesNotContain("\\u", text);
-            Assert.EndsWith("}\n", text);
-        }
-        finally
-        {
-            Directory.Delete(dir, true);
-        }
-    }
-
-    /// <summary>
-    /// Tests that a config with no <c>harnesses</c> object gains one holding <c>enabled</c>.
-    /// </summary>
-    [Fact]
-    public async Task WriteHarnesses_Adds_The_Harnesses_Object_When_Missing()
-    {
-        var dir = CreateTempDir();
-        try
-        {
-            var path = Path.Combine(dir, "agentic.config.json");
-            await File.WriteAllTextAsync(path, "{ \"project\": { \"name\": \"demo\" } }\n", TestContext.Current.CancellationToken);
-
-            await CreateProjectGenerator.WriteHarnessesAsync(path, HarnessSelection.Parse("codex"));
-
-            using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
-            Assert.Equal(["codex"], doc.RootElement.GetProperty("harnesses").GetProperty("enabled").EnumerateArray().Select(e => e.GetString()!));
-            Assert.Equal("demo", doc.RootElement.GetProperty("project").GetProperty("name").GetString());
         }
         finally
         {
@@ -176,44 +83,9 @@ public class TemplateLayoutTests
             Assert.Equal("src/backend", apps[0].GetProperty("backend").GetString());
             Assert.Equal("src/frontend/web", apps[0].GetProperty("web").GetString());
             Assert.Equal(firstHost, apps[0].GetProperty("devHosts")[0].GetString());
-            Assert.True(doc.RootElement.TryGetProperty("departments", out _));
-            var skills = doc.RootElement.GetProperty("skills").EnumerateArray().Select(s => s.GetProperty("skill").GetString()).ToList();
-            Assert.Contains("backend-endpoint", skills);
-            Assert.Empty(skills.Intersect(ProjectTemplate.Find(templateName).ExcludedSkills));
+            Assert.Equal("easy-for-net", doc.RootElement.GetProperty("project").GetProperty("name").GetString());
             Assert.DoesNotContain("\\u", text);
             Assert.EndsWith("}\n", text);
-        }
-        finally
-        {
-            Directory.Delete(dir, true);
-        }
-    }
-
-    /// <summary>
-    /// Tests that a project starts with the opt-in git commands closed to agents, whatever the template
-    /// repository opens for itself, and that the other hook rules survive.
-    /// </summary>
-    [Theory]
-    [InlineData("multi-tenant")]
-    [InlineData("user-facing")]
-    public async Task WriteApps_Closes_The_Opt_In_Git_Commands(string templateName)
-    {
-        var dir = CreateTempDir();
-        try
-        {
-            var path = Path.Combine(dir, "agentic.config.json");
-            var config = JsonNode.Parse(await File.ReadAllTextAsync(CustomizeAppSettingsTests.FindTemplateFile("agentic.config.json"), TestContext.Current.CancellationToken))!;
-            config["hooks"]!["allowLocalMerge"] = true;
-            config["hooks"]!["allowBranchForceDelete"] = true;
-            await File.WriteAllTextAsync(path, config.ToJsonString(), TestContext.Current.CancellationToken);
-
-            await CreateProjectGenerator.WriteAppsAsync(path, ProjectTemplate.Find(templateName));
-
-            using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
-            var hooks = doc.RootElement.GetProperty("hooks");
-            Assert.False(hooks.GetProperty("allowLocalMerge").GetBoolean());
-            Assert.False(hooks.GetProperty("allowBranchForceDelete").GetBoolean());
-            Assert.NotEqual(0, hooks.GetProperty("deniedCommands").GetArrayLength());
         }
         finally
         {

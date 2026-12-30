@@ -25,9 +25,12 @@ public class ReplaceDisplayNameTests
         {
             Directory.CreateDirectory(Path.Combine(source, "frontend", "web"));
             Directory.CreateDirectory(Path.Combine(source, "backend", "Source", "Features", "Localization", "Core", "Resources"));
-            await File.WriteAllTextAsync(Path.Combine(dir, "AGENTS.md"),
-                CreateProjectGenerator.RenderEmbeddedDocument(ProjectTemplate.Find(template).AgentsResource, HarnessSelection.All),
-                TestContext.Current.CancellationToken);
+            foreach (var file in Directory.EnumerateFiles(Path.Combine(templatePath, "overlay", "docs"), "*.md", SearchOption.AllDirectories))
+            {
+                var target = Path.Combine(dir, Path.GetRelativePath(Path.Combine(templatePath, "overlay"), file));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(file, target);
+            }
             var copied = 0;
             foreach (var root in new[] { "backend", Path.Combine("frontend", "web") })
             {

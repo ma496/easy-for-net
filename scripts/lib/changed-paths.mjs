@@ -1,11 +1,10 @@
 /**
  * Which files the working tree has changed, one path per file.
  *
- * Every decision made from a diff — which departments owe a review, which skills
- * the change's shape calls for, which live checks verify must run — matches rules against
- * these paths. Plain `git status --porcelain` reports a brand-new directory as a single
- * `?? src/.../reports/` line, and a rule like `app/.*\.tsx$` never matches a directory: a
- * change that added a whole new page therefore owed no design review at all. So untracked
+ * Every decision made from a diff — which gate steps run, which live checks it
+ * needs — starts from this one list, so nothing can disagree about what changed. Plain
+ * `git status --porcelain` reports a brand-new directory as a single `?? src/.../reports/` line,
+ * and a rule like `app/.*\.tsx$` never matches a directory. So untracked
  * files are listed individually, and `-z` is used so a path with spaces or non-ASCII
  * characters arrives as written rather than quoted and escaped.
  */

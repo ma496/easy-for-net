@@ -44,7 +44,6 @@ dotnet efn createproject --name my-shop --output projects --template multi-tenan
 | `-o`, `--output` | Parent directory (relative to the current directory, or absolute). The project is created in `<output>/<kebab-name>`, which must not exist yet. Defaults to the current directory. |
 | `-t`, `--template` | `multi-tenant` (the default) or `user-facing`, compared case-insensitively. Any other value is refused with the list of templates. |
 | `-m`, `--multilanguage` | `true` keeps all eight locales; `false` (the default) ships English only. Any other value is refused. |
-| `-H`, `--harness` | The agent harnesses the project is set up for, comma-separated: `claude` (the default), `codex`, `opencode` or `all`. Claude Code is always included. Any other value is refused with the list. A harness can be turned on later in the project with `pnpm agents:enable codex` (or `opencode`), and off with `pnpm agents:disable codex` (or `opencode`); Codex's guards then run only once the project is trusted and its hooks are turned on in `/hooks`. |
 | `-e`, `--examples` | `true` keeps the UI component example pages (under `/ui` in the multi-tenant template, `/admin/ui` in the user-facing one); `false` (the default) leaves them out, with their sidebar group, search entries and translation keys. Any other value is refused. |
 
 The tool clones `https://github.com/ma496/EasyForNet.git` into
@@ -71,18 +70,16 @@ What you get — the same layout whichever template you chose:
 - The Docker files: `docker-compose.yml` (development PostgreSQL and Redis),
   `docker-compose.prod.yml`, `docker-compose.coolify.yml`, `.env.docker.example` and `docker/` — the
   user-facing template's own single-domain versions of the last four.
-- `AGENTS.md` (the guide every harness reads; `CLAUDE.md` imports it and adds what only Claude Code
-  has) and the agentic layer: `.claude` (agents, commands, hooks, `settings.json`, status line,
-  skills, `memory/README.md`), the sync manifest `.agents-sync.json`, and the Codex copies (`.agents`,
-  `.codex`) and OpenCode copies (`.opencode`, `opencode.json`) only for the harnesses `-H` chose — the
-  `AGENTS.md` and `README.md` describing those harnesses alone — all written for the chosen template: a multi-tenant project has
-  no `seo` skill, a user-facing one no `multi-tenancy` or `feature-management` skill —, `scripts/`
-  (gate, verify, the dev stack), and an empty `specs/` skeleton — `specs/{README,TEMPLATE}.md`
-  (the git-ignored `.tasks/` and `.claude/memory/lessons/` appear when they are first written).
+- `AGENTS.md` (`CLAUDE.md` only imports it), `CODING_STANDARDS.md`, `docs/` (architecture, development, and
+  `docs/agents/` for the workflow skills), and the setup of all three coding agents: the skills in
+  `.agents/skills` with `skills-lock.json`, `.claude/settings.json`, `.codex/`, `.opencode/` and
+  `opencode.json`. A multi-tenant project has no `seo` skill, a user-facing one no `multi-tenancy` or
+  `feature-management` skill.
+- `scripts/` (gate, verify, the dev stack, the guard).
 
 Namespaces, project file names, `InternalsVisibleTo`, the `ReflectionCache.AddFrom…` call, the
 package names (web and root), `agentic.config.json`'s `project.name`, the app's display name, the
-`.claude` markdown and its Codex and OpenCode copies are rewritten to the project name. The generator does **not** run `pnpm install`
+documents and the skills are rewritten to the project name. The generator does **not** run `pnpm install`
 or `dotnet ef`. It prints the seeded administrators' generated password and the next steps when done.
 
 ## Post-create setup
@@ -92,11 +89,11 @@ Run these from the new project's root.
 1. **Database password.** Development and Testing connect as `postgres` / `postgres` — the
    `docker-compose.yml` default — to the databases `<name>` and `<name>_test` (the snake_case project name: `my_app` for `MyApp`); the tracked
    `appsettings.json` keeps a literal `{password}` placeholder. If the developer uses their own
-   PostgreSQL, ask them to change the per-environment files themselves: the hooks refuse Claude
+   PostgreSQL, ask them to change the per-environment files themselves: the guard refuses an agent
    reading or editing `appsettings.*.json` and `.env*`. Development and Testing already have a
    generated `Auth:Jwt:Key`.
 2. **Git repository.** Already initialized with one commit. If the generator reported that the commit
-   failed, finish it (`/spec-build` reads diffs and refuses a dirty tree):
+   failed, finish it (the workflow skills review diffs against a commit):
 
    ```sh
    git add .
@@ -214,9 +211,7 @@ Run these from the new project's root.
 
 ## Then
 
-The generated project's `AGENTS.md`, `.claude/skills` and `specs/README.md` carry the code guides and
-the spec-driven workflow: `/spec <what you want built>` writes a spec, `/spec-plan specs/<name>.md`
-splits it into tasks, and `/spec-build specs/<name>.md` builds them. Review `agentic.config.json` — `project.workflow` (`solo`, or `team`
-when several developers share the repository), `project.branch` / `project.baseBranch`,
-conventions, departments — since it is the one project-specific file of the tooling. This scaffolding
+The generated project's `AGENTS.md`, `docs/` and `.agents/skills` carry the code guides and the workflow:
+`grill-with-docs` settles an idea, `to-spec` and `to-tickets` write it down under `.scratch/`, `implement`
+builds a ticket. `agentic.config.json` is the one project-specific file of the tooling. This scaffolding
 guide and `template-maintenance` are not in the generated project.

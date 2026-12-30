@@ -13,7 +13,7 @@
  * a failed gate, never a skipped step, because a gate that passes without running the tests
  * says nothing. The web half is lint, typecheck and unit tests (vitest and eslint both pass
  * on code that fails `tsc`, so all three run), then the production build. The engine half
- * is the framework's own tests and the hook tests.
+ * is the tooling's own tests, the guard and the agent setup included.
  *
  * `--changed` is what verify runs. Each step below names the paths that can break it, and
  * only the steps a changed path reaches run: a backend change does not lint the web app, and
@@ -82,8 +82,7 @@ function buildTarget() {
 // --- what each step can be broken by ---------------------------------------------------
 // A path belongs in a step's list when a change to it can make that step fail. Reads across
 // areas count: the web's locale tests read the API's resource files, the tool's tests read
-// the template's appsettings.json and lay out the agentic layer (with its copies, a template's
-// overlay and the sync script) as the generator does, and the hooks import the engine's config reader.
+// the template's appsettings.json and lay out the agent setup as the generator does.
 const DOTNET_SHARED = [
   /^global\.json$/,
   /^[^/]+\.slnx?$/,
@@ -97,6 +96,8 @@ const DOTNET = [...apps.map((a) => a.backendRe), ...DOTNET_SHARED];
 const DEPLOY = [/^docker\//, /(^|\/)docker-compose[^/]*\.ya?ml$/, /(^|\/)\.env\.docker\.example$/, /^src\/[^/]+\/overlay\/docker\//];
 // What dependabot.yml's directories are held to, by the engine tests and the tool's.
 const MANIFESTS = [...apps.map((a) => a.manifestsRe), /^tool\/.*\.csproj$/];
+// What Claude Code, Codex and OpenCode read: shared files and each one's configuration.
+const AGENTS = [/^\.(?:claude|agents|codex|opencode)\//, /^opencode\.json$/, /^\.mcp\.json$/, /^(?:AGENTS|CLAUDE|CODING_STANDARDS)\.md$/, /^docs\/agents\//, /^skills-lock\.json$/];
 const TOOL_PATHS = [
   ...DEPLOY,
   ...MANIFESTS,
@@ -104,27 +105,23 @@ const TOOL_PATHS = [
   /^global\.json$/,
   /^[^/]+\.slnx?$/,
   ...apps.map((a) => a.appSettingsRe),
-  /^\.(?:claude|agents|codex|opencode)\//,
-  /^(?:opencode|agentic\.config)\.json$/,
-  /^\.agents-sync\.json$/,
-  /^\.mcp\.json$/,
+  ...AGENTS,
+  /^agentic\.config\.json$/,
   /^scripts\//,
   /^src\/[^/]+\/overlay\//,
   /^\.github\//,
 ];
-// The engine tests read the agentic layer's instruction files, an overlay's too (harness-neutral wording), and
-// every AGENTS.md (whether Codex can read them whole), hold the GitHub workflows to pinned actions, and
-// hold dependabot.yml to the directories that have a project, lockfile, Dockerfile or compose file.
-const ENGINE = [...DEPLOY, ...MANIFESTS, /^\.github\//, /^scripts\//, /^agentic\.config\.json$/, /^package(-lock)?\.json$/, /^\.mcp\.json$/, /^(?:src\/[^/]+\/overlay\/)?\.claude\/(commands|agents|skills)\//, /(^|\/)AGENTS\.md$/];
-const HOOKS = [/^\.claude\/hooks\//, /^\.codex\/hooks\.json$/, /^\.opencode\/plugins\//, /^scripts\/agents\/harness-files\//, /^\.agents-sync\.json$/, /^\.claude\/settings\.json$/, /^\.claude\/statusline\.mjs$/, /^scripts\/lib\//, /^agentic\.config\.json$/];
+// The engine tests hold the agents' configuration to each other, the GitHub workflows to pinned actions,
+// dependabot.yml to the directories that have a project, lockfile, Dockerfile or compose file, and the
+// code to the conventions no compiler checks (conventions.test.mjs).
+const ENGINE = [...AGENTS, ...DEPLOY, ...MANIFESTS, /^\.github\//, /^\.gitignore$/, /^scripts\//, /^agentic\.config\.json$/, /^package(-lock)?\.json$/, /^(?:src|tool)\/.*\.cs$/, ...apps.map((a) => new RegExp(`${a.webRe.source}.*\\.tsx?$`))];
 
 /** Paths no step needs to see: prose, run records, editor settings. */
 const INERT = [
   /\.md$/,
   /^docs\//,
-  /^specs\//,
+  /^\.scratch\//,
   /^\.agent-runs\//,
-  /^\.claude\/memory\//,
   /^\.claude\/settings\.local\.json$/,
   /^\.vscode\//,
   /^\.git(ignore|attributes)$/,
@@ -191,16 +188,6 @@ const steps = [
   ...toolTestDirs.map((dir) => ({ area: "api", name: `tests: ${dir}`, cmd: "dotnet", args: ["test", "--project", dir], watches: TOOL_PATHS })),
   ...apps.flatMap(webSteps),
   { area: "engine", name: "engine tests", cmd: "node", args: ["scripts/test.mjs"], watches: ENGINE },
-  { area: "engine", name: "hook tests", cmd: "node", args: [".claude/hooks/hook-tests.mjs"], watches: HOOKS },
-  // The Codex and OpenCode copies must match .claude/: a source edited without a sync, or a copy
-  // edited by hand, fails here (scripts/agents-sync.mjs).
-  {
-    area: "engine",
-    name: "agents sync",
-    cmd: "node",
-    args: ["scripts/agents-sync.mjs", "--check"],
-    watches: [/^\.claude\//, /^\.agents\//, /^\.agents-sync\.json$/, /^scripts\/agents\/harness-files\//, /^\.codex\//, /^\.opencode\//, /^opencode\.json$/, /^src\/[^/]+\/overlay\/\.(?:claude|agents|codex|opencode)\//, /^\.mcp\.json$/, /(^|\/)AGENTS\.md$/, /^agentic\.config\.json$/, /^scripts\/(agents-sync\.mjs|lib\/(agents-sync|harness-config)\.mjs)$/],
-  },
   ...apps.map((app) => ({
     area: "web",
     name: app.label("next build"),

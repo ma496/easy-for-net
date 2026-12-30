@@ -115,12 +115,6 @@ test("the Playwright MCP server runs headless with an isolated profile", () => {
   assert.match(launch[0], /"--isolated"/);
 });
 
-test("every Redis MCP tool that writes is denied in .claude/settings.json", () => {
-  const { permissions } = JSON.parse(readFileSync(join(REPO_ROOT, ".claude", "settings.json"), "utf8"));
-  const writers = ["set", "delete", "expire", "rename", "hset", "hdel", "json_set", "json_del", "lpush", "rpush", "lpop", "rpop", "lrem", "sadd", "srem", "zadd", "zrem", "xadd", "xdel", "xack", "xgroup_create", "xgroup_destroy", "xreadgroup", "publish", "set_vector_in_hash", "create_vector_index_hash"];
-  for (const tool of writers) assert.ok(permissions.deny.includes(`mcp__redis__${tool}`), `mcp__redis__${tool} is not denied`);
-});
-
 // --- screenshotDir ---------------------------------------------------------------------
 
 test("screenshotDir files a session's screenshots under its branch", () => {

@@ -4,14 +4,14 @@ An **ASP.NET 11 (FastEndpoints)** API in `src/backend` and a **Next.js 16** web 
 `src/frontend/web`, generated with [EasyForNet](https://easyfornet.com):
 a public, server-rendered site at `/` whose SEO (titles, descriptions, social images, sitemap, robots)
 is edited from the admin area at `/admin`, with visitor accounts, users, roles and permissions.
-`AGENTS.md` describes the architecture and `.claude/skills` holds a step-by-step guide for each recurring task.
+`AGENTS.md` is where a coding agent starts, `docs/architecture` describes how the project works, and `.agents/skills` holds a step-by-step guide for each recurring task.
 The full documentation is at [easyfornet.com/docs](https://easyfornet.com/docs).
 
 ## Quick Start
 
 You need the .NET SDK pinned in `global.json`, **Node.js 24+** with **pnpm 10** (`npm install -g pnpm`, or `corepack enable`), **Git** and **Docker** (or your own
-PostgreSQL and Redis). The project's MCP servers for Claude Code (PostgreSQL, Redis, Playwright, in
-`.mcp.json`) also need **[uv](https://docs.astral.sh/uv/)**; check them with `/mcp`.
+PostgreSQL and Redis). The project's MCP servers for coding agents (PostgreSQL, Redis, Playwright, in
+`.mcp.json`) also need **[uv](https://docs.astral.sh/uv/)**; check them with `/mcp` in Claude Code or Codex.
 
 ```sh
 # 1. Once: restore, build and add the initial migration
@@ -24,7 +24,7 @@ git add src/backend/Source/Migrations && git commit -m "Add the initial migratio
 pnpm dev
 ```
 
-Commit the migration: `/spec-build` builds only from a clean tree, so an uncommitted one stops it.
+Commit the migration, so an agent starts from a clean tree.
 
 Open **http://localhost:3000** for the public site, and **http://localhost:3000/admin** to sign in as
 `admin` with the password `Admin#123`. It is applied only when the account is first created, so change it
@@ -119,14 +119,10 @@ Then set up the shells you use:
   lives, the token sits there in plain text, readable by your user account, as well as in the
   keyring. If that is not acceptable on a machine, don't choose an account there
   (`git config --unset agentic.githubAccount`): the hook then writes nothing.
-<!-- efn:harness:codex:start -->
 - **Codex**: start it with `pnpm agent codex [its arguments]`, which puts the token in Codex's
   environment only, never on its command line.
-<!-- efn:harness:codex:end -->
-<!-- efn:harness:opencode:start -->
 - **OpenCode**: its project plugin gives the token to every shell it starts, so a plain `opencode`
   works; `pnpm agent opencode` also puts it in OpenCode's own environment, never on its command line.
-<!-- efn:harness:opencode:end -->
 - **Git Bash (Windows) or zsh/bash (macOS)**: the committed `.envrc`, through
   [direnv](https://direnv.net). Once per machine:
 
@@ -202,90 +198,41 @@ fails CI alone, so put both on one branch and merge that.
 
 ## Build With AI Agents
 
-Describe a feature and the agents in `.claude/agents` build it the way the codebase expects:
+Codex, OpenCode and Claude Code work from the same files: `AGENTS.md`, one folder of skills
+(`.agents/skills/`) and `docs/`. The workflow is [Matt Pocock's skills](https://github.com/mattpocock/skills)
+([AI Hero](https://www.aihero.dev)), beside the project's own skill for each recurring task.
+
+You start each step by name (Claude Code shown; Codex writes `$name`, OpenCode `@name`):
 
 ```text
-/feature add a blog with posts, tags and an RSS feed
+/grill-with-docs add a blog with posts, tags and an RSS feed
+/to-spec                                   # writes the spec to .scratch/<feature>/
+/to-tickets                                # splits it into tickets, each one fresh session's work
+/implement .scratch/<feature>/issues/01-…  # one per fresh session: test-first, commits, then code-review
 ```
 
-The lead loads the matching skills, hands design, data, backend and frontend work to specialists, runs
-the gate, has QA, security and code reviewers sign off, and commits. Then it stops for your review.
+The first step interviews you until the idea is settled, and records the project's vocabulary
+(`GLOSSARY.md`) and decisions (`docs/adr/`). For a small change go straight from there to `/implement`.
+`/ask-matt` says which skill fits, and `/retro` improves the setup after a session. Nothing is pushed or
+merged without your say-so, and a small guard refuses the calls that cannot be undone or that read secrets.
 
-For bigger work, describe it as a spec and build it task by task, in the same session:
+### The three agents
 
-```text
-/spec add invoices with line items and PDF export   # asks what matters, writes specs/<name>.md
-/spec-plan specs/invoices.md                        # splits it into ordered task files in .tasks/doing/
-/spec-build specs/invoices.md                       # builds every task: design, build, verify, review, commit
-```
+| Agent | Setup |
+|---|---|
+| **Claude Code** | `.claude/settings.json`. It reads skills from `.claude/skills`, a git-ignored link to `.agents/skills` that `pnpm install` makes (`pnpm skills:link` makes it again). |
+| **Codex CLI** | `.codex/`. Install it with `npm install -g @openai/codex`. Trust the project when it asks, then turn on its hooks in `/hooks`: until then the guard does not run. |
+| **OpenCode** (2.x) | `opencode.json` and `.opencode/`. Install it with `npm install -g opencode-ai`. |
 
-Each task is verified, reviewed and committed on its own, and its file moves from `.tasks/doing/` to
-`.tasks/done/`. `.tasks/` is git-ignored, local progress. `/spec-build` stops when a task fails or needs
-a decision, moving it to `.tasks/failed/` with the reason, and picks up where it stopped when you run it
-again. Nothing is pushed or merged. `specs/README.md` explains the format (`specs/TEMPLATE.md` is a
-worked example), and `agentic.config.json` says which agent owns which paths.
+`pnpm agent codex` and `pnpm agent opencode` start either as the GitHub account this clone chose (see
+"GitHub account" above). An MCP server is configured in three places, `.mcp.json`, `.codex/config.toml` and
+`opencode.json`, and `pnpm gate` fails when they differ.
 
-<!-- efn:harness:any:start -->
-### Other agent harnesses
+### Changing the workflow
 
-The same agents, commands, skills and guards work in every other harness this project has on. Each
-reads copies that `pnpm agents:sync` writes from `.claude/`, which are committed, and finds
-`AGENTS.md` (the guide every harness reads), the MCP servers and the guards when started from the
-project root.
-
-<!-- efn:harness:any:end -->
-<!-- efn:harness:codex:start -->
-- **Codex CLI** reads `.agents/skills/` and `.codex/`, whose `config.toml` carries the MCP servers and
-  the permissions. Install it with `npm install -g @openai/codex` (0.179 or later, for the hooks); it
-  signs in on first start. Trust the project when it asks, then review and turn on its hooks in
-  `/hooks`: until then the guards in `.codex/hooks.json` do not run. Commands become skills for Codex
-  alone, so you run `$spec-build specs/invoices.md` rather than `/spec-build specs/invoices.md`.
-<!-- efn:harness:codex:end -->
-<!-- efn:harness:opencode:start -->
-- **OpenCode** (its 2.x line) reads `.opencode/` and the skills in `.claude/skills/`, with
-  `opencode.json` carrying the MCP servers and the permissions. Install it with
-  `npm install -g opencode-ai` (2.x, for the project plugin); it signs in on first start. The guards
-  run through the project plugin `.opencode/plugins/efn-guards.js`, with nothing to set up, and the
-  commands keep their `/name`.
-<!-- efn:harness:opencode:end -->
-<!-- efn:harness:any:start -->
-- **GitHub account:** `pnpm agent <name> [its arguments]` starts the harness as the account this
-  clone chose (see "GitHub account" above).
-- **Claude Code only:** the status line, and the `opus` model each agent names. Another harness's
-  subagents run on its own default model.
-- **Edit `.claude/`, never a copy.** After changing a skill, an agent or a command, run
-  `pnpm agents:sync` and commit both. `pnpm agents:sync --check`, part of the gate, fails when a copy
-  no longer matches, and the guards refuse a hand edit of one.
-
-<!-- efn:harness:any:end -->
-### Turning Codex or OpenCode on or off
-
-Claude Code is always on, since `.claude/` is the source every other harness's copy is written from.
-Codex CLI and OpenCode are each turned on or off for the whole project, and `harnesses.enabled` in
-`agentic.config.json` lists the ones that are on:
-
-```sh
-pnpm agents:enable codex        # or opencode, or both (codex opencode): writes their copies from .claude/
-pnpm agents:disable codex       # removes the copies the sync wrote for it again
-```
-
-Each one prints what it wrote or removed. Commit that with `agentic.config.json`, so the whole team gets
-the same harnesses. (A new project can start with them on: `dotnet efn cp -n <Name> --harness all`.)
-
-This `README.md` and `AGENTS.md` were written for the harnesses chosen when the project was generated,
-so their other passages do not describe one turned on later. This is the setup for one:
-
-- **Codex CLI**: install it with `npm install -g @openai/codex` (0.179 or later, for the hooks) and
-  start it from the project root; it signs in on first start. Trust the project when it asks, then
-  review and turn on its hooks in `/hooks`: until then the guards in `.codex/hooks.json` do not run.
-  Commands become skills for Codex alone, so you run `$spec-build specs/invoices.md` rather than
-  `/spec-build specs/invoices.md`. Start it with `pnpm agent codex [its arguments]` to act as the
-  GitHub account this clone chose (see "GitHub account" above).
-- **OpenCode**: install it with `npm install -g opencode-ai` (2.x, for the project plugin) and start it
-  from the project root; it signs in on first start. The guards run through the project plugin
-  `.opencode/plugins/efn-guards.js`, which loads by itself, and the commands keep their `/name`. The
-  plugin gives the chosen GitHub account's token to every shell it starts, so a plain `opencode` works,
-  as does `pnpm agent opencode`.
+- **A skill:** edit `.agents/skills/<name>/SKILL.md`. Every agent reads that one file.
+- **The upstream skills:** `skills-lock.json` lists them, and `npx skills update` fetches newer ones.
+- **What the guard refuses:** `scripts/guard.mjs`. It catches slips, not evasion.
 
 ## Production (Docker)
 

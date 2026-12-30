@@ -187,7 +187,7 @@ results"), never for caller-supplied text.
   `text-left`. Where a logical utility does not exist, pair the `ltr:` and `rtl:` variants
   (`ltr:text-left rtl:text-right`). Components that must branch in JS read
   `useAppSelector((state) => state.theme.rtlClass) === 'rtl'`. No test scans for physical utilities,
-  so the `ui-ux-reviewer` and you are what keep them out — the public site is served right-to-left
+  so only you and a look in the browser keep them out — the public site is served right-to-left
   in its first HTML (the root layout sets `dir` from the served language), so a physical utility
   shows on a public page before any script runs.
 - Icons come from `lucide-react`, sized with classes (`h-4 w-4`) or the `size` prop.

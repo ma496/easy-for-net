@@ -1,197 +1,34 @@
 {
   "project": {
     "name": "easy-for-net",
-    "branch": null,
     "baseBranch": null,
-    "workflow": "solo",
-    "githubAccount": null,
-    "conventions": [
-      "Features are isolated vertical slices: a type under Features/X never references a type under Features/Y unless that type is marked [AllowOutside]. Cross-feature access goes through a service interface, never through another feature's entities — the architecture tests fail the gate otherwise.",
-      "One endpoint is one file: the Endpoint, its Request, Validator, Response/DTOs and the Mapperly mapper live together. Global usings live in Meta.cs, and every C# file opens with its using directives, then a blank line, then its file-scoped namespace.",
-      "A new permission is three edits that must agree: the constant in Permissions/Allow.cs, its definition in the feature's PermissionsProvider, and the mirror in the web app's allow.ts. A new feature (entitlement) is the same triple: FeatureNames.cs, the slice's FeaturesProvider, and feature-names.ts.",
-      "An EF Core query reads only what it uses: a query whose rows are not modified and saved is AsNoTracking() and projects with Select (or a Mapperly ProjectTo) to the columns the response needs — never a whole entity loaded with Include and mapped afterwards; existence is AnyAsync, a count is CountAsync. A query that updates an entity loads it tracked, with no Include the update does not need. Every Skip/Take follows an OrderBy ending on a unique column (Process adds Id as tie-breaker); in Development and Testing an unordered row limit throws."
-    ]
+    "githubAccount": null
   },
   "apps": [
     {
       "name": "multi-tenant",
       "backend": "src/multi-tenant/backend",
       "web": "src/multi-tenant/frontend/web",
-      "devHosts": ["app.localhost", "default.localhost"]
+      "devHosts": [
+        "app.localhost",
+        "default.localhost"
+      ]
     },
     {
       "name": "user-facing",
       "backend": "src/user-facing/backend",
       "web": "src/user-facing/frontend/web",
-      "devHosts": ["localhost"]
+      "devHosts": [
+        "localhost"
+      ]
     }
   ],
-  "commands": {
-    "gate": "node scripts/gate.mjs",
-    "verify": "pnpm verify"
-  },
   "tests": {
-    "roots": ["scripts/tests"],
+    "roots": [
+      "scripts/tests"
+    ],
     "pattern": "\\.test\\.mjs$"
   },
-  "departments": [
-    {
-      "agent": "ui-ux-reviewer",
-      "label": "Design",
-      "phase": "design",
-      "match": ["^src/(?:[^/]+/)?frontend/web/(app|components)/(?!.*\\.test\\.tsx$).*\\.tsx$"],
-      "why": "Decides what the screen should be — layout, states, narrow widths, dark mode and RTL — before code makes that decision by accident."
-    },
-    {
-      "agent": "data-engineer",
-      "label": "Data",
-      "phase": "build",
-      "match": [
-        "^src/(?:[^/]+/)?backend/Source/Features/[^/]+/Core/Entities/",
-        "^src/(?:[^/]+/)?backend/Source/Migrations/",
-        "^src/(?:[^/]+/)?backend/Source/ShareData/"
-      ],
-      "why": "Entities, their EF configuration, migrations and seeding — a shape change invalidates queries, indexes and the seeder together."
-    },
-    {
-      "agent": "backend-engineer",
-      "label": "Backend",
-      "phase": "build",
-      "match": ["^src/(?:[^/]+/)?backend/(?!Source/Features/Localization/Core/Resources/)", "^tool/"],
-      "why": "Endpoints, services, permissions, feature management and their tests — everything behind the HTTP surface."
-    },
-    {
-      "agent": "frontend-engineer",
-      "label": "Front end",
-      "phase": "build",
-      "match": ["^src/(?:[^/]+/)?frontend/web/", "^src/(?:[^/]+/)?backend/Source/Features/Localization/Core/Resources/"],
-      "why": "The Next.js app: locale-prefixed routes, RTK Query slices, forms, translations and the shared components."
-    },
-    {
-      "agent": "qa-engineer",
-      "label": "QA / acceptance",
-      "phase": "review",
-      "order": 1,
-      "always": true,
-      "why": "Asks whether the brief was actually satisfied, not merely whether the build is green."
-    },
-    {
-      "agent": "security-reviewer",
-      "label": "Security",
-      "phase": "review",
-      "order": 1,
-      "match": [
-        "^\\.claude/(hooks|settings|agents|commands)",
-        "^agentic\\.config\\.json$",
-        "^\\.mcp\\.json$",
-        "^scripts/(audit|verify|gate|owes|gh-token|open-pr|deploy-vps|pg-ready|redis-ready|stack)\\.mjs$",
-        "^scripts/lib/(audit|departments|project-config|changed-paths|gate-scope|gh-account|mcp-connections|deploy-vps)\\.mjs$",
-        "^scripts/mcp/",
-        "^scripts/deploy/",
-        "^\\.claude/skills/commit/",
-        "^src/(?:[^/]+/)?backend/Source/Permissions/",
-        "^src/(?:[^/]+/)?backend/Source/Features/(Identity|Tenancy)/",
-        "^src/(?:[^/]+/)?backend/Source/Program\\.cs$",
-        "^src/(?:[^/]+/)?backend/Source/Middleware/",
-        "^src/(?:[^/]+/)?backend/Source/appsettings[^/]*\\.json$",
-        "^src/(?:[^/]+/)?frontend/web/(proxy|auth-urls|allow)\\.ts$",
-        "\\.env(\\.docker)?\\.example$",
-        "(^|/)Dockerfile$",
-        "^docker-compose[^/]*\\.ya?ml$",
-        "^docker/",
-        "^\\.github/",
-        "^scripts/tests/(workflows|dependabot)\\.test\\.mjs$",
-        "^tool/[^/]+/project-dependabot\\.yml$",
-        "^\\.codex/",
-        "^\\.opencode/",
-        "^opencode\\.json$",
-        "^\\.agents/",
-        "^AGENTS\\.md$",
-        "^scripts/(agents-sync|agent)\\.mjs$",
-        "^scripts/lib/(agents-sync|harness-config)\\.mjs$"
-      ],
-      "why": "Authentication, permissions, tenant isolation, plan gating and configuration are where a mistake is not local."
-    },
-    {
-      "agent": "ui-ux-reviewer",
-      "label": "UI / UX",
-      "phase": "review",
-      "order": 1,
-      "browser": "required",
-      "match": ["^src/(?:[^/]+/)?frontend/web/(app|components)/(?!.*\\.test\\.tsx$).*\\.tsx$"],
-      "why": "Layout, hierarchy and states are judged by eye, and nothing else looks — so it opens the built page in the browser (`pnpm stack up`) unless it states why nothing renders differently."
-    },
-    {
-      "agent": "code-reviewer",
-      "label": "Code review",
-      "phase": "review",
-      "order": 1,
-      "always": true,
-      "exceptWhenOnly": ["^(?!\\.claude/).*\\.md$"],
-      "why": "Sees what a green gate cannot: a tenant filter missing, a permission unchecked, a test weakened to pass."
-    }
-  ],
-  "skills": [
-    {
-      "skill": "backend-endpoint",
-      "match": ["^src/(?:[^/]+/)?backend/Source/Features/[^/]+/Endpoints/.*Endpoint\\.cs$"],
-      "when": "for an endpoint change",
-      "why": "The one-file layout, route group, permissions, validator and Mapperly mapper have an order that is easy to get half-right."
-    },
-    {
-      "skill": "backend-entity",
-      "match": ["^src/(?:[^/]+/)?backend/Source/Features/[^/]+/Core/Entities/", "^src/(?:[^/]+/)?backend/Source/Migrations/"],
-      "when": "for a schema change",
-      "why": "An entity change is not done until its configuration, DbSet and migration agree."
-    },
-    {
-      "skill": "backend-tests",
-      "match": ["^src/(?:[^/]+/)?backend/Tests/"],
-      "when": "for a backend test change",
-      "why": "Test classes run in parallel against one database; a test that leans on state it did not create fails intermittently."
-    },
-    {
-      "skill": "permissions",
-      "match": ["^src/(?:[^/]+/)?backend/Source/Permissions/Allow\\.cs$", "^src/(?:[^/]+/)?frontend/web/allow\\.ts$"],
-      "when": "for a permission change",
-      "why": "A permission lives in three places that must agree, plus the nav and route gating on the web."
-    },
-    {
-      "skill": "feature-management",
-      "match": ["/FeatureManagement/FeatureNames\\.cs$", "^src/(?:[^/]+/)?frontend/web/feature-names\\.ts$"],
-      "when": "for an entitlement change",
-      "why": "A feature is declared in three places, and gating a permission on it has three callers that must not disagree."
-    },
-    {
-      "skill": "multi-tenancy",
-      "match": [
-        "^src/(?:[^/]+/)?backend/Source/ShareData/Entities/Base/I(May)?HaveTenant\\.cs$",
-        "^src/(?:[^/]+/)?backend/Source/Processors/TenantContextProcessor\\.cs$",
-        "^src/(?:[^/]+/)?backend/Source/Features/Tenancy/Core/Tenant[^/]*\\.cs$"
-      ],
-      "when": "for a tenancy change",
-      "why": "Tenant scope is established once per token and filtered in the DbContext; a change that misreads either leaks rows across tenants."
-    },
-    {
-      "skill": "localization",
-      "match": ["^src/(?:[^/]+/)?backend/Source/Features/Localization/", "^src/(?:[^/]+/)?frontend/web/i18n/"],
-      "when": "for a translation change",
-      "why": "Keys live in the API's resource files and must match across every locale; the web reads them through three translator entry points and a locale routing rule the proxy and guard share."
-    },
-    {
-      "skill": "rtk-query-api",
-      "match": ["^src/(?:[^/]+/)?frontend/web/store/api/"],
-      "when": "for a web API slice change",
-      "why": "Slices inject into the one shared appApi, and DTOs mirror the backend by name."
-    },
-    {
-      "skill": "seo",
-      "match": ["^src/(?:[^/]+/)?backend/Source/Features/Seo/", "^src/(?:[^/]+/)?frontend/web/lib/(?:server/)?seo", "^src/(?:[^/]+/)?frontend/web/app/(?:sitemap\\.ts$|robots\\.txt/)", "^src/(?:[^/]+/)?frontend/web/app/\\[lang\\]/\\(site\\)/"],
-      "when": "for a public page or SEO change",
-      "why": "A public page's metadata is a SeoPage row resolved through a cache on both the API and the web server; a page that hardcodes it, or a write that skips invalidation, serves stale or missing tags."
-    }
-  ],
-  "unownedPaths": ["^\\.agent-runs/", "^docs/builds/"],
   "verify": {
     "gate": "node scripts/gate.mjs --changed",
     "checks": [
@@ -232,78 +69,7 @@
       ]
     }
   },
-  "harnesses": {
-    "enabled": ["codex", "opencode"],
-    "codex": { "projectDocMaxBytes": 131072 }
-  },
   "audit": {
     "accepted": []
-  },
-  "hooks": {
-    "allowLocalMerge": true,
-    "allowBranchForceDelete": true,
-    "deniedCommands": [
-      {
-        "pattern": "\\b(?:npm|pnpm|yarn|bun)(?:\\.cmd)?\\b[^\\n;&|]*\\bdeploy:vps\\b",
-        "flags": "i",
-        "message": "deploying to a server is the owner's to run, never an agent's: it installs software on the server and changes what is live. Tell the user the command to run themselves (pnpm deploy:vps --help lists its options)."
-      },
-      {
-        "pattern": "\\b(?:node|bun|deno)(?:\\.exe)?\\b[^\\n;&|]*(?<!lib[/\\\\])(?<![\\w.-])deploy-vps\\.mjs\\b",
-        "flags": "i",
-        "message": "this runs the VPS deploy script directly, which is pnpm deploy:vps by another route. Deploying is the owner's to run, never an agent's: tell the user the command to run themselves."
-      }
-    ],
-    "protectedPaths": [
-      {
-        "pattern": "(?:^|/)(?:\\.agents/skills/|\\.agents-sync\\.json$|\\.codex/(?:agents/|rules/|config\\.toml$|hooks\\.json$)|\\.opencode/(?:agents/|commands/|plugins/efn-guards\\.js$)|opencode\\.json$)",
-        "message": "is generated by pnpm agents:sync from .claude/ (skills, agents, commands, settings.json), scripts/agents/harness-files/, .mcp.json and agentic.config.json. Edit the source, then run pnpm agents:sync."
-      }
-    ],
-    "deniedMcpTools": {
-      "redis": [
-        "set",
-        "delete",
-        "expire",
-        "rename",
-        "hset",
-        "hdel",
-        "set_vector_in_hash",
-        "json_set",
-        "json_del",
-        "lpush",
-        "rpush",
-        "lpop",
-        "rpop",
-        "lrem",
-        "sadd",
-        "srem",
-        "zadd",
-        "zrem",
-        "xadd",
-        "xdel",
-        "xack",
-        "xgroup_create",
-        "xgroup_destroy",
-        "xreadgroup",
-        "publish",
-        "create_vector_index_hash"
-      ]
-    },
-    "conventions": [
-      {
-        "paths": ["/src/(?:[^/]+/)?backend/.*\\.cs$", "/tool/.*\\.cs$"],
-        "except": ["/Migrations/", "/Program\\.cs$", "/NamespaceRewriterTests\\.cs$"],
-        "forbid": "(?<=^namespace\\s+[\\w.]+\\s*;[\\s\\S]*)^using\\s+(?:static\\s+)?[\\w.@]+(?:\\s*=\\s*[^;\\n]+)?\\s*;",
-        "flags": "m",
-        "message": "a using directive comes after the namespace. Every C# file opens with its using directives, then a blank line, then its file-scoped namespace (`namespace X;`)"
-      },
-      {
-        "paths": ["/src/(?:[^/]+/)?frontend/web/.*\\.tsx?$"],
-        "except": ["/store/api/_app-api\\.ts$", "/node_modules/"],
-        "forbid": "\\bcreateApi\\s*\\(",
-        "message": "createApi is called outside store/api/_app-api.ts. Feature slices attach to the shared appApi with enhanceEndpoints(...).injectEndpoints(...)"
-      }
-    ]
   }
 }
