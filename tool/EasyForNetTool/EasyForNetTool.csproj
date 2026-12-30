@@ -8,7 +8,7 @@
 
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>dotnet-efn</ToolCommandName>
-    <Version>1.1.48</Version>
+    <Version>1.1.49</Version>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepositoryUrl>https://github.com/ma496/EasyForNet</RepositoryUrl>
