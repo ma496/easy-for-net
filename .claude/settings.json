@@ -11,17 +11,10 @@
       "Bash(pnpm gate *)",
       "Bash(pnpm verify)",
       "Bash(pnpm verify *)",
-      "Bash(pnpm typecheck)",
-      "Bash(pnpm typecheck:*)",
-      "Bash(pnpm build)",
       "Bash(pnpm test)",
       "Bash(pnpm test *)",
-      "Bash(pnpm test:hooks)",
       "Bash(pnpm stop:api)",
-      "Bash(pnpm owes)",
-      "Bash(pnpm owes --base *)",
       "Bash(node --check *)",
-      "Bash(node .claude/hooks/hook-tests.mjs)",
       "Bash(dotnet build*)",
       "Bash(dotnet test*)",
       "Bash(pnpm exec tsc --noEmit*)",
@@ -83,7 +76,8 @@
       "mcp__playwright__browser_emulate_media",
       "mcp__playwright__browser_console_messages",
       "mcp__playwright__browser_network_requests",
-      "mcp__playwright__browser_close"
+      "mcp__playwright__browser_close",
+      "Bash(pnpm skills:link)"
     ],
     "ask": [
       "Bash(git push*)"
@@ -140,47 +134,14 @@
     "redis",
     "playwright"
   ],
-  "statusLine": {
-    "type": "command",
-    "command": "node $CLAUDE_PROJECT_DIR/.claude/statusline.mjs"
-  },
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Edit|Write|NotebookEdit",
+        "matcher": "Bash|PowerShell|Read|Grep|Glob|Edit|Write|NotebookEdit",
         "hooks": [
           {
             "type": "command",
-            "command": "node $CLAUDE_PROJECT_DIR/.claude/hooks/guard-protected-paths.mjs"
-          }
-        ]
-      },
-      {
-        "matcher": "Read|Grep",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node $CLAUDE_PROJECT_DIR/.claude/hooks/guard-secret-reads.mjs"
-          }
-        ]
-      },
-      {
-        "matcher": "Bash|PowerShell",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node $CLAUDE_PROJECT_DIR/.claude/hooks/guard-bash.mjs"
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "matcher": "Edit|Write",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node $CLAUDE_PROJECT_DIR/.claude/hooks/project-conventions.mjs"
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/guard.mjs\""
           }
         ]
       }
@@ -190,11 +151,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node $CLAUDE_PROJECT_DIR/.claude/hooks/session-start.mjs"
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/link-skills.mjs\""
           },
           {
             "type": "command",
-            "command": "node $CLAUDE_PROJECT_DIR/.claude/hooks/gh-account.mjs"
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/gh-account.mjs\""
           }
         ]
       }

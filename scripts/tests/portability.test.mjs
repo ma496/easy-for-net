@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { apiAdoptionVerdict, normalizeRoot } from "../lib/api-identity.mjs";
 import { commandParts, hasExecutable, scriptArgs, sleepSync, windowsCommandLine } from "../lib/proc.mjs";
-import { resolveBaseBranch, resolveWorkBranch } from "../lib/project-config.mjs";
+import { resolveBaseBranch } from "../lib/project-config.mjs";
 import { describeRemote, forgeOf, parseRemote, pullRequestUrl } from "../lib/remote.mjs";
 
 // --- proc.mjs ---------------------------------------------------------------------------
@@ -38,12 +38,6 @@ test("the Windows command line quotes only what needs it", () => {
 });
 
 // --- project-config branch resolution -----------------------------------------------------
-
-test("the work branch is the configured one, else the one checked out", () => {
-  assert.equal(resolveWorkBranch("develop", "feat/x"), "develop");
-  assert.equal(resolveWorkBranch(null, "feat/x"), "feat/x");
-  assert.equal(resolveWorkBranch(null, ""), "main");
-});
 
 test("the base branch is configured, else origin/HEAD, else main or master", () => {
   assert.equal(resolveBaseBranch("release", { originHead: "refs/remotes/origin/main" }), "release");

@@ -26,14 +26,14 @@ instead of trusting it.
 
 - 🏗️ **Architected** – vertical feature slices, one file per endpoint, and slice isolation enforced by architecture tests.
 - ⚡ **Optimized** – lean projected queries, compile-time mapping, Redis sessions, background jobs and a scale-out-ready real-time hub.
-- 🔒 **Secured** – server-side sessions revoked the moment access changes, tenant isolation from the session (multi-tenant), hierarchical permissions, guard hooks that block destructive commands.
-- 🎯 **Consistent** – an `AGENTS.md`, 20+ skills and 7 specialist agents, written for the template you chose, teach every session the same conventions; reviewers sign off before anything is committed.
-- 🧠 **Learns as it builds** – when a change hits a trap the guides do not mention, the lesson goes in `.claude/memory/lessons/`, and later work in the same area reads it first, so the project gets smarter with every task instead of rediscovering the same pitfalls.
+- 🔒 **Secured** – server-side sessions revoked the moment access changes, tenant isolation from the session (multi-tenant), hierarchical permissions, a guard that refuses destructive commands.
+- 🎯 **Consistent** – a short `AGENTS.md` and a skill for each recurring task, written for the template you chose, teach every session the same conventions, in Claude Code, Codex and OpenCode alike.
+- 🧠 **Aligned before it builds** – the agent interviews you until the idea is settled, records your vocabulary and decisions where later sessions read them, then builds ticket by ticket, test-first.
 
 ## Quick Start
 
 You need the **.NET 11 SDK**, **Node.js 24+** with **pnpm 10** (`npm install -g pnpm`, or `corepack enable`), **Git** and **Docker**, plus **[uv](https://docs.astral.sh/uv/)**
-for the Claude Code MCP servers.
+for the agents' MCP servers.
 
 ```sh
 # 1. Install the CLI
@@ -65,26 +65,23 @@ Every seeded account uses the password `Admin#123` locally; production seeds the
 
 ## Build With AI Agents
 
-Describe a feature, and a team of agents builds it the way the codebase expects:
+Codex, OpenCode and Claude Code work from the same files: `AGENTS.md`, one folder of skills
+(`.agents/skills/`) and `docs/`. The workflow is [Matt Pocock's skills](https://github.com/mattpocock/skills)
+([AI Hero](https://www.aihero.dev)), beside the project's own skill for each recurring task.
+
+You start each step by name (Claude Code shown; Codex writes `$name`, OpenCode `@name`):
 
 ```text
-/feature add invoices with line items and PDF export
+/grill-with-docs add invoices with line items and PDF export
+/to-spec                                   # writes the spec to .scratch/<feature>/
+/to-tickets                                # splits it into tickets, each one fresh session's work
+/implement .scratch/<feature>/issues/01-…  # one per fresh session: test-first, commits, then code-review
 ```
 
-The lead agent loads the matching skills, delegates design, data, backend and frontend work to
-specialists, runs the quality gate, has QA, security and code reviewers sign off, and commits — then
-stops for your review.
-
-For bigger work, describe it as a spec and build it task by task, in the same session:
-
-```text
-/spec add invoices with line items and PDF export   # asks what matters, writes specs/<name>.md
-/spec-plan specs/invoices.md                        # splits it into ordered task files in .tasks/doing/
-/spec-build specs/invoices.md                       # builds every task: design, build, verify, review, commit
-```
-
-Every task is verified, reviewed and committed on its own, and nothing is pushed or merged without
-your say-so.
+The first step interviews you until the idea is settled, and records the project's vocabulary
+(`GLOSSARY.md`) and decisions (`docs/adr/`). For a small change go straight from there to `/implement`.
+`/ask-matt` says which skill fits, and `/retro` improves the setup after a session. Nothing is pushed or
+merged without your say-so, and a small guard refuses the calls that cannot be undone or that read secrets.
 
 Agents can also look at the running app through the project's MCP servers (`.mcp.json`):
 
@@ -94,14 +91,8 @@ Agents can also look at the running app through the project's MCP servers (`.mcp
 
 Connections come from the project's own development settings, so nothing secret is committed.
 
-The same agents, commands, skills and guards also work in **Codex CLI** and **OpenCode**, from copies
-`pnpm agents:sync` writes from `.claude/` and commits beside it. A project is generated for Claude
-Code alone unless `--harness` (`-H`) asks for more — `-H codex`, `-H opencode` or `-H all` — and
-`pnpm agents:enable codex` (or `opencode`) adds one later. Install Codex CLI 0.179 or later
-(`npm install -g @openai/codex`) or OpenCode 2.x (`npm install -g opencode-ai`), then start either from the project root
-(`pnpm agent codex` or `pnpm agent opencode` to act as the clone's GitHub account), and in Codex trust
-the project and turn on its hooks in `/hooks`. The generated project's README says what is
-Claude-only.
+Every project is set up for all three agents. Start yours from the project root. In Codex, trust the project
+and turn on its hooks in `/hooks`, or the guard does not run.
 
 ## Two Templates
 

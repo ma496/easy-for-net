@@ -1,6 +1,6 @@
 ---
 name: commit
-description: Commit the current changes — pick the scope, stage only what belongs to it, write the message in this repository's style, and commit as the user git is configured with, with no co-author or attribution trailer. Use whenever a change is committed, by hand or at the end of /feature, /fix, /ship or /spec-build.
+description: Commit the current changes — pick the scope, stage only what belongs to it, write the message in this repository's style, and commit as the user git is configured with, with no co-author or attribution trailer. Use whenever a change is committed, by hand or at the end of `implement`.
 ---
 
 # Commit
@@ -34,8 +34,7 @@ shows this repository's message style — match it.
 
 ## 4. Stage deliberately
 
-`git add <the specific paths>` — never `git add -A` or `git add .` (the guard refuses the
-first). Never stage an environment file, build output or a file you did not mean to change.
+`git add <the specific paths>` — never `git add -A` or `git add .`. Never stage an environment file, build output or a file you did not mean to change.
 Check `git diff --cached --stat` shows exactly the scope.
 
 ## 5. Write the message
@@ -44,8 +43,7 @@ Check `git diff --cached --stat` shows exactly the scope.
   characters, no trailing period unless the log uses one, no type prefix unless the log does.
 - **Body** (skip it for a trivial change): why, then what — a short paragraph or `-` bullets,
   wrapped at 72. Name files only when it helps. Mention tests added or changed.
-- **No attribution trailer** — no `Co-Authored-By`, no "Generated with". The one trailer
-  allowed is `Task: <spec>/<NN>`, added when `/spec-build` commits one of a spec's tasks.
+- **No attribution trailer** — no `Co-Authored-By`, no "Generated with".
 
 ## 6. Commit
 
@@ -63,11 +61,10 @@ Under PowerShell, a single-quoted here-string with `-m` does the same. Do not us
 `--no-verify`, `--amend` or `--no-gpg-sign` unless the user asked for it; if a hook refuses
 the commit, fix the cause and make a new commit.
 
-Under `project.workflow: "team"` (agentic.config.json) nothing commits on the base branch: if
-it is checked out, `git switch -c <type>/<slug>` first.
+Never commit on `main` in a shared repository: if it is checked out, `git switch -c <type>/<slug>`
+first.
 
 ## 7. Report
 
 `git log -1 --format='%h %an <%ae>%n%B'` — quote the hash, the author and the subject, and
-confirm the message carries no attribution trailer (a `/spec-build` task carries only its
-`Task:` line). Do not push: pushing is the owner's.
+confirm the message carries no attribution trailer. Do not push: pushing is the owner's.

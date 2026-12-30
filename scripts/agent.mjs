@@ -8,14 +8,13 @@
 import { agentLaunch } from "./lib/agent-launch.mjs";
 import { resolveGhToken, resolveGithubAccount } from "./lib/gh-account.mjs";
 import { spawnPortable, scriptArgs } from "./lib/proc.mjs";
-import { ENABLED_HARNESSES, GITHUB_ACCOUNT } from "./lib/project-config.mjs";
+import { GITHUB_ACCOUNT } from "./lib/project-config.mjs";
 
 const plan = agentLaunch(scriptArgs(), {
   env: process.env,
   account: resolveGithubAccount(GITHUB_ACCOUNT),
   token: resolveGhToken,
   windows: process.platform === "win32",
-  enabled: ENABLED_HARNESSES,
 });
 if ("error" in plan) {
   console.error(plan.error);

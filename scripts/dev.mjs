@@ -45,6 +45,7 @@ import { DEV_PORTS, describePortHolder, isPortFree, knownHolderHint, nextFreePor
 import { DEV_RUN_DIR, devRunRecordName, webEnv } from "./lib/dev-stack.mjs";
 import { hasExecutable, killTree, IS_WINDOWS, runSync, sleepSync, spawnPortable, scriptArgs } from "./lib/proc.mjs";
 import { REPO_ROOT, appArg, selectApp } from "./lib/project-config.mjs";
+import { linkSkills } from "./link-skills.mjs";
 
 const args = scriptArgs();
 const APP = selectApp(appArg(args));
@@ -91,6 +92,12 @@ if (args.includes("--help")) {
   process.exit(0);
 }
 if (API_ONLY && WEB_ONLY) fail("--api-only and --web-only cannot be used together.");
+try {
+  linkSkills(REPO_ROOT);
+} catch (err) {
+  // Claude Code would miss the skills; the app runs without them.
+  console.log(`dev: ${err.message}`);
+}
 
 if (!WEB_ONLY) {
   ensureServices();

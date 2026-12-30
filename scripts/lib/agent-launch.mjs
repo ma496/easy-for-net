@@ -4,7 +4,7 @@
  *
  * Claude Code gets the account's token through its SessionStart hook and `$CLAUDE_ENV_FILE`;
  * Codex has no such hook, so the token is put in the harness's own environment before it starts,
- * the way direnv's `.envrc` does for a terminal. OpenCode's plugin also sets it for each shell it
+ * the way direnv's `.envrc` does for a terminal. OpenCode's plugin (.opencode/plugins/guard.js) also sets it for each shell it
  * starts, so a plain `opencode` works too. The token is only ever in the child's environment:
  * never in argv, never printed.
  */
@@ -15,18 +15,13 @@ export const HARNESSES = ["codex", "opencode"];
  *
  * @param {string[]} args  the script's arguments: the harness, then its own arguments
  * @param {{ env: object, account: { account: string|null, source: string|null, hint: string|null },
- *           token: (account: string) => { token: string|null, hint: string|null }, windows?: boolean,
- *           enabled?: string[] }} deps  enabled: the harnesses this project enables (`harnesses.enabled`)
+ *           token: (account: string) => { token: string|null, hint: string|null }, windows?: boolean }} deps
  * @returns {{ error: string } | { harness: string, args: string[], env: object, notice: string }}
  */
-export function agentLaunch(args, { env, account, token, windows = false, enabled = HARNESSES }) {
+export function agentLaunch(args, { env, account, token, windows = false }) {
   const [harness, ...rest] = args;
   if (!HARNESSES.includes(harness)) {
     return { error: `Usage: pnpm agent <${HARNESSES.join("|")}> [its arguments]. Claude Code needs no launcher: its SessionStart hook sets the account.` };
-  }
-  // A harness that is off has no copy of the agentic layer here: no guards, skills or agents.
-  if (!enabled.includes(harness)) {
-    return { error: `pnpm agent: ${harness} is not enabled in this project, so it would start with none of its guards, skills or agents. Run pnpm agents:enable ${harness} first, then commit what it writes.` };
   }
   // On Windows the harness is a .cmd shim started through cmd.exe, which expands %VAR% (so
   // "%GH_TOKEN%" would put the token in argv) and does not honour \" inside quotes.

@@ -1,235 +1,80 @@
 using System.Diagnostics;
-using System.Text.Json.Nodes;
 using EasyForNetTool.Generator;
 
 namespace EasyForNetTool.Tests.Generator;
 
 /// <summary>
-/// Tests for how the agentic layer reaches a generated project: <c>.claude</c> and its Codex and
-/// OpenCode copies are copied with the same exclusions, the sync manifest forgets what was left out,
-/// and the namespace rewrite reaches the copies as it reaches their sources - so the project's own
-/// <c>pnpm agents:sync --check</c> passes as generated.
+/// Tests for how the coding agents' setup reaches a generated project: one copy of the skills, without
+/// the ones that are about something else, each agent's settings, and documents that name the project.
 /// </summary>
 public class AgentLayerTests
 {
     /// <summary>
-    /// Tests that the manifest is written back exactly as Node's <c>JSON.stringify(m, null, 2)</c>
-    /// wrote it, so a project whose manifest lost nothing reads as unchanged.
-    /// </summary>
-    [Fact]
-    public async Task ToNodeJson_Writes_The_Committed_Manifest_Byte_For_Byte()
-    {
-        var path = CustomizeAppSettingsTests.FindTemplateFile(CreateProjectGenerator.SyncManifest);
-        var text = await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken);
-
-        Assert.Equal(text, CreateProjectGenerator.ToNodeJson(JsonNode.Parse(text)!));
-    }
-
-    /// <summary>
-    /// Tests that the manifest drops the files under an excluded directory name, compared whole, and
-    /// keeps everything else, its other keys included.
-    /// </summary>
-    [Fact]
-    public async Task PruneSyncManifest_Drops_Only_Files_Under_An_Excluded_Name()
-    {
-        var dir = CreateTempDir();
-        try
-        {
-            var manifest = Path.Combine(dir, CreateProjectGenerator.SyncManifest);
-            await File.WriteAllTextAsync(manifest, """
-                {
-                  "commandSkills": [],
-                  "files": [
-                    ".agents/skills/seo/SKILL.md",
-                    ".agents/skills/seo-tools/SKILL.md",
-                    ".agents/skills/new-project/refs/a.md",
-                    ".codex/agents/seo.toml",
-                    "opencode.json"
-                  ]
-                }
-
-                """.ReplaceLineEndings("\n"), TestContext.Current.CancellationToken);
-
-            await CreateProjectGenerator.PruneSyncManifestAsync(dir, ["seo", "new-project"], HarnessSelection.All);
-
-            var files = JsonNode.Parse(await File.ReadAllTextAsync(manifest, TestContext.Current.CancellationToken))!["files"]!.AsArray().Select(f => f!.GetValue<string>());
-            Assert.Equal([".agents/skills/seo-tools/SKILL.md", ".codex/agents/seo.toml", "opencode.json"], files);
-        }
-        finally
-        {
-            Directory.Delete(dir, true);
-        }
-    }
-
-    /// <summary>
-    /// Tests that the manifest drops every file of a harness that is off - Codex's under
-    /// <c>.agents</c> and <c>.codex</c>, OpenCode's under <c>.opencode</c> and <c>opencode.json</c> -
-    /// matching the first path segment whole, and keeps the rest and the other keys.
-    /// </summary>
-    [Theory]
-    [InlineData("claude", new[] { ".agents-sync.json", ".agentsx/a.md", ".claude/settings.json" })]
-    [InlineData("codex", new[] { ".agents-sync.json", ".agents/skills/a/SKILL.md", ".agentsx/a.md", ".claude/settings.json", ".codex/hooks.json" })]
-    [InlineData("opencode", new[] { ".agents-sync.json", ".agentsx/a.md", ".claude/settings.json", ".opencode/plugins/efn-guards.js", "opencode.json" })]
-    [InlineData("all", new[] { ".agents-sync.json", ".agents/skills/a/SKILL.md", ".agentsx/a.md", ".claude/settings.json", ".codex/hooks.json", ".opencode/plugins/efn-guards.js", "opencode.json" })]
-    public async Task PruneSyncManifest_Drops_The_Files_Of_A_Harness_That_Is_Off(string harness, string[] expected)
-    {
-        var dir = CreateTempDir();
-        try
-        {
-            var manifest = Path.Combine(dir, CreateProjectGenerator.SyncManifest);
-            await File.WriteAllTextAsync(manifest, """
-                {
-                  "agents": {
-                    "subagents": [
-                      "a"
-                    ]
-                  },
-                  "commandSkills": [
-                    "feature"
-                  ],
-                  "files": [
-                    ".agents-sync.json",
-                    ".agents/skills/a/SKILL.md",
-                    ".agentsx/a.md",
-                    ".claude/settings.json",
-                    ".codex/hooks.json",
-                    ".opencode/plugins/efn-guards.js",
-                    "opencode.json"
-                  ]
-                }
-
-                """.ReplaceLineEndings("\n"), TestContext.Current.CancellationToken);
-
-            await CreateProjectGenerator.PruneSyncManifestAsync(dir, [], HarnessSelection.Parse(harness));
-
-            var json = JsonNode.Parse(await File.ReadAllTextAsync(manifest, TestContext.Current.CancellationToken))!;
-            Assert.Equal(expected, json["files"]!.AsArray().Select(f => f!.GetValue<string>()));
-            Assert.Equal("a", json["agents"]!["subagents"]![0]!.GetValue<string>());
-            Assert.Equal("feature", json["commandSkills"]![0]!.GetValue<string>());
-        }
-        finally
-        {
-            Directory.Delete(dir, true);
-        }
-    }
-
-    /// <summary>
-    /// Tests that Codex can read a generated project's guides whole: it joins the <c>AGENTS.md</c> of
-    /// every directory from the root down to where it starts and drops whatever passes
-    /// <c>harnesses.codex.projectDocMaxBytes</c>. The nested guides sit side by side, so the longest
-    /// chain is the embedded root guide plus the largest of them.
+    /// Tests that each template's setup, laid out as the generator lays it out, holds every agent's
+    /// settings and no left-out skill, names the project rather than the template, and passes the
+    /// project's own tests of it once <c>.claude/skills</c> is linked.
     /// </summary>
     [Theory]
     [InlineData("multi-tenant")]
     [InlineData("user-facing")]
-    public async Task Generated_Guides_Fit_What_Codex_Reads(string templateName)
+    public async Task Generated_Agent_Layer_Suits_The_Project(string templateName)
     {
+        Assert.SkipUnless(NodeIsAvailable(), "node is not on the PATH, so the project's own tests cannot run here.");
         var template = ProjectTemplate.Find(templateName);
-        var root = Path.GetDirectoryName(CustomizeAppSettingsTests.FindTemplateFile("agentic.config.json"))!;
-        var config = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(root, "agentic.config.json"), TestContext.Current.CancellationToken))!;
-        var cap = config["harnesses"]?["codex"]?["projectDocMaxBytes"]?.GetValue<long>() ?? 131072;
-
-        long rootGuide;
-        using (var stream = typeof(CreateProjectGenerator).Assembly.GetManifestResourceStream($"EasyForNetTool.{template.AgentsResource}")!)
-            rootGuide = stream.Length;
-
-        // a nested guide the overlay replaces is measured as the overlay's
-        string Shipped(params string[] parts)
-        {
-            var overlay = Path.Combine([root, "src", template.Name, "overlay", .. parts]);
-            return File.Exists(overlay) ? overlay : Path.Combine([root, .. parts]);
-        }
-        var nested = new[]
-        {
-            Shipped(".claude", "AGENTS.md"),
-            Shipped("scripts", "AGENTS.md"),
-            Path.Combine(root, "src", template.Name, "frontend", "web", "AGENTS.md"),
-        }.Where(File.Exists).Select(f => new FileInfo(f).Length).DefaultIfEmpty(0).Max();
-
-        Assert.True(rootGuide + nested <= cap, $"{template.AgentsResource} ({rootGuide} bytes) and its largest nested guide ({nested} bytes) pass Codex's {cap}-byte limit.");
-    }
-
-    /// <summary>
-    /// Tests that each template's agentic layer, laid out as the generator lays it out for each
-    /// choice of harnesses (copied with the exclusions and only the harnesses asked for, the overlay
-    /// applied, <c>harnesses.enabled</c> written, the manifest pruned, the namespace rewritten), has
-    /// the folders of exactly those harnesses, passes the project's own <c>agents:sync --check</c> and engine tests,
-    /// and that no left-out skill reaches any harness.
-    /// </summary>
-    [Theory]
-    [MemberData(nameof(TemplatesAndHarnesses))]
-    public async Task Generated_Agent_Layer_Matches_What_Its_Own_Sync_Writes(string templateName, string harness)
-    {
-        Assert.SkipUnless(NodeIsAvailable(), "node is not on the PATH, so agents:sync cannot run here.");
-        var template = ProjectTemplate.Find(templateName);
-        var harnesses = HarnessSelection.Parse(harness);
         var root = Path.GetDirectoryName(CustomizeAppSettingsTests.FindTemplateFile("agentic.config.json"))!;
         var dir = CreateTempDir();
         try
         {
-            CreateProjectGenerator.CopyAgentLayer(root, dir, template, harnesses);
+            CreateProjectGenerator.CopyAgentLayer(root, dir, template);
+            // the link is this machine's, so it is never copied, as itself or as the files behind it
+            Assert.False(Directory.Exists(Path.Combine(dir, ".claude", "skills")));
+
             CopyTree(Path.Combine(root, "scripts"), Path.Combine(dir, "scripts"));
-            foreach (var file in new[] { "agentic.config.json", ".mcp.json" })
+            foreach (var file in new[] { "agentic.config.json", ".mcp.json", "package.json", "CODING_STANDARDS.md", "skills-lock.json", ".gitignore" })
                 File.Copy(Path.Combine(root, file), Path.Combine(dir, file));
-            CreateProjectGenerator.ApplyOverlay(Path.Combine(root, "src", template.Name), dir, harnesses);
-            var config = Path.Combine(dir, "agentic.config.json");
-            await CreateProjectGenerator.WriteAppsAsync(config, template);
-            await CreateProjectGenerator.WriteHarnessesAsync(config, harnesses);
-            await CreateProjectGenerator.PruneSyncManifestAsync(dir, CreateProjectGenerator.AgentLayerExclusions(template), harnesses);
+            foreach (var (resource, file) in new[] { (template.AgentsResource, "AGENTS.md"), (ProjectTemplate.ClaudeResource, "CLAUDE.md") })
+            {
+                await using var stream = typeof(CreateProjectGenerator).Assembly.GetManifestResourceStream($"EasyForNetTool.{resource}")!;
+                await using var target = File.Create(Path.Combine(dir, file));
+                await stream.CopyToAsync(target, TestContext.Current.CancellationToken);
+            }
+            CreateProjectGenerator.ApplyOverlay(Path.Combine(root, "src", template.Name), dir);
+            await CreateProjectGenerator.WriteAppsAsync(Path.Combine(dir, "agentic.config.json"), template);
             await CreateProjectGenerator.RewriteAgentDocsAsync(dir, "Backend", "Demo");
 
-            // .claude and the manifest always; each other harness's folders exactly when it is on
-            Assert.True(Directory.Exists(Path.Combine(dir, ".claude")));
-            Assert.True(File.Exists(Path.Combine(dir, CreateProjectGenerator.SyncManifest)));
-            Assert.Equal(harnesses.Codex, Directory.Exists(Path.Combine(dir, ".agents")));
-            Assert.Equal(harnesses.Codex, Directory.Exists(Path.Combine(dir, ".codex")));
-            Assert.Equal(harnesses.OpenCode, Directory.Exists(Path.Combine(dir, ".opencode")));
-            Assert.Equal(harnesses.OpenCode, File.Exists(Path.Combine(dir, "opencode.json")));
+            var skills = Directory.GetDirectories(Path.Combine(dir, ".agents", "skills")).Select(d => Path.GetFileName(d)!).ToList();
+            Assert.Contains("implement", skills);
+            Assert.Contains("backend-endpoint", skills);
+            Assert.Empty(skills.Intersect(CreateProjectGenerator.AgentLayerExclusions(template)));
+            foreach (var file in new[]
+                     {
+                         ".claude/settings.json", ".codex/config.toml", ".codex/hooks.json", ".opencode/plugins/guard.js", "opencode.json",
+                         "docs/agents/issue-tracker.md", "docs/architecture/backend.md", "docs/architecture/frontend.md", "docs/development.md",
+                     })
+                Assert.True(File.Exists(Path.Combine(dir, file)), $"{file} is missing.");
+            Assert.False(Directory.Exists(Path.Combine(dir, "docs", "lessons")));
 
-            var (exitCode, output) = await RunAsync("node", ["scripts/agents-sync.mjs", "--check"], dir);
-            Assert.True(exitCode == 0, output);
+            var docs = Directory.EnumerateFiles(Path.Combine(dir, "docs"), "*.md", SearchOption.AllDirectories)
+                .Concat(Directory.EnumerateFiles(Path.Combine(dir, ".agents"), "*.md", SearchOption.AllDirectories))
+                .Append(Path.Combine(dir, "AGENTS.md"))
+                .Append(Path.Combine(dir, "CODING_STANDARDS.md"))
+                .ToDictionary(f => Path.GetRelativePath(dir, f), File.ReadAllText);
+            Assert.Empty(docs.Where(d => d.Value.Contains("EasyForNet") || d.Value.Contains("Backend.csproj") || d.Value.Contains("src/multi-tenant") || d.Value.Contains("src/user-facing")).Select(d => d.Key));
+            Assert.Contains(docs, d => d.Value.Contains("Demo.csproj"));
+            Assert.Contains("Demo.slnx", docs["AGENTS.md"]);
 
-            // the engine tests that read this layer run in the project too (its CI runs them), with the
-            // harnesses it has: once per template is enough, for the default choice
-            if (harness == "claude")
+            // the project's CI runs these against this setup
+            foreach (var arguments in new[] { new[] { "scripts/link-skills.mjs" }, ["scripts/test.mjs", "agent-setup"], ["scripts/test.mjs", "guard"], ["scripts/test.mjs", "conventions"] })
             {
-                foreach (var suite in new[] { "agents-sync", "harness" })
-                {
-                    var (suiteExitCode, suiteOutput) = await RunAsync("node", ["scripts/test.mjs", suite], dir);
-                    Assert.True(suiteExitCode == 0, suiteOutput);
-                }
+                var (exitCode, output) = await RunAsync("node", arguments, dir);
+                Assert.True(exitCode == 0, output);
             }
-
-            var excluded = CreateProjectGenerator.AgentLayerExclusions(template);
-            foreach (var skills in new[] { Path.Combine(dir, ".claude", "skills"), Path.Combine(dir, ".agents", "skills") }.Where(Directory.Exists))
-                Assert.DoesNotContain(Directory.GetDirectories(skills).Select(Path.GetFileName), excluded.Contains);
-            var manifest = await File.ReadAllTextAsync(Path.Combine(dir, CreateProjectGenerator.SyncManifest), TestContext.Current.CancellationToken);
-            Assert.DoesNotContain(excluded, name => manifest.Contains($"/{name}/"));
-
-            // .claude and every copy present name the project's namespace, as the rewritten sources do
-            foreach (var folder in new[] { ".claude", ".agents", ".codex", ".opencode" }.Select(d => Path.Combine(dir, d)).Where(Directory.Exists))
-            {
-                var docs = Directory.EnumerateFiles(folder, "*.*", SearchOption.AllDirectories)
-                    .Where(f => f.EndsWith(".md") || f.EndsWith(".toml"))
-                    .ToList();
-                Assert.DoesNotContain(docs, f => File.ReadAllText(f).Contains("Backend."));
-                Assert.Contains(docs, f => File.ReadAllText(f).Contains("Demo."));
-            }
+            Assert.True(File.Exists(Path.Combine(dir, ".claude", "skills", "implement", "SKILL.md")));
         }
         finally
         {
             Directory.Delete(dir, true);
         }
-    }
-
-    /// <summary>Every template, with each choice of harnesses <c>--harness</c> offers.</summary>
-    public static TheoryData<string, string> TemplatesAndHarnesses()
-    {
-        var data = new TheoryData<string, string>();
-        foreach (var template in ProjectTemplate.All)
-            foreach (var harness in new[] { "claude", "claude,codex", "claude,opencode", "all" })
-                data.Add(template.Name, harness);
-        return data;
     }
 
     private static bool NodeIsAvailable()
