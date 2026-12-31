@@ -36,6 +36,8 @@ test("gh missing, or the account not logged in here, gives no token and says how
   const missing = resolveGhToken("octocat", () => ({ status: null, stdout: "", error: { code: "ENOENT" } }));
   assert.equal(missing.token, null);
   assert.match(missing.hint, /gh is not installed/);
+  // The account may come from git config, so the hint must not blame the shared setting.
+  assert.doesNotMatch(missing.hint, /project\.githubAccount/);
 
   const notLoggedIn = resolveGhToken("octocat", () => ({ status: 1, stdout: "", stderr: "no account found" }));
   assert.equal(notLoggedIn.token, null);

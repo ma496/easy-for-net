@@ -19,24 +19,30 @@ namespace Backend.Tests.Features.Identity.Endpoints.Users;
 public class UserListTests(App app) : TenancyTestsBase(app)
 {
     /// <summary>
-    /// Verifies that listing users returns a non-empty collection containing the created users.
+    /// Verifies that listing users returns the created users.
     /// </summary>
     [Fact]
     public async Task List_Users()
     {
         await SetAuthTokenAsync();
 
+        // The accounts carry a marker the list is searched by, since other tests add users at the same time.
+        var marker = Guid.NewGuid().ToString("N")[..12];
         var faker = new Faker<UserCreateRequest>()
-            .RuleFor(u => u.Username, f => f.Internet.UserName() + f.UniqueIndex)
+            .RuleFor(u => u.Username, f => marker + f.UniqueIndex)
             .RuleFor(u => u.Email, f => f.Internet.Email() + f.UniqueIndex)
             .RuleFor(u => u.Password, f => f.Internet.Password())
-            .RuleFor(u => u.FirstName, f => f.Name.FirstName())
-            .RuleFor(u => u.LastName, f => f.Name.LastName())
-            .RuleFor(u => u.IsActive, f => true);
+            .RuleFor(u => u.FirstName, f => f.Name.FirstName().PadRight(3, 'x'))
+            .RuleFor(u => u.LastName, f => f.Name.LastName().PadRight(3, 'x'))
+            .RuleFor(u => u.IsActive, f => true)
+            .RuleFor(u => u.Roles, f => [TestRoles.TestRoleId]);
         var requests = faker.Generate(3);
+        var createdIds = new List<Guid>();
         foreach (var request in requests)
         {
-            await Client.POSTAsync<UserCreateEndpoint, UserCreateRequest, UserCreateResponse>(request);
+            var (createRsp, createRes) = await Client.POSTAsync<UserCreateEndpoint, UserCreateRequest, UserCreateResponse>(request);
+            createRsp.StatusCode.Should().Be(HttpStatusCode.OK);
+            createdIds.Add(createRes.Id);
         }
 
         // Get list of users
@@ -44,12 +50,12 @@ public class UserListTests(App app) : TenancyTestsBase(app)
             new()
             {
                 Page = 1,
-                PageSize = 10
+                PageSize = 10,
+                Search = marker
             });
 
         listRsp.StatusCode.Should().Be(HttpStatusCode.OK);
-        listRes.Items.Should().NotBeEmpty();
-        listRes.Items.Count.Should().BeGreaterThanOrEqualTo(3);
+        listRes.Items.Select(u => u.Id).Should().BeEquivalentTo(createdIds);
     }
 
     /// <summary>
@@ -123,14 +129,15 @@ public class UserListTests(App app) : TenancyTestsBase(app)
             .RuleFor(u => u.Username, f => marker + f.UniqueIndex + "_active")
             .RuleFor(u => u.Email, f => f.Internet.Email() + f.UniqueIndex)
             .RuleFor(u => u.Password, f => f.Internet.Password())
-            .RuleFor(u => u.FirstName, f => f.Name.FirstName())
-            .RuleFor(u => u.LastName, f => f.Name.LastName())
+            .RuleFor(u => u.FirstName, f => f.Name.FirstName().PadRight(3, 'x'))
+            .RuleFor(u => u.LastName, f => f.Name.LastName().PadRight(3, 'x'))
             .RuleFor(u => u.IsActive, f => true);
         var activeRequests = activeFaker.Generate(2);
         foreach (var request in activeRequests)
         {
             request.Roles = [testRoleId];
-            await Client.POSTAsync<UserCreateEndpoint, UserCreateRequest, UserCreateResponse>(request);
+            var (createRsp, _) = await Client.POSTAsync<UserCreateEndpoint, UserCreateRequest, UserCreateResponse>(request);
+            createRsp.StatusCode.Should().Be(HttpStatusCode.OK);
         }
 
         // Create inactive users
@@ -138,14 +145,15 @@ public class UserListTests(App app) : TenancyTestsBase(app)
             .RuleFor(u => u.Username, f => marker + f.UniqueIndex + "_inactive")
             .RuleFor(u => u.Email, f => f.Internet.Email() + f.UniqueIndex)
             .RuleFor(u => u.Password, f => f.Internet.Password())
-            .RuleFor(u => u.FirstName, f => f.Name.FirstName())
-            .RuleFor(u => u.LastName, f => f.Name.LastName())
+            .RuleFor(u => u.FirstName, f => f.Name.FirstName().PadRight(3, 'x'))
+            .RuleFor(u => u.LastName, f => f.Name.LastName().PadRight(3, 'x'))
             .RuleFor(u => u.IsActive, f => false);
         var inactiveRequests = inactiveFaker.Generate(2);
         foreach (var request in inactiveRequests)
         {
             request.Roles = [testRoleId];
-            await Client.POSTAsync<UserCreateEndpoint, UserCreateRequest, UserCreateResponse>(request);
+            var (createRsp, _) = await Client.POSTAsync<UserCreateEndpoint, UserCreateRequest, UserCreateResponse>(request);
+            createRsp.StatusCode.Should().Be(HttpStatusCode.OK);
         }
 
         // Get only active users

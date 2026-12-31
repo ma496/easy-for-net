@@ -90,7 +90,7 @@ export function resolveGhToken(account, run = ghAuthToken) {
   if (!account || !GITHUB_LOGIN.test(account)) return { token: null, hint: null };
   const res = run(account);
   if (res.error?.code === "ENOENT") {
-    return { token: null, hint: `gh is not installed, so it cannot act as ${account} (project.githubAccount).` };
+    return { token: null, hint: `gh is not installed, so it cannot act as ${account}.` };
   }
   const token = String(res.stdout ?? "").trim();
   if (/unknown flag:? --user/i.test(String(res.stderr ?? ""))) {
