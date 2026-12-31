@@ -34,7 +34,7 @@ interface ListScreenOptions<TRow, TArgs> {
 /** The options a list with an export passes besides. */
 interface ListScreenExportOptions<TRow, TArgs> {
   /** The endpoint's lazy query hook, which fetches every record. */
-  useLazyQuery: () => readonly [(args: TArgs) => PromiseLike<{ data?: ListDto<TRow>; error?: ApiError }>, ...unknown[]]
+  useLazyQuery: () => readonly [(args: TArgs) => PromiseLike<{ data?: ListDto<TRow>; error?: ApiError }> & { unsubscribe: () => void }, ...unknown[]]
   export: {
     /** The file's name, without its extension. */
     name: string
@@ -74,7 +74,7 @@ interface ListScreenWithExport<TRow> extends ListScreen<TRow> {
 }
 
 /** Stands in for the lazy query of a list without an export. */
-const useNoLazyQuery = () => [async () => ({})] as const
+const useNoLazyQuery = () => [() => Object.assign(Promise.resolve({}), { unsubscribe: () => {} })] as const
 
 /**
  * Everything a list screen does the same way as the others: it turns the address into the request, fetches the
@@ -116,7 +116,10 @@ export function useListScreen<TRow, TArgs>({
     try {
       let list = data
       if (all) {
-        const response = await fetchAll(args({ ...request, all: true }))
+        const fetching = fetchAll(args({ ...request, all: true }))
+        const response = await fetching
+        // Let go of the answer, or every later change to the list would ask for the whole export again.
+        fetching.unsubscribe()
         // A refused request still carries the previous answer's data, which would save an old file.
         if (response.error) {
           apiErrorAlert(response.error)

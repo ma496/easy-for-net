@@ -1,7 +1,10 @@
+import { configureStore } from '@reduxjs/toolkit'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { Provider } from 'react-redux'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SortDirection } from '@/store/api'
+import { appApi } from '@/store/api/_app-api'
 import { useListScreen, type ListScreenRequest, type ListScreenUrl } from './use-list-screen'
 
 const { apiErrorAlert, exportData } = vi.hoisted(() => ({ apiErrorAlert: vi.fn(), exportData: vi.fn() }))
@@ -43,7 +46,7 @@ const error = { status: 429, data: undefined }
 /** Renders a screen that uses the hook, and hands back what the hook gave it and what it asked the API for. */
 const render = ({ url = urlState(), answer = { data: list('a', 'b'), isFetching: false }, everyRow = {} }: { url?: ListScreenUrl; answer?: Answer; everyRow?: Partial<Omit<Answer, 'isFetching'>> } = {}) => {
   const useQuery = vi.fn((_args: Args) => ({ ...answer, refetch: () => undefined }))
-  const fetchAll = vi.fn(async (_args: Args) => everyRow)
+  const fetchAll = vi.fn((_args: Args) => Object.assign(Promise.resolve(everyRow), { unsubscribe: () => undefined }))
   const useScreen = () =>
     useListScreen({
       url,
@@ -147,5 +150,46 @@ describe('useListScreen, the export', () => {
     expect(await screen.exportButton.onExport('csv', true)).toBeUndefined()
     expect(exportData).not.toHaveBeenCalled()
     expect(apiErrorAlert).not.toHaveBeenCalled()
+  })
+})
+
+describe('useListScreen, an export once it is done', () => {
+  it('is not asked for again when a change makes the list outdated, as each one counts towards the export limit', async () => {
+    const asked = vi.fn()
+    const api = appApi.enhanceEndpoints({ addTagTypes: ['Rows'] }).injectEndpoints({
+      endpoints: (builder) => ({
+        rowList: builder.query<{ items: Row[]; total: number }, ListScreenRequest>({
+          queryFn: (request) => {
+            asked(request)
+            return { data: list('a') }
+          },
+          providesTags: ['Rows'],
+        }),
+      }),
+    })
+    const store = configureStore({ reducer: { [api.reducerPath]: api.reducer }, middleware: (getDefault) => getDefault().concat(api.middleware) })
+
+    let onExport: ((format: 'csv', all: boolean) => Promise<unknown>) | undefined
+    const Screen = () => {
+      const { exportButton } = useListScreen({
+        url: urlState(),
+        useQuery: api.useRowListQuery,
+        useLazyQuery: api.useLazyRowListQuery,
+        args: (request) => request,
+        export: { name: 'rows', title: 'Zeilen', row: (row: Row) => ({ Kennung: row.id }) },
+      })
+      onExport = exportButton.onExport
+      return null
+    }
+    const App = () => Provider({ store, children: createElement(Screen) })
+    renderToStaticMarkup(createElement(App))
+
+    await onExport!('csv', true)
+    expect(asked).toHaveBeenCalledTimes(1)
+    expect(exportData).toHaveBeenCalledTimes(1)
+
+    store.dispatch(api.util.invalidateTags(['Rows']))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(asked).toHaveBeenCalledTimes(1)
   })
 })
