@@ -18,12 +18,8 @@ namespace Backend.Features.Tenancy.Core;
 /// membership is administered both from inside a tenant and from the platform, and the two must not
 /// behave differently.
 /// <para>
-/// The last-administrator guard lives here rather than in the endpoints, so that the one rule - a
-/// tenant is never left with no member holding tenant administration - cannot be applied by one
-/// write path and forgotten by another. Removal and role replacement need it asked at different
-/// moments, and it is asked correctly for each here, once. Each write path also locks the tenant for
-/// the duration of its transaction, because a guard that counts administrators has to count them
-/// against a tenant nobody else is changing at the same moment.
+/// Removing a member and replacing a member's roles go through <see cref="ITenantAdministrationGuard"/>, which
+/// refuses to leave the tenant with no tenant administrator.
 /// </para>
 /// <para>
 /// A tenant's own lifecycle is not this service's question. An active membership is a live membership
@@ -182,13 +178,14 @@ public interface ITenantMembershipService
 /// tenant it means in its own predicate - the caller may be a platform administrator acting on a
 /// tenant their session is not in, or acting in no tenant at all - while the soft-delete filter stays
 /// in force throughout, which is what makes a removed membership keep nobody inside a tenant. The
-/// role graph belongs to the identity slice and is reached only through the one contract that slice
+/// role graph belongs to the identity slice and is reached only through the contracts that slice
 /// publishes, so no account, role or assignment type is named here.
 /// </summary>
 [NoDirectUse]
 public class TenantMembershipService(AppDbContext dbContext,
                                      ITenantAuthorizationService tenantAuthorizationService,
                                      ITenantAdministrationGuard tenantAdministrationGuard,
+                                     ITenantLock tenantLock,
                                      ITenantContext tenantContext,
                                      IFeatureValueResolver featureValueResolver) : ITenantMembershipService
 {
@@ -212,7 +209,7 @@ public class TenantMembershipService(AppDbContext dbContext,
 
         // Every membership change of a tenant is serialized against the tenant's own row, so two
         // accounts joining an empty tenant at the same moment cannot both be its first member.
-        await LockTenantAsync(tenantId, cancellationToken);
+        await tenantLock.AcquireAsync([tenantId], cancellationToken);
 
         // Counted inside the lock, so the seats counted cannot change before this membership is saved.
         if (!await tenantAuthorizationService.IsPlatformAccountAsync(userId, cancellationToken))
@@ -261,7 +258,7 @@ public class TenantMembershipService(AppDbContext dbContext,
     /// <inheritdoc />
     public async Task ReserveSeatAsync(Guid tenantId, CancellationToken cancellationToken = default)
     {
-        await LockTenantAsync(tenantId, cancellationToken);
+        await tenantLock.AcquireAsync([tenantId], cancellationToken);
         await EnsureSeatAvailableAsync(tenantId, cancellationToken);
     }
 
@@ -367,24 +364,6 @@ public class TenantMembershipService(AppDbContext dbContext,
             throw new FeatureLimitExceededException(FeatureNames.Identity_MaxUserCount, seats.Limit!.Value);
         }
     }
-
-    /// <summary>
-    /// Takes an exclusive lock on the tenant's own row for the rest of the transaction in progress, so
-    /// that the membership changes of one tenant happen one at a time.
-    /// </summary>
-    /// <param name="tenantId">The tenant whose row is locked.</param>
-    /// <param name="cancellationToken">Token used to cancel the statement.</param>
-    /// <remarks>
-    /// The seat limit and the first member's role are decided by a read followed by a write, and under the
-    /// read-committed isolation the database runs at two such sequences can interleave: two accounts could
-    /// each take the last seat, or each join as the first member. Locking the tenant itself serializes
-    /// them, and <see cref="ITenantAdministrationGuard"/>, which locks the same row, waits its turn too. A
-    /// tenant row that is absent locks nothing and the caller's own lookup reports it missing.
-    /// </remarks>
-    private Task LockTenantAsync(Guid tenantId, CancellationToken cancellationToken)
-        => dbContext.Database.ExecuteSqlAsync(
-            $"""SELECT 1 FROM tenancy."Tenants" WHERE "Id" = {tenantId} FOR UPDATE""",
-            cancellationToken);
 }
 
 /// <summary>

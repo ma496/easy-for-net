@@ -28,7 +28,8 @@ namespace Backend.Features.Identity.Endpoints.Roles;
 /// <para>
 /// A change that alters what the role grants ends, once saved, the sessions of every account holding
 /// the role in the role's own scope, since each carries the permissions it was minted with. Resubmitting
-/// the set the role already holds changes nothing and ends nothing.
+/// the set the role already holds changes nothing and ends nothing. A change that would leave the tenant with
+/// no tenant administrator is refused.
 /// </para>
 /// </remarks>
 sealed class ChangePermissionsEndpoint(

@@ -22,6 +22,7 @@ public class TenancyFeature : IFeature
         services.AddScoped<ITenantService, TenantService>();
         services.AddScoped<ITenantMembershipService, TenantMembershipService>();
         services.AddScoped<ITenantMembershipQuery, TenantMembershipQuery>();
+        services.AddScoped<ITenantLock, TenantLock>();
         services.AddScoped<ITenantContext, TenantContext>();
         services.AddScoped<IEditionService, EditionService>();
 

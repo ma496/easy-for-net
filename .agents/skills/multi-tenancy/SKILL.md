@@ -199,7 +199,15 @@ user lists go through `TenantUsers()`, never `Users()`.
 platform scope too): `IsMemberAsync`, `AddAsync` (grants the tenant's administrator role to its first
 member and enforces `Identity.MaxUserCount` under a tenant row lock), `ReplaceRolesAsync`,
 `RemoveAsync` (both refuse to remove the last tenant administrator), `GetSeatsAsync` (`TenantSeats`:
-`Used`, `Limit`, `IsFull`; platform accounts take no seat).
+`Used`, `Limit`, `IsFull`; platform accounts take no seat). A write path that creates a member itself
+reserves the seat in the same transaction:
+
+```csharp
+await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
+await tenantMembershipService.ReserveSeatAsync(tenantId, ct);
+await userService.CreateAsync(entity, request.Password);
+await transaction.CommitAsync(ct);
+```
 
 Any change that can take a tenant's last administrator away — a user's roles or activity, a deleted user,
 membership or role, a role's permissions — is made through `ITenantAdministrationGuard`
@@ -213,15 +221,7 @@ if (!await tenantAdministrationGuard.TryChangeAccountAsync(entity.Id, () => user
 ```
 
 `TryChangeTenantAsync` is for a change inside one tenant, `WithdrawAccountsAsync` for a bulk deletion or
-deactivation, which skips the last administrators instead of refusing. A write path that creates a member itself
-reserves the seat in the same transaction:
-
-```csharp
-await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
-await tenantMembershipService.ReserveSeatAsync(tenantId, ct);
-await userService.CreateAsync(entity, request.Password);
-await transaction.CommitAsync(ct);
-```
+deactivation, which skips the last administrators instead of refusing.
 
 ## 7. The host, switching and exiting
 

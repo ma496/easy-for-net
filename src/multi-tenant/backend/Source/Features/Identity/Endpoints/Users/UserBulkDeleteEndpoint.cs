@@ -33,9 +33,9 @@ sealed class UserBulkDeleteEndpoint(AppDbContext dbContext,
 
         if (users.Count > 0)
         {
-            var kept = await tenantAdministrationGuard.WithdrawAccountsAsync([.. users.Select(user => user.Id)], async lastAdministrators =>
+            var kept = await tenantAdministrationGuard.WithdrawAccountsAsync([.. users.Select(user => user.Id)], async withdrawn =>
             {
-                users.RemoveAll(user => lastAdministrators.Contains(user.Id));
+                users.RemoveAll(user => !withdrawn.Contains(user.Id));
                 dbContext.Users.RemoveRange(users);
                 await dbContext.SaveChangesAsync(cancellationToken);
             }, cancellationToken);

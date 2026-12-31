@@ -1,3 +1,5 @@
+using Backend.Features.Tenancy.Core;
+
 namespace Backend.Features.Identity.Core;
 
 /// <summary>
@@ -15,6 +17,10 @@ namespace Backend.Features.Identity.Core;
 /// <para>
 /// A tenant that has no administrator already is not held to having one, a suspended tenant is held to it and a
 /// deleted one is not. Whoever asks gets the same answer, a platform administrator included.
+/// </para>
+/// <para>
+/// An account joining a tenant at the very moment it is deleted or deactivated is not seen: its memberships are
+/// read before the tenants are locked. Locking the account as well would deadlock with a change to its roles.
 /// </para>
 /// </remarks>
 [AllowOutside]
@@ -43,7 +49,7 @@ public interface ITenantAdministrationGuard
     /// tenant once the accounts named before it are gone.
     /// </summary>
     /// <param name="userIds">The accounts, in the order they are to go.</param>
-    /// <param name="withdraw">Deletes or deactivates every account but the ones it is given, and saves.</param>
+    /// <param name="withdraw">Deletes or deactivates the accounts it is given, and no others, and saves.</param>
     /// <param name="cancellationToken">Token used to cancel the reads and the transaction.</param>
     /// <returns>The accounts left out, in the order they were named.</returns>
     Task<IReadOnlyList<Guid>> WithdrawAccountsAsync(IReadOnlyList<Guid> userIds, Func<IReadOnlyList<Guid>, Task> withdraw, CancellationToken cancellationToken = default);
@@ -53,7 +59,7 @@ public interface ITenantAdministrationGuard
 /// Default <see cref="ITenantAdministrationGuard"/>.
 /// </summary>
 [NoDirectUse]
-public class TenantAdministrationGuard(AppDbContext dbContext) : ITenantAdministrationGuard
+public class TenantAdministrationGuard(AppDbContext dbContext, ITenantLock tenantLock) : ITenantAdministrationGuard
 {
     /// <summary>
     /// The permission that makes its holder a tenant administrator: replacing a member's roles is the one
@@ -76,6 +82,7 @@ public class TenantAdministrationGuard(AppDbContext dbContext) : ITenantAdminist
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         var administrators = await LockAndReadAdministratorsAsync(tenantIds, cancellationToken);
+        var administeredTenantIds = administrators.Keys.ToList();
 
         var kept = new List<Guid>();
         foreach (var userId in userIds)
@@ -90,7 +97,14 @@ public class TenantAdministrationGuard(AppDbContext dbContext) : ITenantAdminist
             administered.ForEach(holders => holders.Remove(userId));
         }
 
-        await withdraw(kept);
+        await withdraw([.. userIds.Except(kept)]);
+
+        // The accounts left out make this certain, unless the callback changed more than it was given.
+        if ((await ReadAdministratorsAsync(administeredTenantIds, cancellationToken)).Count < administeredTenantIds.Count)
+        {
+            throw new InvalidOperationException("Accounts were withdrawn that leave a tenant with no tenant administrator.");
+        }
+
         await transaction.CommitAsync(cancellationToken);
         return kept;
     }
@@ -122,6 +136,7 @@ public class TenantAdministrationGuard(AppDbContext dbContext) : ITenantAdminist
     /// </summary>
     private async Task<List<Guid>> TenantsOfAsync(IReadOnlyList<Guid> userIds, CancellationToken cancellationToken)
         => await dbContext.TenantMemberships
+            .AsNoTracking()
             .AcrossAllTenants()
             .Where(membership => userIds.Contains(membership.UserId))
             .Select(membership => membership.TenantId!.Value)
@@ -129,23 +144,10 @@ public class TenantAdministrationGuard(AppDbContext dbContext) : ITenantAdminist
             .ToListAsync(cancellationToken);
 
     /// <summary>
-    /// Locks the tenants, always in the same order so that two requests cannot deadlock, and reads the
-    /// administrators of the ones that are not deleted. The lock is the one membership changes and the seat
-    /// limit take.
+    /// Locks the tenants and reads the administrators of the ones that are not deleted.
     /// </summary>
     private async Task<Dictionary<Guid, HashSet<Guid>>> LockAndReadAdministratorsAsync(List<Guid> tenantIds, CancellationToken cancellationToken)
-    {
-        if (tenantIds.Count == 0)
-        {
-            return [];
-        }
-
-        var liveTenantIds = await dbContext.Database
-            .SqlQuery<Guid>($"""SELECT "Id" FROM tenancy."Tenants" WHERE "Id" = ANY ({tenantIds}) AND NOT "IsDeleted" ORDER BY "Id" FOR UPDATE""")
-            .ToListAsync(cancellationToken);
-
-        return await ReadAdministratorsAsync(liveTenantIds, cancellationToken);
-    }
+        => await ReadAdministratorsAsync(await tenantLock.AcquireAsync(tenantIds, cancellationToken), cancellationToken);
 
     /// <summary>
     /// The administrators of each tenant that has any. The soft-delete filter stays in force, so a deleted
@@ -159,7 +161,7 @@ public class TenantAdministrationGuard(AppDbContext dbContext) : ITenantAdminist
         }
 
         var administrators = await (
-                from membership in dbContext.TenantMemberships.AcrossAllTenants()
+                from membership in dbContext.TenantMemberships.AsNoTracking().AcrossAllTenants()
                 join account in dbContext.Users on membership.UserId equals account.Id
                 join assignment in dbContext.UserRoles on account.Id equals assignment.UserId
                 join role in dbContext.Roles.AcrossAllTenants() on assignment.RoleId equals role.Id

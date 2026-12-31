@@ -1,6 +1,6 @@
 # EasyForNet
 
-The language of the application templates and of the projects generated from them.
+The language of the application templates.
 
 ## Language
 

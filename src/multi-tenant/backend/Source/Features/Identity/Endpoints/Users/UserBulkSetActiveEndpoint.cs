@@ -44,9 +44,9 @@ sealed class UserBulkSetActiveEndpoint(AppDbContext dbContext,
         }
         else
         {
-            var kept = await tenantAdministrationGuard.WithdrawAccountsAsync([.. users.Select(user => user.Id)], async lastAdministrators =>
+            var kept = await tenantAdministrationGuard.WithdrawAccountsAsync([.. users.Select(user => user.Id)], async withdrawn =>
             {
-                users.RemoveAll(user => lastAdministrators.Contains(user.Id));
+                users.RemoveAll(user => !withdrawn.Contains(user.Id));
                 await SetActiveAsync(users, isActive, cancellationToken);
             }, cancellationToken);
 

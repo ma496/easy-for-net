@@ -171,7 +171,7 @@ public abstract class TenancyTestsBase(App app) : AppTestsBase(app)
     }
 
     /// <summary>Adds an administrator to the tenant, through a role of its own.</summary>
-    protected async Task<User> CreateTenantAdministratorAsync(Guid tenantId)
+    protected async Task<User> AddTenantAdministratorAsync(Guid tenantId)
         => await CreateTenantUserAsync(tenantId, await CreateTenantRoleAsync(tenantId, Allow.TenantMember_UpdateRoles));
 
     /// <summary>

@@ -57,7 +57,7 @@ public class LastTenantAdministratorTests(App app) : SessionRevocationTestsBase(
     public async Task Taking_One_Of_Two_Administrators_Away_Is_Allowed(Change change)
     {
         var tenant = await ArrangeAsync();
-        var other = await CreateTenantAdministratorAsync(tenant.Id);
+        var other = await AddTenantAdministratorAsync(tenant.Id);
 
         var (status, _) = await ApplyAsync(tenant, change);
 
@@ -72,7 +72,7 @@ public class LastTenantAdministratorTests(App app) : SessionRevocationTestsBase(
     public async Task An_Inactive_Administrator_Does_Not_Count()
     {
         var tenant = await ArrangeAsync();
-        var inactive = await CreateTenantAdministratorAsync(tenant.Id);
+        var inactive = await AddTenantAdministratorAsync(tenant.Id);
         await DeactivateDirectlyAsync(inactive.Id);
 
         var (status, codes) = await ApplyAsync(tenant, Change.DeleteUser);
@@ -119,7 +119,7 @@ public class LastTenantAdministratorTests(App app) : SessionRevocationTestsBase(
     public async Task Bulk_Delete_Skips_The_Last_Administrator()
     {
         var tenant = await ArrangeAsync();
-        var second = await CreateTenantAdministratorAsync(tenant.Id);
+        var second = await AddTenantAdministratorAsync(tenant.Id);
         var member = await CreateTenantUserAsync(tenant.Id, tenant.OrdinaryRoleId);
 
         var (rsp, res) = await tenant.Caller.POSTAsync<UserBulkDeleteEndpoint, UserBulkDeleteRequest, UserBulkDeleteResponse>(
@@ -139,7 +139,7 @@ public class LastTenantAdministratorTests(App app) : SessionRevocationTestsBase(
     public async Task Bulk_Deactivate_Skips_The_Last_Administrator()
     {
         var tenant = await ArrangeAsync();
-        var second = await CreateTenantAdministratorAsync(tenant.Id);
+        var second = await AddTenantAdministratorAsync(tenant.Id);
         var firstSession = await SessionForAsync(tenant.Administrator.Username, tenant.Id);
         var secondSession = await SessionForAsync(second.Username, tenant.Id);
 
@@ -194,21 +194,29 @@ public class LastTenantAdministratorTests(App app) : SessionRevocationTestsBase(
     }
 
     /// <summary>
-    /// Verifies that two requests at once, one deleting an administrator and the other withdrawing the
-    /// permission the other administrator's role grants, cannot between them leave the tenant with none.
+    /// Verifies that a change waits for another one in progress in the same tenant and is judged by what that one
+    /// leaves: the other administrator goes while the request is waiting, so the request is refused.
     /// </summary>
     [Fact]
-    public async Task Concurrent_Changes_Cannot_Take_Every_Administrator_Away()
+    public async Task A_Change_Waits_For_The_One_In_Progress()
     {
+        var cancellationToken = TestContext.Current.CancellationToken;
         var tenant = await ArrangeAsync();
-        var second = await CreateTenantAdministratorAsync(tenant.Id);
+        var other = await AddTenantAdministratorAsync(tenant.Id);
+        await using var transaction = await DbContext.Database.BeginTransactionAsync(cancellationToken);
+        await Service<ITenantLock>().AcquireAsync([tenant.Id], cancellationToken);
+        await DeactivateDirectlyAsync(other.Id);
 
-        var results = await Task.WhenAll(
-            ApplyAsync(tenant, Change.WithdrawPermission),
-            ApplyAsync(tenant with { Administrator = second }, Change.DeleteUser));
+        // Without the lock the request would answer at once, counting on the administrator going here.
+        var request = ApplyAsync(tenant, Change.DeleteUser);
+        var first = await Task.WhenAny(request, Task.Delay(TimeSpan.FromSeconds(1), cancellationToken));
+        await transaction.CommitAsync(cancellationToken);
+        var (status, codes) = await request;
 
-        results.Select(result => result.Status).Should().BeEquivalentTo([HttpStatusCode.OK, HttpStatusCode.BadRequest]);
-        (await AdministratorIdsAsync(tenant.Id)).Should().ContainSingle();
+        first.Should().NotBe(request, "the tenant is locked");
+        status.Should().Be(HttpStatusCode.BadRequest);
+        codes.Should().Equal(ErrorCodes.LastTenantAdministrator.Value);
+        (await AdministratorIdsAsync(tenant.Id)).Should().Equal(tenant.Administrator.Id);
     }
 
     /// <summary>
