@@ -88,6 +88,10 @@ return (
 )
 ```
 
+The provider goes back to the last page there is when the current one came back empty (its last rows were
+deleted). Keep the early return on a query error: no rows and a zero count would look like that too. A
+screen that keeps its toolbar on an error passes `rowCount={error ? undefined : (data?.total ?? 0)}` instead.
+
 Columns are built with `createDataTableColumnHelper<UserListDto>()` from `@/components/ui/data-table`, wrapped in `columnHelper.columns([...])`; the actions column is
 `columnHelper.display({ id: 'actions', header: t('table.actions') || 'Actions', ... })` and renders
 `DataTableRowActions` — a three-dot trigger opening a portaled menu of labelled actions, which
@@ -168,7 +172,15 @@ exactly this. A new cache tag needs an entry in `REVALIDATABLE_TAGS` naming the 
 clear it — see the `seo` skill.
 
 Export re-fetches with `all: true` through the lazy query, maps rows to a flat object, and calls
-`exportData(format, rows, 'Users', 'users')` (`format` is `'excel' | 'csv'`).
+`exportData(format, rows, 'Users', 'users')` (`format` is `'excel' | 'csv'`). The API allows
+only a few exports a minute, and a refused one still carries the previous answer's `data`, so return on
+the error first, or the user gets an old file:
+
+```tsx
+const response = await fetchUsers({ /* the list's own arguments */ all: true })
+if (response.error) { apiErrorAlert(response.error); return }
+dataToExport = response.data?.items ?? []
+```
 
 ## Selecting rows and bulk actions
 
@@ -197,8 +209,6 @@ const handleBulkDelete = async (rows: UserListDto[], { clearSelection, focusSele
   <DataTable bulkActions={[{ label, icon, variant: 'danger', onClick: handleBulkDelete, isLoading: isBulkDeleting, hidden: !canDelete }]} />
 ```
 
-- Keep the early return on a query error (above): with selection on, a provider holding no rows and a
-  zero count takes the page for one that was just emptied and goes back to an earlier one.
 - A selection covers the current page. It clears when the page, page size, sort or `selectionScope`
   changes, so put the **applied** search (`url.search`, not `url.searchInput`) and every filter in it.
 - `getSelectBlockedReason` returns the translated reason a row cannot be selected. Block only what the

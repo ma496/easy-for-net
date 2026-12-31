@@ -242,15 +242,19 @@ public class FileTypeTests(App app) : FileTestsBase(app)
     /// record naming the upload, and no stored content holding its bytes.
     /// </summary>
     /// <param name="client">The client to upload as.</param>
-    /// <param name="bytes">The content.</param>
+    /// <param name="bytes">
+    /// The content. Unless it is empty, a unique tail is added, so that a file another class stores meanwhile
+    /// is never taken for this one.
+    /// </param>
     /// <param name="fileName">A name no other upload uses.</param>
     /// <param name="contentType">The content type the client claims.</param>
     private async Task AssertRefusedAsync(HttpClient client, byte[] bytes, string fileName, string contentType = "application/octet-stream")
     {
+        byte[] content = bytes.Length == 0 ? bytes : [.. bytes, .. Guid.NewGuid().ToByteArray()];
         var contentBefore = StoredContentNames();
 
         var (response, refusal) = await client.POSTAsync<FileUploadEndpoint, FileUploadRequest, ProblemDetails>(
-            UploadRequest(bytes, fileName, contentType),
+            UploadRequest(content, fileName, contentType),
             sendAsFormData: true);
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest, "the upload is refused rather than answered with a stored name");
@@ -258,7 +262,7 @@ public class FileTypeTests(App app) : FileTestsBase(app)
         refusal.Errors.First().Code.Should().Be(ErrorCodes.FileTypeNotAllowed.Value);
         refusal.Errors.First().Name.Should().Be("file");
         (await AnyStoredFileNamedAsync(fileName)).Should().BeFalse("a refused upload records nothing");
-        await AssertNoStoredContentHoldsAsync(contentBefore, bytes);
+        await AssertNoStoredContentHoldsAsync(contentBefore, content);
     }
 
     #endregion

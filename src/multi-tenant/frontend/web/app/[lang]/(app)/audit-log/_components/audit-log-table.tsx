@@ -1,12 +1,12 @@
 'use client'
 
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useRef, useState } from 'react'
 import { createParser } from 'nuqs'
 import { Eye, History, RotateCw, UserSearch, X } from 'lucide-react'
 import { useTranslation } from '@/i18n'
 import { useTableUrlState } from '@/hooks'
 import { ApiErrorMessages, Badge, Button } from '@/components/ui'
-import { DataTable, DataTableExportButton, DataTableFilterButton, DataTablePagination, DataTableProvider, DataTableRowActions, DataTableToolbar, createDataTableColumnHelper, pageAfterEmpty } from '@/components/ui/data-table'
+import { DataTable, DataTableExportButton, DataTableFilterButton, DataTablePagination, DataTableProvider, DataTableRowActions, DataTableToolbar, createDataTableColumnHelper } from '@/components/ui/data-table'
 import { apiErrorAlert, exportData, warningAlert, type ExportFormat } from '@/lib/utils'
 import { useAppSelector } from '@/store/hooks'
 import { SortDirection } from '@/store/api'
@@ -111,13 +111,6 @@ const AuditLogList = memo(function AuditLogList({ onView }: AuditLogListProps) {
   )
   const [fetchEntries] = useLazyAuditLogListQuery()
   const entries = data?.items ?? []
-
-  // An address may name a page past the last, as when entries were deleted since: go to the last one there is.
-  const { setPagination } = url
-  const existingPage = data && !isFetching && !error ? pageAfterEmpty(data.items.length, data.total, url.pagination) : undefined
-  useEffect(() => {
-    if (existingPage !== undefined) setPagination((current) => ({ ...current, pageIndex: existingPage }), { replace: true })
-  }, [existingPage, setPagination])
 
   // Removing a chip removes the button that had the focus.
   const filterButtonRef = useRef<HTMLButtonElement>(null)
@@ -268,7 +261,7 @@ const AuditLogList = memo(function AuditLogList({ onView }: AuditLogListProps) {
   return (
     <DataTableProvider
       data={entries}
-      rowCount={data?.total ?? 0}
+      rowCount={error ? undefined : (data?.total ?? 0)}
       columns={columns}
       getRowId={(row) => row.id}
       sorting={url.sorting}

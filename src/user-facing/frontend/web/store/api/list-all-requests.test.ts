@@ -56,4 +56,17 @@ describe('list requests for every row', () => {
 
     expect(outsideExport).toEqual([])
   })
+
+  it('say why they failed, as a refused one still carries the previous answer and would export an old file', () => {
+    const silent = sources
+      .filter(({ file }) => askingForAll.includes(file))
+      .filter(({ text }) => {
+        const start = text.indexOf('const handleExport')
+        const handler = text.slice(start, text.indexOf('\n  }\n', start))
+        return !/if \(response\.error\) \{\s*apiErrorAlert\(response\.error\)\s*return\s*\}/.test(handler)
+      })
+      .map(({ file }) => file)
+
+    expect(silent).toEqual([])
+  })
 })

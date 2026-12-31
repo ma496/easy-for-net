@@ -57,9 +57,11 @@ export const EditionTable = () => {
           search: url.search || undefined,
           all: true,
         })
-        if (response.data) {
-          dataToExport = response.data?.items
+        if (response.error) {
+          apiErrorAlert(response.error)
+          return
         }
+        dataToExport = response.data?.items ?? []
       } else {
         dataToExport = editionListResponse?.items || []
       }
