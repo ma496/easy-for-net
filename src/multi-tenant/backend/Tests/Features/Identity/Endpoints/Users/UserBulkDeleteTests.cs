@@ -184,6 +184,8 @@ public class UserBulkDeleteTests(App app) : SessionRevocationTestsBase(app)
     {
         var tenantA = await CreateTenantAsync();
         var tenantB = await CreateTenantAsync();
+        await AddTenantAdministratorAsync(tenantA.Id);
+        await AddTenantAdministratorAsync(tenantB.Id);
         var shared = await CreateDualTenantMemberAsync(tenantA.Id, tenantB.Id);
         await MarkAsPlatformAccountAsync(shared.Id);
         await UserService.AssignRoleAsync(shared.Id, await CreatePlatformRoleAsync());

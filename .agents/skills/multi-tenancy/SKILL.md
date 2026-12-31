@@ -209,6 +209,20 @@ await userService.CreateAsync(entity, request.Password);
 await transaction.CommitAsync(ct);
 ```
 
+Any change that can take a tenant's last administrator away — a user's roles or activity, a deleted user,
+membership or role, a role's permissions — is made through `ITenantAdministrationGuard`
+(`Features/Identity/Core`, `[AllowOutside]`), and sessions are revoked after it returns:
+
+```csharp
+if (!await tenantAdministrationGuard.TryChangeAccountAsync(entity.Id, () => userService.DeleteAsync(entity), ct))
+{
+    this.ThrowError(ErrorCodes.LastTenantAdministrator);
+}
+```
+
+`TryChangeTenantAsync` is for a change inside one tenant, `WithdrawAccountsAsync` for a bulk deletion or
+deactivation, which skips the last administrators instead of refusing.
+
 ## 7. The host, switching and exiting
 
 **The host chooses, it never grants.** `ITenantHostResolver` (`Features/Tenancy/Core/Hosting`,

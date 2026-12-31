@@ -268,7 +268,7 @@
       "tenantIdentifierReserved": "Cet identifiant est réservé. Choisissez-en un autre.",
       "tenantIdentifierAlreadyExists": "L'identifiant du locataire existe déjà",
       "duplicateTenantMembership": "Cet utilisateur est déjà membre de ce locataire",
-      "lastTenantAdministrator": "Le dernier administrateur du locataire ne peut pas être retiré",
+      "lastTenantAdministrator": "Un locataire doit conserver au moins un administrateur",
       "systemCreatedTenantCannotBeModified": "Le locataire créé par le système ne peut pas être modifié",
       "crossTenantFileAccess": "Ce fichier appartient à un autre locataire",
       "platformPermissionNotGrantable": "Les permissions de plateforme ne peuvent pas être accordées à un rôle de locataire",

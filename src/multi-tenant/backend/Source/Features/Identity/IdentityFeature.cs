@@ -50,6 +50,7 @@ public class IdentityFeature : IFeature
         services.AddScoped<IAuthTokenCleanService, AuthTokenCleanService>();
         services.AddScoped<ITokenCleanService, TokenCleanService>();
         services.AddScoped<ITenantAuthorizationService, TenantAuthorizationService>();
+        services.AddScoped<ITenantAdministrationGuard, TenantAdministrationGuard>();
 
         // Singleton: it holds nothing and reads through the context it is handed, for the audit log's
         // interceptor and contributors, which are singletons too.

@@ -12,11 +12,13 @@ namespace Backend.Features.Identity.Endpoints.Users;
 /// A session carries the grants it was minted with, so once the change has committed the sessions it
 /// invalidates are ended: deactivating the account ends every session it holds, and changing its roles
 /// ends its sessions in the scope those roles belong to - the tenant being acted in, or platform scope.
+/// A change that would leave a tenant with no tenant administrator is refused.
 /// </remarks>
 sealed class UserUpdateEndpoint(IUserService userService,
                                 AppDbContext dbContext,
                                 IUserChangeRules userChangeRules,
                                 ITenantContext tenantContext,
+                                ITenantAdministrationGuard tenantAdministrationGuard,
                                 ISessionRevocationService sessionRevocationService)
     : Endpoint<UserUpdateRequest, UserUpdateResponse>
 {
@@ -94,7 +96,10 @@ sealed class UserUpdateEndpoint(IUserService userService,
         }
 
         // save entity to db
-        await userService.UpdateAsync(entity);
+        if (!await tenantAdministrationGuard.TryChangeAccountAsync(entity.Id, () => userService.UpdateAsync(entity), cancellationToken))
+        {
+            this.ThrowError(ErrorCodes.LastTenantAdministrator);
+        }
 
         // Only after the change is saved, so a refused or failed update revokes nothing. The roles just
         // replaced are the tenant query filter's own - the scope being acted in - so that is the scope

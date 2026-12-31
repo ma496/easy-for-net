@@ -276,8 +276,7 @@ public class TenantConcurrencyTests(App app) : TenancyTestsBase(app)
             1,
             "the two removals are decided one after the other, so the second one is the one that would leave the tenant unadministered and is refused");
 
-        (await TenantAuthorizationService.AnyOtherMemberHoldsTenantAdministrationAsync(tenant.Id, Guid.Empty, cancellationToken))
-            .Should().BeTrue("whichever removal survived, the tenant still has a member who can administer it");
+        (await AdministratorIdsAsync(tenant.Id)).Should().ContainSingle("whichever removal survived, the tenant still has a member who can administer it");
     }
 
     /// <summary>

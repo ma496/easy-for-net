@@ -268,7 +268,7 @@
       "tenantIdentifierReserved": "Этот идентификатор зарезервирован. Выберите другой.",
       "tenantIdentifierAlreadyExists": "Идентификатор арендатора уже существует",
       "duplicateTenantMembership": "Этот пользователь уже является участником этого арендатора",
-      "lastTenantAdministrator": "Последнего администратора арендатора нельзя удалить",
+      "lastTenantAdministrator": "У арендатора должен оставаться хотя бы один администратор",
       "systemCreatedTenantCannotBeModified": "Арендатора, созданного системой, нельзя изменить",
       "crossTenantFileAccess": "Этот файл принадлежит другому арендатору",
       "platformPermissionNotGrantable": "Права платформы нельзя назначить роли арендатора",

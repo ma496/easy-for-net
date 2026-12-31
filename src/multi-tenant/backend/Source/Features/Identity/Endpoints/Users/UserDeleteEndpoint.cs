@@ -4,10 +4,12 @@ using Backend.Features.Identity.Core.Sessions;
 namespace Backend.Features.Identity.Endpoints.Users;
 
 /// <summary>
-/// This endpoint that handles <c>DELETE /users/{id}</c> to remove an existing user (refusing to delete a system-created user).
+/// This endpoint that handles <c>DELETE /users/{id}</c> to remove an existing user, refusing a system-created
+/// one and the last tenant administrator of any tenant.
 /// </summary>
 sealed class UserDeleteEndpoint(IUserService userService,
                                 IUserChangeRules userChangeRules,
+                                ITenantAdministrationGuard tenantAdministrationGuard,
                                 ISessionRevocationService sessionRevocationService) : Endpoint<UserDeleteRequest, UserDeleteResponse>
 {
     public override void Configure()
@@ -38,7 +40,10 @@ sealed class UserDeleteEndpoint(IUserService userService,
 
         // Delete the entity from the db - the account already read above, so the deletion cannot reach
         // one the caller may not administer.
-        await userService.DeleteAsync(entity);
+        if (!await tenantAdministrationGuard.TryChangeAccountAsync(entity.Id, () => userService.DeleteAsync(entity), cancellationToken))
+        {
+            this.ThrowError(ErrorCodes.LastTenantAdministrator);
+        }
 
         // A deleted account keeps no session anywhere, ended once the deletion has been saved.
         await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeUserAsync(entity.Id, CancellationToken.None));

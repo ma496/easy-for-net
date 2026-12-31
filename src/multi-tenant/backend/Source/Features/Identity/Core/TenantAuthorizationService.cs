@@ -75,34 +75,6 @@ public interface ITenantAuthorizationService
     Task ReplaceTenantRoleAssignmentsAsync(Guid tenantId, Guid userId, IReadOnlyCollection<Guid> roleIds, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Tells whether any member of a tenant, other than the one named, holds tenant administration
-    /// there. This is the reading behind the last-administrator refusal: a tenant none of whose
-    /// counted members holds the permission is administrable by nobody from inside it.
-    /// </summary>
-    /// <param name="tenantId">The tenant being examined.</param>
-    /// <param name="excludedUserId">
-    /// The member left out of the count, or <see cref="Guid.Empty"/> to count every member.
-    /// </param>
-    /// <param name="cancellationToken">Token used to cancel the read.</param>
-    /// <returns><see langword="true"/> when a counted member holds tenant administration.</returns>
-    /// <remarks>
-    /// The two callers ask this differently, and the difference is the whole of the guard.
-    /// <para>
-    /// Removing a membership asks before the change, naming the member being removed: that member is
-    /// on their way out, so administration they hold must not count towards what survives.
-    /// </para>
-    /// <para>
-    /// Replacing a member's role assignments must not ask that way. The set being granted may itself
-    /// keep or confer administration, so excluding that member would refuse a change that leaves the
-    /// tenant perfectly well administered. That caller applies the replacement inside its own
-    /// transaction and then asks with <see cref="Guid.Empty"/> - counting every member, this one
-    /// included, with the new assignments in force - rolling the transaction back and refusing only
-    /// when the answer is <see langword="false"/>.
-    /// </para>
-    /// </remarks>
-    Task<bool> AnyOtherMemberHoldsTenantAdministrationAsync(Guid tenantId, Guid excludedUserId, CancellationToken cancellationToken = default);
-
-    /// <summary>
     /// Tells whether an account may exercise one named permission inside one named tenant: it holds a
     /// live membership there, and a role it holds there - or a platform-scoped role, which belongs to
     /// no tenant and so applies in all of them - grants that permission. Every permission asked about
@@ -250,14 +222,6 @@ public class TenantAuthorizationService(AppDbContext dbContext,
     private const string AdministratorRoleNameNormalized = "admin";
     private const string AdministratorRoleDescription = "Tenant Admin Role";
 
-    /// <summary>
-    /// The permission that constitutes tenant administration. Replacing a member's role assignments
-    /// is the one operation that can put administration back into anybody's hands, so a tenant that
-    /// lost its last holder of it would be administrable by nobody from inside - exactly the state
-    /// the last-administrator guard exists to prevent.
-    /// </summary>
-    private const string TenantAdministrationPermission = Allow.TenantMember_UpdateRoles;
-
     /// <inheritdoc />
     public Task<bool> UserExistsAsync(Guid userId, CancellationToken cancellationToken = default)
         // Read off the set rather than through the user service: an account belongs to no tenant of
@@ -370,34 +334,6 @@ public class TenantAuthorizationService(AppDbContext dbContext,
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
-    }
-
-    /// <inheritdoc />
-    public async Task<bool> AnyOtherMemberHoldsTenantAdministrationAsync(Guid tenantId, Guid excludedUserId, CancellationToken cancellationToken = default)
-    {
-        // The tenant's own roles that grant administration. The soft-delete filter stays in force, so
-        // a deleted role keeps nobody in administration, and the tenant predicate is what stops a role
-        // of another tenant from counting towards this one.
-        var administratorRoleIds = dbContext.Roles
-            .AsNoTracking()
-            .AcrossAllTenants()
-            .Where(role => role.TenantId == tenantId
-                           && role.RolePermissions.Any(rolePermission => rolePermission.Permission.Name == TenantAdministrationPermission))
-            .Select(role => role.Id);
-
-        // Removed memberships are soft deleted, so only members who still hold one are counted, and a
-        // deactivated account is not counted at all: it cannot sign in, so administration it holds is
-        // administration nobody can exercise, and a tenant left with only such members is exactly the
-        // unadministrable state this guard exists to prevent.
-        return await dbContext.TenantMemberships
-            .AsNoTracking()
-            .AcrossAllTenants()
-            .AnyAsync(membership => membership.TenantId == tenantId
-                                    && membership.UserId != excludedUserId
-                                    && dbContext.Users.Any(account => account.Id == membership.UserId && account.IsActive)
-                                    && dbContext.UserRoles.Any(assignment => assignment.UserId == membership.UserId
-                                                                             && administratorRoleIds.Contains(assignment.RoleId)),
-                cancellationToken);
     }
 
     /// <inheritdoc />

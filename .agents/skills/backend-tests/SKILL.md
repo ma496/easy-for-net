@@ -98,7 +98,7 @@ public class UserCreateTests(App app) : AppTestsBase(app)
 | Base | Adds |
 | --- | --- |
 | `AppTestsBase` | client, scope, sign-in, `TenantContext` (table below) |
-| `TenancyTestsBase` (`Tests/Features/Tenancy`) | `CreateTenantAsync`, `CreateTenantRoleAsync(tenantId, params permissions)`, `CreateTenantUserAsync(tenantId, params roleIds)`, `CreateAccountWithoutMembershipAsync`, `CreateDualTenantMemberAsync`, `CreateEditionAsync`, `PutOnEditionAsync`, `CreateTenantOnEditionAsync`, `SignInAsAsync(username, tenantId?)`, `ClientForAsync(username, tenantId?)`, `TenantScopedAsync`, `SessionForAsync` (a renewable session), `SignInAsPlatformAdministratorEnteringAsync`, `NewTenantIdentifier()` |
+| `TenancyTestsBase` (`Tests/Features/Tenancy`) | `CreateTenantAsync`, `CreateTenantRoleAsync(tenantId, params permissions)`, `CreateTenantUserAsync(tenantId, params roleIds)`, `AddTenantAdministratorAsync(tenantId)`, `AdministratorIdsAsync(tenantId)`, `CreateAccountWithoutMembershipAsync`, `CreateDualTenantMemberAsync`, `CreateEditionAsync`, `PutOnEditionAsync`, `CreateTenantOnEditionAsync`, `SignInAsAsync(username, tenantId?)`, `ClientForAsync(username, tenantId?)`, `TenantScopedAsync`, `SessionForAsync` (a renewable session), `SignInAsPlatformAdministratorEnteringAsync`, `NewTenantIdentifier()` |
 | `FeatureTestsBase` (`Tests/FeatureManagement`) | stored feature values and their resolution: `SetForTenantAsync`, `SetForEditionAsync`, `ResolveForTenantAsync`, plus the feature services (`FeatureValueStore`, `FeatureValueResolver`, …) |
 | `SettingsTestsBase` (`Tests/Features/Settings`) | the `Settings` collection and its layers: `SetPlatformValuesAsync`, `SetTenantValuesAsync`, `TenantClientAsync`, `PlatformClientAsync`, `StoredValuesAsync`, and a teardown that removes every platform row (see the `settings` skill) |
 | `SessionRevocationTestsBase` (`Tests/Features/Identity`) | `AssertEndedAsync` / `AssertAliveAsync` over a `SessionForAsync` session, `RefreshStatusAsync`, `CreatePlatformRoleAsync` |
@@ -255,7 +255,9 @@ Worth knowing before changing the fixtures, because each of these is load-bearin
 - an entity that is neither `IMayHaveTenant` nor `IHaveTenant` and is not in the written exemption
   list (`TenantScopingTests`);
 - a permission requiring an undeclared feature, or a `Platform`-scoped permission requiring any
-  (`PermissionFeatureDeclarationTests`).
+  (`PermissionFeatureDeclarationTests`);
+- a file that can take a tenant administrator away without calling `ITenantAdministrationGuard`, unless it is
+  in the written exemption list (`TenantAdministrationTests`).
 
 `Tests/Architect/Features/Feature{A,B}` are deliberate violations used as fixtures — leave them
 alone.

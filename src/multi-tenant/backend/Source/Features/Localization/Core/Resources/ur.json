@@ -268,7 +268,7 @@
       "tenantIdentifierReserved": "یہ شناخت کنندہ مخصوص ہے۔ کوئی دوسرا منتخب کریں۔",
       "tenantIdentifierAlreadyExists": "ٹیننٹ کا شناخت کنندہ پہلے سے موجود ہے",
       "duplicateTenantMembership": "یہ صارف پہلے ہی اس ٹیننٹ کا رکن ہے",
-      "lastTenantAdministrator": "آخری ٹیننٹ منتظم کو نہیں ہٹایا جا سکتا",
+      "lastTenantAdministrator": "ٹیننٹ میں کم از کم ایک منتظم کا رہنا ضروری ہے",
       "systemCreatedTenantCannotBeModified": "سسٹم کا بنایا ہوا ٹیننٹ تبدیل نہیں کیا جا سکتا",
       "crossTenantFileAccess": "یہ فائل کسی دوسرے ٹیننٹ کی ہے",
       "platformPermissionNotGrantable": "پلیٹ فارم کی اجازتیں ٹیننٹ کے کردار کو نہیں دی جا سکتیں",
