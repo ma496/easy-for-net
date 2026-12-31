@@ -296,7 +296,7 @@ migration, and start both apps before publishing.
 
 `publish-package.sh`, from the repository root:
 
-1. Refuses a dirty working tree or any branch but `main`.
+1. Refuses a dirty working tree, any branch but `main`, or a `main` that is behind `origin/main` (it fetches first).
 2. Proposes the latest tag's patch + 1 as the version (override at the prompt). A tag that already
    exists must point at `HEAD` with that version already in the project file (a re-run after a
    failed push); anywhere else it fails before anything runs.
