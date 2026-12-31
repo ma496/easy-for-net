@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Releases a version of the tool: tests and packs it, commits the version, tags it and pushes both.
+# Releases a version of the tool from main: tests and packs it, commits the version, tags it and pushes both.
 # The pushed tag starts .github/workflows/publish.yml, which publishes the package to NuGet.
 
 # Exit on error
@@ -14,8 +14,8 @@ if [ -n "$(git status --porcelain)" ]; then
 fi
 
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
-if [ "$BRANCH" = "HEAD" ]; then
-    echo "Publish from a branch, not a detached HEAD"
+if [ "$BRANCH" != "main" ]; then
+    echo "Publish from main, not '$BRANCH'"
     exit 1
 fi
 
@@ -102,6 +102,6 @@ else
     echo "Creating Git tag v$VERSION..."
     git tag "v$VERSION"
 fi
-git push --atomic origin "$BRANCH" "v$VERSION"
+git push --atomic origin main "v$VERSION"
 
 echo "Pushed v$VERSION. Approve the Publish workflow's run to publish it: https://github.com/ma496/easy-for-net/actions/workflows/publish.yml"

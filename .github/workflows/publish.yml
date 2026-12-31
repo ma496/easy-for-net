@@ -1,4 +1,5 @@
 # Publishes the `dotnet efn` CLI to NuGet when a version tag is pushed, which publish-package.sh does.
+# A tag starts it whatever branch it was made on, so the job refuses one whose commit is not on main.
 # Only this repository has it: a generated project gets the workflows CreateProjectGenerator.CopyWorkflows
 # names, and this is not one of them.
 #
@@ -34,6 +35,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The whole history, main's included, which the next step looks the tag up in
+          fetch-depth: 0
+      - name: Check the tag is on main
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::Tag $GITHUB_REF_NAME is not on main"
+            exit 1
+          fi
       # The tool copies its templates from the tag of its own version, so the two must agree
       - name: Check the tag matches the project version
         run: |
