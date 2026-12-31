@@ -56,6 +56,7 @@ export function useDataTable<TData extends RowData>() {
 interface DataTableProviderProps<TData extends RowData> {
   children: ReactNode
   data: TData[]
+  /** Rows in the whole list. Undefined when not known, as after a query error: a zero would read as a list just emptied, and move the page. */
   rowCount?: number
   columns: DataTableColumnDef<TData>[]
   pageSizeOptions?: number[]
@@ -82,6 +83,7 @@ interface DataTableProviderProps<TData extends RowData> {
 
 /**
  * DataTableProvider is a context provider that holds a tanstack-react-table instance configured for manual (server-side) sorting and pagination, plus column visibility and row selection state, exposing them to descendant data-table subcomponents.
+ * It moves the list to the last page there is when the current one no longer exists.
  * With `enableRowSelection` it also owns the rules of the selection: it covers the current page only, clears when the page, page size, sort or `selectionScope` changes, and drops rows that left the list.
  * The search text is the caller's (`globalFilter`), filtered by the server, so the table registers no filtering feature and the toolbar reads and writes it through this context.
  */
@@ -134,8 +136,8 @@ export function DataTableProvider<TData extends RowData>({
   }
   const selectedRows = data.filter((row, index) => rowSelection[rowId(row, index)])
 
-  // Deleting every row of the last page leaves the list on a page that no longer exists.
-  const existingPage = enableRowSelection && !isFetching ? pageAfterEmpty(data.length, rowCount ?? 0, pagination) : undefined
+  // Deleting every row of the last page, or an address naming a page past it, leaves the list on a page that does not exist.
+  const existingPage = isFetching ? undefined : pageAfterEmpty(data.length, rowCount, pagination)
   useEffect(() => {
     if (existingPage !== undefined) setPagination((current) => ({ ...current, pageIndex: existingPage }), { replace: true })
   }, [existingPage, setPagination])

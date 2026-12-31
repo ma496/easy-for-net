@@ -41,9 +41,9 @@ export function selectAllState(selection: RowSelectionState, selectableIds: stri
   return { checked, indeterminate: count > 0 && !checked }
 }
 
-/** The page to go to when the current one came back empty (its last rows were deleted), or undefined when it exists or is the first. */
-export function pageAfterEmpty(rowsOnPage: number, rowCount: number, { pageIndex, pageSize }: PaginationState): number | undefined {
-  if (rowsOnPage > 0 || pageIndex <= 0) return undefined
+/** The page to go to when the current one came back empty (its last rows were deleted), or undefined when it exists, is the first, or the count is not known. */
+export function pageAfterEmpty(rowsOnPage: number, rowCount: number | undefined, { pageIndex, pageSize }: PaginationState): number | undefined {
+  if (rowCount === undefined || rowsOnPage > 0 || pageIndex <= 0) return undefined
   const last = Math.max(Math.ceil(rowCount / pageSize) - 1, 0)
   return last < pageIndex ? last : undefined
 }

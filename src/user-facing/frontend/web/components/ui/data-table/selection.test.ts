@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { pageAfterEmpty, pruneSelection, selectableRowIds, selectAll, selectAllState, selectionViewKey, type SelectionView } from './selection'
 
@@ -76,5 +77,18 @@ describe('pageAfterEmpty', () => {
     ['stays when the count says the page exists', 0, 21, 2, undefined],
   ])('%s', (_, rowsOnPage, rowCount, pageIndex, expected) => {
     expect(pageAfterEmpty(rowsOnPage, rowCount, { pageIndex, pageSize: 10 })).toBe(expected)
+  })
+
+  it('stays while the count is not known, as after a list that failed to load', () => {
+    expect(pageAfterEmpty(0, undefined, { pageIndex: 2, pageSize: 10 })).toBeUndefined()
+  })
+
+  it('is applied by the provider to every table, with row selection or without', () => {
+    // Read from the source, because no component is rendered here.
+    const provider = readFileSync(new URL('./context.tsx', import.meta.url), 'utf8')
+    const correction = provider.split('\n').filter((line) => line.includes('pageAfterEmpty('))
+
+    expect(correction).toHaveLength(1)
+    expect(correction[0]).not.toContain('enableRowSelection')
   })
 })

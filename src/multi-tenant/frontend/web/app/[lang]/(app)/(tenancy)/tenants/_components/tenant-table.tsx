@@ -128,9 +128,11 @@ export const TenantTable = () => {
           all: true,
           status: (appliedFilters.status || undefined) as TenantStatus | undefined,
         })
-        if (response.data) {
-          dataToExport = response.data?.items
+        if (response.error) {
+          apiErrorAlert(response.error)
+          return
         }
+        dataToExport = response.data?.items ?? []
       } else {
         dataToExport = tenantListResponse?.items || []
       }

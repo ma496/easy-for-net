@@ -131,9 +131,11 @@ export const UserTable = () => {
           isActive: getIsActiveValue(appliedFilters.isActive),
           roleId: appliedFilters.roleId || undefined,
         })
-        if (response.data) {
-          dataToExport = response.data?.items
+        if (response.error) {
+          apiErrorAlert(response.error)
+          return
         }
+        dataToExport = response.data?.items ?? []
       } else {
         dataToExport = userListResponse?.items || []
       }
