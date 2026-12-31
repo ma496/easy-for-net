@@ -1,9 +1,8 @@
 'use client'
-import { useEffect, useState } from 'react'
 import { useTranslation, humanizeKey } from '@/i18n'
-import { DataTableProvider, DataTableToolbar, DataTablePagination, DataTable, DataTableRowActions, DataTableFilterButton, DataTableToolbarButton, createDataTableColumnHelper, type DataTableBulkAction, type DataTableBulkActionHelpers } from '@/components/ui/data-table'
-import { ApiErrorMessages, Badge, LocalizedLink, Truncated } from '@/components/ui'
-import { apiErrorAlert, cn, confirmAlert, confirmDeleteAlert, notificationVariables, showBulkResult, successToast, formatRelativeTime } from '@/lib/utils'
+import { DataTableProvider, DataTableToolbar, DataTablePagination, DataTable, DataTableRowActions, DataTableFilterButton, DataTableToolbarButton, ListError, createDataTableColumnHelper, type DataTableBulkAction, type DataTableBulkActionHelpers } from '@/components/ui/data-table'
+import { Badge, LocalizedLink, Truncated } from '@/components/ui'
+import { apiErrorAlert, cn, confirmAlert, confirmDeleteAlert, notificationVariables, runRowAction, showBulkResult, successToast, formatRelativeTime } from '@/lib/utils'
 import {
   NotificationDto,
   NotificationType,
@@ -16,10 +15,9 @@ import {
   useNotificationBulkMarkAsUnreadMutation,
   useNotificationBulkDeleteMutation,
 } from '@/store/api/notifications'
-import { SortDirection } from '@/store/api'
 import { Check, Trash2, Mail, CheckCheck, AlertCircle, AlertTriangle, CheckCircle, Info } from 'lucide-react'
-import { NotificationFilterPanel, NotificationFilters } from './notification-filter-panel'
-import { useTableUrlState } from '@/hooks'
+import { NotificationFilterPanel, type NotificationFilters } from './notification-filter-panel'
+import { useFilterDraft, useListScreen, useTableUrlState } from '@/hooks'
 import { parseAsString, parseAsStringEnum } from 'nuqs'
 
 /**
@@ -39,11 +37,6 @@ export const NotificationTable = () => {
     },
   })
 
-  const [filtersOpen, setFiltersOpen] = useState(false)
-  const [pendingFilters, setPendingFilters] = useState<NotificationFilters>({
-    isRead: url.filters.isRead ?? '',
-    group: url.filters.group ?? '',
-  })
   const { t, i18n } = useTranslation()
 
   const getIsReadValue = (value: string): boolean | null => {
@@ -52,36 +45,30 @@ export const NotificationTable = () => {
     return null
   }
 
-  // When the filter panel opens, sync the draft values from the URL.
-  useEffect(() => {
-    if (filtersOpen) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setPendingFilters({
-        isRead: url.filters.isRead ?? '',
-        group: url.filters.group ?? '',
-      })
-    }
-  }, [filtersOpen, url.filters.isRead, url.filters.group])
-
   const appliedFilters: NotificationFilters = {
     isRead: url.filters.isRead ?? '',
     group: url.filters.group ?? '',
   }
-  const activeFiltersCount = [appliedFilters.isRead, appliedFilters.group].filter(Boolean).length
+  const filters = useFilterDraft({
+    url,
+    applied: appliedFilters,
+    apply: (draft) =>
+      url.filters.setMany({
+        isRead: draft.isRead === '' ? null : (draft.isRead as 'true' | 'false'),
+        group: draft.group || null,
+      }),
+  })
 
-  const {
-    data: notificationResponse,
-    isFetching: isGettingNotifications,
-    error: getNotificationsError,
-  } = useNotificationListQuery({
-    page: url.page,
-    pageSize: url.pageSize,
-    // Only Date sorts, and the API refuses any other field an old address may still name.
-    sortField: url.sortField === 'createdAt' ? url.sortField : undefined,
-    sortDirection: url.sortDirection === 'desc' ? SortDirection.Desc : SortDirection.Asc,
-    search: url.search || undefined,
-    isRead: getIsReadValue(appliedFilters.isRead),
-    group: appliedFilters.group || undefined,
+  const list = useListScreen({
+    url,
+    useQuery: useNotificationListQuery,
+    args: (request) => ({
+      ...request,
+      // Only Date sorts, and the API refuses any other field an old address may still name.
+      sortField: request.sortField === 'createdAt' ? request.sortField : undefined,
+      isRead: getIsReadValue(appliedFilters.isRead),
+      group: appliedFilters.group || undefined,
+    }),
   })
 
   const [markAsRead, { isLoading: isMarkingAsRead }] = useNotificationMarkAsReadMutation()
@@ -93,49 +80,9 @@ export const NotificationTable = () => {
   const [bulkDelete, { isLoading: isBulkDeleting }] = useNotificationBulkDeleteMutation()
   const isBulkActionPending = isBulkMarkingAsRead || isBulkMarkingAsUnread || isBulkDeleting
 
-  const handleSearch = () => {
-    url.filters.setMany({
-      isRead: pendingFilters.isRead === '' ? null : (pendingFilters.isRead as 'true' | 'false'),
-      group: pendingFilters.group === '' ? null : pendingFilters.group,
-    })
-    url.resetPage()
-    setFiltersOpen(false)
-  }
+  const handleMarkAsRead = (id: string) => runRowAction({ run: () => markAsRead({ id }), successText: t('notifications.markedAsRead') || 'Notification marked as read' })
 
-  const handleClear = () => {
-    const clearedFilters = { isRead: '', group: '' }
-    setPendingFilters(clearedFilters)
-    url.filters.clearFilters()
-    url.resetPage()
-  }
-
-  const handleFilterChange = (newFilters: NotificationFilters) => {
-    setPendingFilters(newFilters)
-  }
-
-  const handleMarkAsRead = async (id: string) => {
-    const { error } = await markAsRead({ id })
-    if (error) {
-      apiErrorAlert(error)
-      return
-    } else {
-      successToast.fire({
-        text: t('notifications.markedAsRead') || 'Notification marked as read',
-      })
-    }
-  }
-
-  const handleMarkAsUnread = async (id: string) => {
-    const { error } = await markAsUnread({ id })
-    if (error) {
-      apiErrorAlert(error)
-      return
-    } else {
-      successToast.fire({
-        text: t('notifications.markedAsUnread') || 'Notification marked as unread',
-      })
-    }
-  }
+  const handleMarkAsUnread = (id: string) => runRowAction({ run: () => markAsUnread({ id }), successText: t('notifications.markedAsUnread') || 'Notification marked as unread' })
 
   const handleMarkAllAsRead = async () => {
     const result = await confirmAlert({
@@ -155,23 +102,16 @@ export const NotificationTable = () => {
     }
   }
 
-  const handleDelete = async (id: string) => {
-    const result = await confirmDeleteAlert({
-      titleText: t('notifications.deleteTitle') || 'Delete Notification',
-      text: t('notifications.deleteConfirm') || 'Are you sure you want to delete this notification?',
+  const handleDelete = (id: string) =>
+    runRowAction({
+      confirm: () =>
+        confirmDeleteAlert({
+          titleText: t('notifications.deleteTitle') || 'Delete Notification',
+          text: t('notifications.deleteConfirm') || 'Are you sure you want to delete this notification?',
+        }),
+      run: () => deleteNotification({ id }),
+      successText: t('notifications.deleted') || 'Notification deleted',
     })
-    if (result.isConfirmed) {
-      const { error } = await deleteNotification({ id })
-      if (error) {
-        apiErrorAlert(error)
-        return
-      } else {
-        successToast.fire({
-          text: t('notifications.deleted') || 'Notification deleted',
-        })
-      }
-    }
-  }
 
   const handleBulkMarkAsRead = async (rows: NotificationDto[], { clearSelection, focusSelectAll, focusBar }: DataTableBulkActionHelpers) => {
     const { data, error } = await bulkMarkAsRead({ ids: rows.map((row) => row.id) })
@@ -365,39 +305,25 @@ export const NotificationTable = () => {
     }),
   ])
 
-  if (getNotificationsError) {
-    return (
-      <div className="flex items-center justify-center">
-        <ApiErrorMessages error={getNotificationsError} />
-      </div>
-    )
-  }
+  if (list.error) return <ListError error={list.error} />
 
   return (
     <DataTableProvider
-      data={notificationResponse?.items || []}
-      rowCount={notificationResponse?.total || 0}
+      {...list.table}
       columns={columns}
       enableRowSelection
       getRowId={(row) => row.id}
       getRowLabel={getTitle}
       selectionScope={JSON.stringify([url.search, appliedFilters.isRead, appliedFilters.group])}
       selectionDisabled={isBulkActionPending}
-      sorting={url.sorting}
-      setSorting={url.setSorting}
-      pagination={url.pagination}
-      setPagination={url.setPagination}
-      globalFilter={url.searchInput}
-      setGlobalFilter={url.setGlobalFilter}
-      isFetching={isGettingNotifications}
     >
       <DataTableToolbar>
-        <DataTableFilterButton isOpen={filtersOpen} onToggle={() => setFiltersOpen(!filtersOpen)} activeFiltersCount={activeFiltersCount} />
+        <DataTableFilterButton {...filters.button} />
 
-        <DataTableToolbarButton label={t('notifications.markAllRead') || 'Mark all as read'} icon={<CheckCheck size={16} />} onClick={handleMarkAllAsRead} disabled={!notificationResponse?.items?.some((n) => !n.isRead)} />
+        <DataTableToolbarButton label={t('notifications.markAllRead') || 'Mark all as read'} icon={<CheckCheck size={16} />} onClick={handleMarkAllAsRead} disabled={!list.table.data.some((n) => !n.isRead)} />
       </DataTableToolbar>
 
-      {filtersOpen && <NotificationFilterPanel filters={pendingFilters} onChange={handleFilterChange} onSearch={handleSearch} onClear={handleClear} />}
+      {filters.isOpen && <NotificationFilterPanel {...filters.panel} />}
       <DataTable cardsBelow="lg" bulkActions={bulkActions} />
       <DataTablePagination siblingCount={1} />
     </DataTableProvider>

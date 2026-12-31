@@ -1,5 +1,4 @@
 'use client'
-import { useState } from 'react'
 import {
   useTenantListQuery,
   useLazyTenantListQuery,
@@ -9,16 +8,15 @@ import {
   TenantListDto,
   TenantStatus,
 } from '@/store/api/tenancy'
-import { SortDirection } from '@/store/api'
 import { Trash2, Plus, Pencil, PauseCircle, PlayCircle, Users, Eye, Building2, SlidersHorizontal } from 'lucide-react'
 import { useTranslation } from '@/i18n'
-import { ExportFormat, successToast, exportData, isAllowed, apiErrorAlert, confirmDeleteAlert, confirmAlert, errorAlert } from '@/lib/utils'
-import { ApiErrorMessages, Badge } from '@/components/ui'
+import { isAllowed, confirmDeleteAlert, confirmAlert, runRowAction } from '@/lib/utils'
+import { Badge } from '@/components/ui'
 import { useAppSelector } from '@/store/hooks'
 import { Allow } from '@/allow'
-import { DataTableProvider, DataTableToolbar, DataTablePagination, DataTable, DataTableRowActions, DataTableFilterButton, DataTableToolbarButton, DataTableExportButton, createDataTableColumnHelper } from '@/components/ui/data-table'
-import { TenantFilterPanel, TenantFilters } from './tenant-filter-panel'
-import { useOpenTenant, useTableUrlState } from '@/hooks'
+import { DataTableProvider, DataTableToolbar, DataTablePagination, DataTable, DataTableRowActions, DataTableFilterButton, DataTableToolbarButton, DataTableExportButton, ListError, createDataTableColumnHelper } from '@/components/ui/data-table'
+import { TenantFilterPanel, type TenantFilters } from './tenant-filter-panel'
+import { useFilterDraft, useListScreen, useOpenTenant, useTableUrlState } from '@/hooks'
 import { parseAsStringEnum } from 'nuqs'
 
 /**
@@ -37,42 +35,33 @@ export const TenantTable = () => {
     },
   })
 
-  const [isExporting, setIsExporting] = useState(false)
-  const [filtersOpen, setFiltersOpen] = useState(false)
-  const [pendingFilters, setPendingFilters] = useState<TenantFilters>({
-    status: url.filters.status ?? '',
-  })
   const { t } = useTranslation()
 
-  // While the filter panel is open, the draft follows the URL each time the applied filter changes
-  // (opening the panel included), so the user sees the currently-applied filter.
-  const appliedFiltersKey = filtersOpen ? (url.filters.status ?? '') : null
-  const [syncedFiltersKey, setSyncedFiltersKey] = useState<string | null>(null)
-  if (appliedFiltersKey !== syncedFiltersKey) {
-    setSyncedFiltersKey(appliedFiltersKey)
-    if (appliedFiltersKey !== null) {
-      setPendingFilters({ status: url.filters.status ?? '' })
-    }
-  }
-
-  // Derived "applied" filters for the query and the active-count badge.
   const appliedFilters: TenantFilters = { status: url.filters.status ?? '' }
-  const activeFiltersCount = [appliedFilters.status].filter(Boolean).length
-
-  const {
-    data: tenantListResponse,
-    isFetching: isGettingTenants,
-    error: getTenantsApiError,
-  } = useTenantListQuery({
-    page: url.page,
-    pageSize: url.pageSize,
-    sortField: url.sortField ?? undefined,
-    sortDirection: url.sortDirection === 'desc' ? SortDirection.Desc : SortDirection.Asc,
-    search: url.search || undefined,
-    status: (appliedFilters.status || undefined) as TenantStatus | undefined,
+  const filters = useFilterDraft({
+    url,
+    applied: appliedFilters,
+    apply: (draft) => url.filters.setMany({ status: draft.status === '' ? null : (draft.status as 'Active' | 'Suspended') }),
   })
 
-  const [fetchTenants] = useLazyTenantListQuery()
+  const list = useListScreen({
+    url,
+    useQuery: useTenantListQuery,
+    useLazyQuery: useLazyTenantListQuery,
+    args: (request) => ({ ...request, status: (appliedFilters.status || undefined) as TenantStatus | undefined }),
+    export: {
+      name: 'tenants',
+      title: t('page.tenants.title') || 'Tenants',
+      row: (tenant: TenantListDto) => ({
+        [t('table.columns.name') || 'Name']: tenant.name,
+        [t('table.columns.identifier') || 'Identifier']: tenant.identifier,
+        [t('table.columns.status') || 'Status']: tenant.status === TenantStatus.Active ? t('page.tenants.status.active') || 'Active' : t('page.tenants.status.suspended') || 'Suspended',
+        [t('table.columns.userCount') || 'Users']: tenant.userCount,
+        [t('table.columns.edition') || 'Edition']: tenant.editionName ?? '',
+      }),
+    },
+  })
+
   const [deleteTenant, { isLoading: isDeletingTenant }] = useTenantDeleteMutation()
   const [suspendTenant, { isLoading: isSuspendingTenant }] = useTenantSuspendMutation()
   const [reactivateTenant, { isLoading: isReactivatingTenant }] = useTenantReactivateMutation()
@@ -96,115 +85,38 @@ export const TenantTable = () => {
   const canOpenTenant = (tenantId: string): boolean => Boolean(memberTenantUrls.get(tenantId))
   const { openTenant, isOpening } = useOpenTenant()
 
-  const handleSearch = () => {
-    url.filters.setMany({
-      status: pendingFilters.status === '' ? null : (pendingFilters.status as 'Active' | 'Suspended'),
-    })
-    url.resetPage()
-    setFiltersOpen(false)
-  }
-
-  const handleClear = () => {
-    setPendingFilters({ status: '' })
-    url.filters.clearFilters()
-    url.resetPage()
-  }
-
-  const handleFilterChange = (newFilters: TenantFilters) => {
-    setPendingFilters(newFilters)
-  }
-
-  const handleExport = async (format: ExportFormat, all: boolean) => {
-    setIsExporting(true)
-    try {
-      let dataToExport: TenantListDto[] = []
-      if (all) {
-        const response = await fetchTenants({
-          page: url.page,
-          pageSize: url.pageSize,
-          sortField: url.sortField ?? undefined,
-          sortDirection: url.sortDirection === 'desc' ? SortDirection.Desc : SortDirection.Asc,
-          search: url.search || undefined,
-          all: true,
-          status: (appliedFilters.status || undefined) as TenantStatus | undefined,
-        })
-        if (response.error) {
-          apiErrorAlert(response.error)
-          return
-        }
-        dataToExport = response.data?.items ?? []
-      } else {
-        dataToExport = tenantListResponse?.items || []
-      }
-
-      if (dataToExport.length === 0) return
-
-      // Every header and the sheet name are translated, because the export is read by the person who
-      // asked for it and not by the API.
-      const rows = dataToExport.map((tenant) => ({
-        [(t('table.columns.name') || 'Name')]: tenant.name,
-        [(t('table.columns.identifier') || 'Identifier')]: tenant.identifier,
-        [(t('table.columns.status') || 'Status')]: tenant.status === TenantStatus.Active ? t('page.tenants.status.active') || 'Active' : t('page.tenants.status.suspended') || 'Suspended',
-        [(t('table.columns.userCount') || 'Users')]: tenant.userCount,
-        [(t('table.columns.edition') || 'Edition')]: tenant.editionName ?? '',
-      }))
-      exportData(format, rows, t('page.tenants.title') || 'Tenants', 'tenants')
-    } finally {
-      setIsExporting(false)
-    }
-  }
-
-  const handleDelete = async (tenantId: string) => {
-    const result = await confirmDeleteAlert({
-      titleText: t('page.tenants.deleteTitle') || 'Delete Tenant',
-      text: t('page.tenants.deleteConfirm') || 'Are you sure you want to delete this tenant?',
+  const handleDelete = (tenantId: string) =>
+    runRowAction({
+      confirm: () =>
+        confirmDeleteAlert({
+          titleText: t('page.tenants.deleteTitle') || 'Delete Tenant',
+          text: t('page.tenants.deleteConfirm') || 'Are you sure you want to delete this tenant?',
+        }),
+      run: () => deleteTenant({ id: tenantId }),
+      successText: t('page.tenants.deleteSuccess') || 'Tenant deleted successfully',
     })
 
-    if (result.isConfirmed) {
-      const response = await deleteTenant({ id: tenantId })
-      if (response.error) {
-        apiErrorAlert(response.error)
-        return
-      }
-      if (response.data?.success) {
-        successToast.fire({ text: t('page.tenants.deleteSuccess') || 'Tenant deleted successfully' })
-      } else if (response.data?.message) {
-        await errorAlert({ text: response.data?.message })
-      }
-    }
-  }
-
-  const handleSuspend = async (tenantId: string) => {
-    const result = await confirmAlert({
-      titleText: t('page.tenants.suspendTitle') || 'Suspend Tenant',
-      text: t('page.tenants.suspendConfirm') || 'Are you sure you want to suspend this tenant? Its members lose access until it is reactivated.',
+  const handleSuspend = (tenantId: string) =>
+    runRowAction({
+      confirm: () =>
+        confirmAlert({
+          titleText: t('page.tenants.suspendTitle') || 'Suspend Tenant',
+          text: t('page.tenants.suspendConfirm') || 'Are you sure you want to suspend this tenant? Its members lose access until it is reactivated.',
+        }),
+      run: () => suspendTenant({ id: tenantId }),
+      successText: t('page.tenants.suspendSuccess') || 'Tenant suspended successfully',
     })
 
-    if (result.isConfirmed) {
-      const response = await suspendTenant({ id: tenantId })
-      if (response.error) {
-        apiErrorAlert(response.error)
-        return
-      }
-      successToast.fire({ text: t('page.tenants.suspendSuccess') || 'Tenant suspended successfully' })
-    }
-  }
-
-  const handleReactivate = async (tenantId: string) => {
-    const result = await confirmAlert({
-      titleText: t('page.tenants.reactivateTitle') || 'Reactivate Tenant',
-      text: t('page.tenants.reactivateConfirm') || 'Are you sure you want to reactivate this tenant?',
+  const handleReactivate = (tenantId: string) =>
+    runRowAction({
+      confirm: () =>
+        confirmAlert({
+          titleText: t('page.tenants.reactivateTitle') || 'Reactivate Tenant',
+          text: t('page.tenants.reactivateConfirm') || 'Are you sure you want to reactivate this tenant?',
+        }),
+      run: () => reactivateTenant({ id: tenantId }),
+      successText: t('page.tenants.reactivateSuccess') || 'Tenant reactivated successfully',
     })
-
-    if (result.isConfirmed) {
-      const response = await reactivateTenant({ id: tenantId })
-      if (response.error) {
-        apiErrorAlert(response.error)
-        return
-      }
-      successToast.fire({ text: t('page.tenants.reactivateSuccess') || 'Tenant reactivated successfully' })
-    }
-  }
 
   const isLifecycleBusy = isSuspendingTenant || isReactivatingTenant || isDeletingTenant
 
@@ -328,51 +240,22 @@ export const TenantTable = () => {
     }),
   ])
 
-  if (getTenantsApiError) {
-    return (
-      <div className="flex justify-center items-center">
-        <ApiErrorMessages error={getTenantsApiError} />
-      </div>
-    )
-  }
+  if (list.error) return <ListError error={list.error} />
 
   return (
-    <DataTableProvider
-      data={tenantListResponse?.items || []}
-      rowCount={tenantListResponse?.total || 0}
-      columns={columns}
-      enableRowSelection={false}
-      sorting={url.sorting}
-      setSorting={url.setSorting}
-      pagination={url.pagination}
-      setPagination={url.setPagination}
-      globalFilter={url.searchInput}
-      setGlobalFilter={url.setGlobalFilter}
-      isFetching={isGettingTenants}
-    >
+    <DataTableProvider {...list.table} columns={columns}>
       <DataTableToolbar>
         {/* Filter Button in toolbar */}
-        <DataTableFilterButton
-          isOpen={filtersOpen}
-          onToggle={() => setFiltersOpen(!filtersOpen)}
-          activeFiltersCount={activeFiltersCount}
-        />
+        <DataTableFilterButton {...filters.button} />
 
         {canCreate && (
           <DataTableToolbarButton primary label={t('table.createLink') || 'Create'} icon={<Plus size={16} />} href="/tenants/create" />
         )}
-        <DataTableExportButton onExport={handleExport} isExporting={isExporting} disabled={isGettingTenants || !tenantListResponse?.total} />
+        <DataTableExportButton {...list.exportButton} />
       </DataTableToolbar>
 
       {/* Filter Panel - positioned between toolbar and table */}
-      {filtersOpen && (
-        <TenantFilterPanel
-          filters={pendingFilters}
-          onChange={handleFilterChange}
-          onSearch={handleSearch}
-          onClear={handleClear}
-        />
-      )}
+      {filters.isOpen && <TenantFilterPanel {...filters.panel} />}
       <DataTable cardsBelow="lg" />
 
       <DataTablePagination siblingCount={1} />

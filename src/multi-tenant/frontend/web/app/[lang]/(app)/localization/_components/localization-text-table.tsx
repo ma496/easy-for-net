@@ -5,12 +5,12 @@ import { parseAsString, parseAsStringEnum } from 'nuqs'
 import { useContext, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { TranslationContext } from '@/components/layouts'
-import { useLocalizedRouter, useTableUrlState } from '@/hooks'
+import { useListScreen, useLocalizedRouter, useTableUrlState } from '@/hooks'
 import { useAppSelector } from '@/store/hooks'
-import { apiErrorAlert, confirmDeleteAlert, successToast } from '@/lib/utils'
-import { ApiErrorMessages, Badge } from '@/components/ui'
+import { confirmDeleteAlert, runRowAction } from '@/lib/utils'
+import { Badge } from '@/components/ui'
 import { Checkbox, Select } from '@/components/ui/form'
-import { DataTable, DataTablePagination, DataTableProvider, DataTableRowActions, DataTableToolbar, createDataTableColumnHelper } from '@/components/ui/data-table'
+import { DataTable, DataTablePagination, DataTableProvider, DataTableRowActions, DataTableToolbar, ListError, createDataTableColumnHelper } from '@/components/ui/data-table'
 import { TextListItemDto, useLocalizationLanguagesGetQuery, useLocalizationTextDeleteMutation, useLocalizationTextListQuery } from '@/store/api/localization'
 import { LocalizationTextEditModal } from './localization-text-edit-modal'
 
@@ -59,30 +59,28 @@ export const LocalizationTextTable = ({ canUpdate }: LocalizationTextTableProps)
 
   const onlyOverridden = url.filters.overridden === 'true'
 
-  const { data, isFetching, error } = useLocalizationTextListQuery({
-    culture: activeCulture,
-    filter: url.search || undefined,
-    onlyOverridden: onlyOverridden || undefined,
-    page: url.page,
-    pageSize: url.pageSize,
+  const list = useListScreen({
+    url,
+    useQuery: useLocalizationTextListQuery,
+    // Its own request: the search is sent as `filter`, and there is no order to choose.
+    args: ({ page, pageSize, search }) => ({ culture: activeCulture, filter: search, onlyOverridden: onlyOverridden || undefined, page, pageSize }),
   })
 
   const [deleteOverride, { isLoading: isDeleting }] = useLocalizationTextDeleteMutation()
   const [editingRow, setEditingRow] = useState<TextListItemDto | null>(null)
 
   const handleReset = async (row: TextListItemDto) => {
-    const confirmed = await confirmDeleteAlert({
-      titleText: t('page.localization.texts.resetTitle') || 'Reset this text?',
-      text: t('page.localization.texts.resetConfirm') || 'This removes your override and falls back to the inherited value.',
+    const isReset = await runRowAction({
+      confirm: () =>
+        confirmDeleteAlert({
+          titleText: t('page.localization.texts.resetTitle') || 'Reset this text?',
+          text: t('page.localization.texts.resetConfirm') || 'This removes your override and falls back to the inherited value.',
+        }),
+      run: () => deleteOverride({ culture: activeCulture, key: row.key }),
+      successText: t('page.localization.texts.resetSuccess') || 'Text reset to the inherited value',
     })
-    if (!confirmed.isConfirmed) return
+    if (!isReset) return
 
-    const result = await deleteOverride({ culture: activeCulture, key: row.key })
-    if (result.error) {
-      apiErrorAlert(result.error)
-      return
-    }
-    successToast.fire({ text: t('page.localization.texts.resetSuccess') || 'Text reset to the inherited value' })
     router.refresh()
   }
 
@@ -170,31 +168,13 @@ export const LocalizationTextTable = ({ canUpdate }: LocalizationTextTableProps)
       : []),
   ])
 
-  if (error) {
-    return (
-      <div className="flex justify-center">
-        <ApiErrorMessages error={error} />
-      </div>
-    )
-  }
+  if (list.error) return <ListError error={list.error} />
 
-  const emptyMessage = data && data.total === 0 && onlyOverridden && !url.search ? t('page.localization.texts.noOverrides') || 'Nothing is overridden in this language yet.' : undefined
+  const emptyMessage = list.data?.total === 0 && onlyOverridden && !url.search ? t('page.localization.texts.noOverrides') || 'Nothing is overridden in this language yet.' : undefined
 
   return (
     <>
-      <DataTableProvider
-        data={data?.items || []}
-        rowCount={data?.total || 0}
-        columns={columns}
-        enableRowSelection={false}
-        sorting={url.sorting}
-        setSorting={url.setSorting}
-        pagination={url.pagination}
-        setPagination={url.setPagination}
-        globalFilter={url.searchInput}
-        setGlobalFilter={url.setGlobalFilter}
-        isFetching={isFetching}
-      >
+      <DataTableProvider {...list.table} columns={columns}>
         <DataTableToolbar>
           <div className="w-full sm:w-48">
             <Select

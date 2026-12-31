@@ -28,8 +28,6 @@ export interface AuditLogFilters {
   entityId: string
 }
 
-export const emptyAuditLogFilters: AuditLogFilters = { from: '', to: '', action: '', entityType: '', entityId: '' }
-
 const DAY_FORMAT = 'yyyy-MM-dd'
 
 /** Reads a day as local midnight. A UTC reading would name the day before to a reader west of Greenwich. */

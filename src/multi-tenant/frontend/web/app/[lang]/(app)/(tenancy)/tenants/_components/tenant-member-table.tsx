@@ -7,16 +7,15 @@ import {
   TenantMemberListDto,
   TenantMemberRoleDto,
 } from '@/store/api/tenancy'
-import { SortDirection } from '@/store/api'
 import { Plus, Trash2, UserCog } from 'lucide-react'
 import { useTranslation } from '@/i18n'
-import { successToast, isAllowed, apiErrorAlert, confirmDeleteAlert } from '@/lib/utils'
-import { ApiErrorMessages, Badge } from '@/components/ui'
+import { isAllowed, confirmDeleteAlert, runRowAction } from '@/lib/utils'
+import { Badge } from '@/components/ui'
 import { useAppSelector } from '@/store/hooks'
 import { Allow } from '@/allow'
 import { format } from 'date-fns'
-import { DataTableProvider, DataTableToolbar, DataTablePagination, DataTable, DataTableRowActions, DataTableToolbarButton, createDataTableColumnHelper } from '@/components/ui/data-table'
-import { useTableUrlState } from '@/hooks'
+import { DataTableProvider, DataTableToolbar, DataTablePagination, DataTable, DataTableRowActions, DataTableToolbarButton, ListError, createDataTableColumnHelper } from '@/components/ui/data-table'
+import { useListScreen, useTableUrlState } from '@/hooks'
 import { TenantMemberAddModal } from './tenant-member-add-modal'
 import { TenantMemberRolesModal } from './tenant-member-roles-modal'
 
@@ -39,17 +38,10 @@ export const TenantMemberTable = ({ tenantId }: TenantMemberTableProps) => {
   const [isAddOpen, setIsAddOpen] = useState(false)
   const [rolesMember, setRolesMember] = useState<TenantMemberListDto | null>(null)
 
-  const {
-    data: memberListResponse,
-    isFetching: isGettingMembers,
-    error: getMembersApiError,
-  } = useTenantMemberListQuery({
-    tenantId,
-    page: url.page,
-    pageSize: url.pageSize,
-    sortField: url.sortField ?? undefined,
-    sortDirection: url.sortDirection === 'desc' ? SortDirection.Desc : SortDirection.Asc,
-    search: url.search || undefined,
+  const list = useListScreen({
+    url,
+    useQuery: useTenantMemberListQuery,
+    args: (request) => ({ ...request, tenantId }),
   })
 
   const [removeMember, { isLoading: isRemovingMember }] = useTenantMemberRemoveMutation()
@@ -64,21 +56,16 @@ export const TenantMemberTable = ({ tenantId }: TenantMemberTableProps) => {
   const { data: seats } = useTenantMemberSeatsQuery({ tenantId })
   const seatsExhausted = seats?.limit != null && seats.used >= seats.limit
 
-  const handleRemove = async (member: TenantMemberListDto) => {
-    const result = await confirmDeleteAlert({
-      titleText: t('page.tenants.members.removeTitle') || 'Remove Member',
-      text: t('page.tenants.members.removeConfirm') || 'Are you sure you want to remove this member from the tenant?',
+  const handleRemove = (member: TenantMemberListDto) =>
+    runRowAction({
+      confirm: () =>
+        confirmDeleteAlert({
+          titleText: t('page.tenants.members.removeTitle') || 'Remove Member',
+          text: t('page.tenants.members.removeConfirm') || 'Are you sure you want to remove this member from the tenant?',
+        }),
+      run: () => removeMember({ tenantId, userId: member.id }),
+      successText: t('page.tenants.members.removeSuccess') || 'Member removed successfully',
     })
-
-    if (result.isConfirmed) {
-      const response = await removeMember({ tenantId, userId: member.id })
-      if (response.error) {
-        apiErrorAlert(response.error)
-        return
-      }
-      successToast.fire({ text: t('page.tenants.members.removeSuccess') || 'Member removed successfully' })
-    }
-  }
 
   const columnHelper = createDataTableColumnHelper<TenantMemberListDto>()
   const columns = columnHelper.columns([
@@ -154,29 +141,11 @@ export const TenantMemberTable = ({ tenantId }: TenantMemberTableProps) => {
     }),
   ])
 
-  if (getMembersApiError) {
-    return (
-      <div className="flex justify-center items-center">
-        <ApiErrorMessages error={getMembersApiError} />
-      </div>
-    )
-  }
+  if (list.error) return <ListError error={list.error} />
 
   return (
     <>
-      <DataTableProvider
-        data={memberListResponse?.items || []}
-        rowCount={memberListResponse?.total || 0}
-        columns={columns}
-        enableRowSelection={false}
-        sorting={url.sorting}
-        setSorting={url.setSorting}
-        pagination={url.pagination}
-        setPagination={url.setPagination}
-        globalFilter={url.searchInput}
-        setGlobalFilter={url.setGlobalFilter}
-        isFetching={isGettingMembers}
-      >
+      <DataTableProvider {...list.table} columns={columns}>
         <DataTableToolbar>
           {canAdd &&
             (seatsExhausted ? (
