@@ -296,7 +296,7 @@ migration, and start both apps before publishing.
 
 `publish-package.sh`, from the repository root:
 
-1. Refuses a dirty working tree or a detached `HEAD`.
+1. Refuses a dirty working tree or any branch but `main`.
 2. Proposes the latest tag's patch + 1 as the version (override at the prompt). A tag that already
    exists must point at `HEAD` with that version already in the project file (a re-run after a
    failed push); anywhere else it fails before anything runs.
@@ -306,10 +306,10 @@ migration, and start both apps before publishing.
 4. Asks for confirmation; declining restores the project file and stops before anything is
    committed or tagged.
 5. Commits the project file as `Bump version to $VERSION`, tags that commit `v$VERSION`, and pushes
-   the branch and the tag to `origin` together (`git push --atomic`).
+   `main` and the tag to `origin` together (`git push --atomic`).
 
 The pushed tag starts `.github/workflows/publish.yml`, which waits for the approval of the `nuget`
-environment's reviewer, checks the tag against `<Version>`, runs the tool tests, packs and pushes to
+environment's reviewer, checks that the tag is on `main` and matches `<Version>`, runs the tool tests, packs and pushes to
 nuget.org. It stores no API key: `NuGet/login` trades the job's GitHub identity for a short-lived one
 through a Trusted Publishing policy on nuget.org, which names the repository (`ma496/easy-for-net`),
 the workflow file and the environment, so renaming any of them means changing the policy too. The
