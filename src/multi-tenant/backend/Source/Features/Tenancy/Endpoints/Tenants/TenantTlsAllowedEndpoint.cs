@@ -14,7 +14,7 @@ namespace Backend.Features.Tenancy.Endpoints.Tenants;
 /// (suspended included, so its host still serves its sign-in page), and 404 otherwise: an unknown label, an
 /// unrelated domain, a malformed value, and every domain while host resolution is off. Refusing all but
 /// those is what keeps anybody pointing a domain at the server from making it request certificates for
-/// them. It is held to the same request rate limit as every other endpoint.
+/// them. It is held to the <see cref="RateLimitPolicies.Public"/> rate limit, and is exempt from the global one.
 /// </remarks>
 sealed class TenantTlsAllowedEndpoint(ITenantHostResolver tenantHostResolver, ITenantService tenantService)
     : Endpoint<TenantTlsAllowedRequest, EmptyResponse>
