@@ -268,7 +268,7 @@
       "tenantIdentifierReserved": "此标识符已被保留。请选择其他标识符。",
       "tenantIdentifierAlreadyExists": "租户标识符已存在",
       "duplicateTenantMembership": "此用户已是该租户的成员",
-      "lastTenantAdministrator": "无法移除最后一位租户管理员",
+      "lastTenantAdministrator": "租户必须至少保留一位管理员",
       "systemCreatedTenantCannotBeModified": "无法修改系统创建的租户",
       "crossTenantFileAccess": "此文件属于其他租户",
       "platformPermissionNotGrantable": "平台权限无法授予租户角色",

@@ -268,7 +268,7 @@
       "tenantIdentifierReserved": "هذا المعرّف محجوز. اختر معرّفًا آخر.",
       "tenantIdentifierAlreadyExists": "معرّف المستأجر موجود بالفعل",
       "duplicateTenantMembership": "هذا المستخدم عضو بالفعل في هذا المستأجر",
-      "lastTenantAdministrator": "لا يمكن إزالة آخر مسؤول للمستأجر",
+      "lastTenantAdministrator": "يجب أن يبقى للمستأجر مسؤول واحد على الأقل",
       "systemCreatedTenantCannotBeModified": "لا يمكن تعديل المستأجر الذي أنشأه النظام",
       "crossTenantFileAccess": "هذا الملف يخص مستأجرًا آخر",
       "platformPermissionNotGrantable": "لا يمكن منح أذونات المنصة لدور مستأجر",

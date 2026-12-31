@@ -268,7 +268,7 @@
       "tenantIdentifierReserved": "This identifier is reserved. Choose another one.",
       "tenantIdentifierAlreadyExists": "Tenant identifier already exists",
       "duplicateTenantMembership": "This user is already a member of this tenant",
-      "lastTenantAdministrator": "The last tenant administrator cannot be removed",
+      "lastTenantAdministrator": "A tenant must keep at least one administrator",
       "systemCreatedTenantCannotBeModified": "System-created tenant cannot be modified",
       "crossTenantFileAccess": "This file belongs to another tenant",
       "platformPermissionNotGrantable": "Platform permissions cannot be granted to a tenant role",

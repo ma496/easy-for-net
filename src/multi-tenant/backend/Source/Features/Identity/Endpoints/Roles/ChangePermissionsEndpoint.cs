@@ -36,6 +36,7 @@ sealed class ChangePermissionsEndpoint(
     IPermissionService permissionService,
     IPermissionFeatureFilter permissionFeatureFilter,
     AppDbContext dbContext,
+    ITenantAdministrationGuard tenantAdministrationGuard,
     ISessionRevocationService sessionRevocationService)
     : Endpoint<ChangePermissionsRequest, ChangePermissionsResponse>
 {
@@ -79,7 +80,10 @@ sealed class ChangePermissionsEndpoint(
         }
 
         // save entity to db
-        await roleService.UpdateAsync(entity);
+        if (!await tenantAdministrationGuard.TryChangeTenantAsync(entity.TenantId, () => roleService.UpdateAsync(entity), cancellationToken))
+        {
+            this.ThrowError(ErrorCodes.LastTenantAdministrator);
+        }
 
         if (permissionsToAssign.Count > 0 || permissionsToRemove.Count > 0)
         {

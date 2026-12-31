@@ -170,6 +170,25 @@ public abstract class TenancyTestsBase(App app) : AppTestsBase(app)
         return user;
     }
 
+    /// <summary>Adds an administrator to the tenant, through a role of its own.</summary>
+    protected async Task<User> CreateTenantAdministratorAsync(Guid tenantId)
+        => await CreateTenantUserAsync(tenantId, await CreateTenantRoleAsync(tenantId, Allow.TenantMember_UpdateRoles));
+
+    /// <summary>
+    /// The tenant's administrators, read here from the rows themselves rather than by asking the code under test.
+    /// </summary>
+    protected async Task<List<Guid>> AdministratorIdsAsync(Guid tenantId)
+        => await (from membership in DbContext.TenantMemberships.AcrossAllTenants()
+                  join user in DbContext.Users on membership.UserId equals user.Id
+                  join assignment in DbContext.UserRoles on user.Id equals assignment.UserId
+                  join role in DbContext.Roles.AcrossAllTenants() on assignment.RoleId equals role.Id
+                  join grant in DbContext.RolePermissions on role.Id equals grant.RoleId
+                  where membership.TenantId == tenantId && role.TenantId == tenantId && user.IsActive
+                        && grant.Permission.Name == Allow.TenantMember_UpdateRoles
+                  select user.Id)
+            .Distinct()
+            .ToListAsync(TestContext.Current.CancellationToken);
+
     /// <summary>
     /// Creates an active account holding no membership at all - the standing in which
     /// every tenant-scoped call is refused with an explanation rather than answered from nothing.

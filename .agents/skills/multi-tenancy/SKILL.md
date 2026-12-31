@@ -199,7 +199,21 @@ user lists go through `TenantUsers()`, never `Users()`.
 platform scope too): `IsMemberAsync`, `AddAsync` (grants the tenant's administrator role to its first
 member and enforces `Identity.MaxUserCount` under a tenant row lock), `ReplaceRolesAsync`,
 `RemoveAsync` (both refuse to remove the last tenant administrator), `GetSeatsAsync` (`TenantSeats`:
-`Used`, `Limit`, `IsFull`; platform accounts take no seat). A write path that creates a member itself
+`Used`, `Limit`, `IsFull`; platform accounts take no seat).
+
+Any change that can take a tenant's last administrator away — a user's roles or activity, a deleted user,
+membership or role, a role's permissions — is made through `ITenantAdministrationGuard`
+(`Features/Identity/Core`, `[AllowOutside]`), and sessions are revoked after it returns:
+
+```csharp
+if (!await tenantAdministrationGuard.TryChangeAccountAsync(entity.Id, () => userService.DeleteAsync(entity), ct))
+{
+    this.ThrowError(ErrorCodes.LastTenantAdministrator);
+}
+```
+
+`TryChangeTenantAsync` is for a change inside one tenant, `WithdrawAccountsAsync` for a bulk deletion or
+deactivation, which skips the last administrators instead of refusing. A write path that creates a member itself
 reserves the seat in the same transaction:
 
 ```csharp

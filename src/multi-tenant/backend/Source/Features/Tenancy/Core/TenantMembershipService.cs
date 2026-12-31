@@ -188,16 +188,10 @@ public interface ITenantMembershipService
 [NoDirectUse]
 public class TenantMembershipService(AppDbContext dbContext,
                                      ITenantAuthorizationService tenantAuthorizationService,
+                                     ITenantAdministrationGuard tenantAdministrationGuard,
                                      ITenantContext tenantContext,
                                      IFeatureValueResolver featureValueResolver) : ITenantMembershipService
 {
-    /// <summary>
-    /// Excludes nobody from the last-administrator count. Replacing a member's roles has to count
-    /// that member too - the set being granted may itself be what keeps the tenant administered - so
-    /// it asks with this rather than with the member's own identity.
-    /// </summary>
-    private static readonly Guid _everyMember = Guid.Empty;
-
     /// <inheritdoc />
     public Task<bool> IsMemberAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken = default)
         => Memberships(tenantId)
@@ -299,38 +293,19 @@ public class TenantMembershipService(AppDbContext dbContext,
             return TenantMembershipChangeOutcome.MembershipNotFound;
         }
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-
-        // Taken before anything is read or written, so the administrator count below is made against a
-        // tenant no other membership change can be altering at the same moment. Without it two requests
-        // demoting two different administrators would each see the other's administration and leave the
-        // tenant with none.
-        await LockTenantAsync(tenantId, cancellationToken);
-
-        await tenantAuthorizationService.ReplaceTenantRoleAssignmentsAsync(tenantId, userId, roleIds, cancellationToken);
-
-        // The membership row is written with the assignments rather than left alone: it is what the
-        // concurrency token sits on, so a second caller replacing the same member's roles at the same
-        // moment loses visibly instead of overwriting a set it never saw. The audit stamp it takes is
-        // also how a change is recorded against a membership that carries no state of its own.
-        dbContext.TenantMemberships.Update(membership);
-        await dbContext.SaveChangesAsync(cancellationToken);
-
-        // Asked after the replacement and inside the same transaction, counting every member with the
-        // new assignments in force. Asking before it, or excluding this member from the count, would
-        // refuse changes that leave the tenant perfectly well administered - among them the ordinary
-        // case of granting administration to the very member being re-roled.
-        if (!await tenantAuthorizationService.AnyOtherMemberHoldsTenantAdministrationAsync(tenantId, _everyMember, cancellationToken))
+        var applied = await tenantAdministrationGuard.TryChangeTenantAsync(tenantId, async () =>
         {
-            // Rolled back rather than corrected: the caller refuses the request and persists nothing,
-            // so the member's roles stand exactly as they did before it was made.
-            await transaction.RollbackAsync(cancellationToken);
-            return TenantMembershipChangeOutcome.LastTenantAdministrator;
-        }
+            await tenantAuthorizationService.ReplaceTenantRoleAssignmentsAsync(tenantId, userId, roleIds, cancellationToken);
 
-        await transaction.CommitAsync(cancellationToken);
+            // The membership row is written with the assignments rather than left alone: it is what the
+            // concurrency token sits on, so a second caller replacing the same member's roles at the same
+            // moment loses visibly instead of overwriting a set it never saw. The audit stamp it takes is
+            // also how a change is recorded against a membership that carries no state of its own.
+            dbContext.TenantMemberships.Update(membership);
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }, cancellationToken);
 
-        return TenantMembershipChangeOutcome.Applied;
+        return applied ? TenantMembershipChangeOutcome.Applied : TenantMembershipChangeOutcome.LastTenantAdministrator;
     }
 
     /// <inheritdoc />
@@ -342,35 +317,21 @@ public class TenantMembershipService(AppDbContext dbContext,
             return TenantMembershipChangeOutcome.MembershipNotFound;
         }
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-
-        // Taken before the count below, so two requests removing two different administrators are
-        // decided one after the other rather than both against the state before either of them.
-        await LockTenantAsync(tenantId, cancellationToken);
-
-        // Asked before anything is written and naming the member on their way out, because
-        // administration held by somebody who is leaving must not count towards what survives their
-        // departure. Nothing has been written when this refuses, and the transaction is rolled back as
-        // it is disposed.
-        if (!await tenantAuthorizationService.AnyOtherMemberHoldsTenantAdministrationAsync(tenantId, userId, cancellationToken))
+        var applied = await tenantAdministrationGuard.TryChangeTenantAsync(tenantId, async () =>
         {
-            return TenantMembershipChangeOutcome.LastTenantAdministrator;
-        }
+            // Soft-deleted rather than erased: the row is retained as the record that this account was
+            // once a member, it stops satisfying every membership read from this moment on, and the
+            // partial unique index skips it, so the same account may be added to this tenant again.
+            dbContext.TenantMemberships.Remove(membership);
+            await dbContext.SaveChangesAsync(cancellationToken);
 
-        // Soft-deleted rather than erased: the row is retained as the record that this account was
-        // once a member, it stops satisfying every membership read from this moment on, and the
-        // partial unique index skips it, so the same account may be added to this tenant again.
-        dbContext.TenantMemberships.Remove(membership);
-        await dbContext.SaveChangesAsync(cancellationToken);
+            // Access to the tenant's data goes with the membership, so the roles that conferred it are
+            // withdrawn too. Only this tenant's roles are in the set being emptied, which is what leaves
+            // the account, its memberships of other tenants and everything it may do inside them intact.
+            await tenantAuthorizationService.ReplaceTenantRoleAssignmentsAsync(tenantId, userId, [], cancellationToken);
+        }, cancellationToken);
 
-        // Access to the tenant's data goes with the membership, so the roles that conferred it are
-        // withdrawn too. Only this tenant's roles are in the set being emptied, which is what leaves
-        // the account, its memberships of other tenants and everything it may do inside them intact.
-        await tenantAuthorizationService.ReplaceTenantRoleAssignmentsAsync(tenantId, userId, [], cancellationToken);
-
-        await transaction.CommitAsync(cancellationToken);
-
-        return TenantMembershipChangeOutcome.Applied;
+        return applied ? TenantMembershipChangeOutcome.Applied : TenantMembershipChangeOutcome.LastTenantAdministrator;
     }
 
     /// <summary>
@@ -414,20 +375,11 @@ public class TenantMembershipService(AppDbContext dbContext,
     /// <param name="tenantId">The tenant whose row is locked.</param>
     /// <param name="cancellationToken">Token used to cancel the statement.</param>
     /// <remarks>
-    /// The last-administrator guard is a read followed by a write, and under the read-committed
-    /// isolation the database runs at, two such sequences can interleave: each demotes or removes a
-    /// different administrator, each still sees the other's administration standing while it counts,
-    /// and the tenant ends up with none. The membership row's <c>xmin</c> concurrency token cannot
-    /// catch that, because the two requests write different rows. Locking the tenant itself is what
-    /// serializes them, so the second request counts the administrators only once the first has
-    /// committed or rolled back and sees the state its own decision has to be made against.
-    /// <para>
-    /// The lock is held until the transaction ends and is taken on the tenant rather than on anything
-    /// finer, because what is being protected is a count over the whole tenant rather than any one
-    /// row of it. It blocks only concurrent membership writes in the same tenant; reads, and every
-    /// other tenant, are unaffected. A tenant row that is absent locks nothing and the caller's own
-    /// lookup reports it missing, exactly as it would have without this.
-    /// </para>
+    /// The seat limit and the first member's role are decided by a read followed by a write, and under the
+    /// read-committed isolation the database runs at two such sequences can interleave: two accounts could
+    /// each take the last seat, or each join as the first member. Locking the tenant itself serializes
+    /// them, and <see cref="ITenantAdministrationGuard"/>, which locks the same row, waits its turn too. A
+    /// tenant row that is absent locks nothing and the caller's own lookup reports it missing.
     /// </remarks>
     private Task LockTenantAsync(Guid tenantId, CancellationToken cancellationToken)
         => dbContext.Database.ExecuteSqlAsync(

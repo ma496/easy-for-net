@@ -223,6 +223,8 @@ public class UserBulkSetActiveTests(App app) : SessionRevocationTestsBase(app)
     {
         var tenantA = await CreateTenantAsync();
         var tenantB = await CreateTenantAsync();
+        await CreateTenantAdministratorAsync(tenantA.Id);
+        await CreateTenantAdministratorAsync(tenantB.Id);
         var shared = await CreateDualTenantMemberAsync(tenantA.Id, tenantB.Id);
         await MarkAsPlatformAccountAsync(shared.Id);
         await UserService.AssignRoleAsync(shared.Id, await CreatePlatformRoleAsync());

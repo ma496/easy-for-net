@@ -268,7 +268,7 @@
       "tenantIdentifierReserved": "यह पहचानकर्ता आरक्षित है। कोई दूसरा चुनें।",
       "tenantIdentifierAlreadyExists": "टेनेंट पहचानकर्ता पहले से मौजूद है",
       "duplicateTenantMembership": "यह उपयोगकर्ता पहले से ही इस टेनेंट का सदस्य है",
-      "lastTenantAdministrator": "अंतिम टेनेंट प्रशासक को नहीं हटाया जा सकता",
+      "lastTenantAdministrator": "टेनेंट में कम से कम एक प्रशासक का रहना आवश्यक है",
       "systemCreatedTenantCannotBeModified": "सिस्टम द्वारा बनाए गए टेनेंट को संशोधित नहीं किया जा सकता",
       "crossTenantFileAccess": "यह फ़ाइल किसी अन्य टेनेंट की है",
       "platformPermissionNotGrantable": "प्लेटफ़ॉर्म अनुमतियां टेनेंट भूमिका को नहीं दी जा सकतीं",
