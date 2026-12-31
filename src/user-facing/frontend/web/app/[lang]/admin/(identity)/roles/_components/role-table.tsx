@@ -1,15 +1,13 @@
 'use client'
-import { DataTableProvider, DataTableToolbar, DataTablePagination, DataTable, DataTableRowActions, DataTableToolbarButton, DataTableExportButton, createDataTableColumnHelper } from '@/components/ui/data-table'
-import { useState } from 'react'
+import { DataTableProvider, DataTableToolbar, DataTablePagination, DataTable, DataTableRowActions, DataTableToolbarButton, DataTableExportButton, ListError, createDataTableColumnHelper } from '@/components/ui/data-table'
 import { useRoleListQuery, useLazyRoleListQuery, useRoleDeleteMutation, RoleListDto } from '@/store/api/identity'
-import { SortDirection } from '@/store/api'
 import { Trash2, Plus, Pencil, Shield } from 'lucide-react'
 import { useTranslation } from '@/i18n'
-import { apiErrorAlert, exportData, ExportFormat, isAllowed, confirmDeleteAlert, errorAlert, successToast } from '@/lib/utils'
-import { Badge, ApiErrorMessages } from '@/components/ui'
+import { isAllowed, confirmDeleteAlert, runRowAction } from '@/lib/utils'
+import { Badge } from '@/components/ui'
 import { useAppSelector } from '@/store/hooks'
 import { Allow } from '@/allow'
-import { useTableUrlState } from '@/hooks'
+import { useListScreen, useTableUrlState } from '@/hooks'
 import { adminPath } from '@/lib/paths'
 
 /**
@@ -18,23 +16,24 @@ import { adminPath } from '@/lib/paths'
  */
 export const RoleTable = () => {
   const url = useTableUrlState()
-
-  const [isExporting, setIsExporting] = useState(false)
   const { t } = useTranslation()
 
-  const {
-    data: roleListResponse,
-    isFetching: isGettingRoles,
-    error: roleListError
-  } = useRoleListQuery({
-    page: url.page,
-    pageSize: url.pageSize,
-    sortField: url.sortField ?? undefined,
-    sortDirection: url.sortDirection === 'desc' ? SortDirection.Desc : SortDirection.Asc,
-    search: url.search || undefined,
+  const list = useListScreen({
+    url,
+    useQuery: useRoleListQuery,
+    useLazyQuery: useLazyRoleListQuery,
+    args: (request) => request,
+    export: {
+      name: 'roles',
+      title: t('page.roles.title') || 'Roles',
+      row: (role: RoleListDto) => ({
+        [t('table.columns.name') || 'Name']: role.name,
+        [t('table.columns.description') || 'Description']: role.description,
+        [t('table.columns.userCount') || 'Users']: role.userCount,
+      }),
+    },
   })
 
-  const [fetchRoles] = useLazyRoleListQuery()
   const [deleteRole, { isLoading: isDeletingRole }] = useRoleDeleteMutation()
 
   const authState = useAppSelector((state) => state.auth)
@@ -43,64 +42,16 @@ export const RoleTable = () => {
   const canDelete = isAllowed(authState, [Allow.Role_Delete])
   const canChangePermissions = isAllowed(authState, [Allow.Role_ChangePermissions])
 
-  const handleExport = async (format: ExportFormat, all: boolean) => {
-    setIsExporting(true)
-    try {
-      let dataToExport: RoleListDto[] = []
-      if (all) {
-        const response = await fetchRoles({
-          page: url.page,
-          pageSize: url.pageSize,
-          sortField: url.sortField ?? undefined,
-          sortDirection: url.sortDirection === 'desc' ? SortDirection.Desc : SortDirection.Asc,
-          search: url.search || undefined,
-          all: true,
-        })
-        if (response.error) {
-          apiErrorAlert(response.error)
-          return
-        }
-        dataToExport = response.data?.items ?? []
-      } else {
-        dataToExport = roleListResponse?.items || []
-      }
-
-      if (dataToExport.length === 0) return
-
-      const rows = dataToExport.map((role) => ({
-        Name: role.name,
-        Description: role.description,
-        Users: role.userCount,
-      }))
-      exportData(format, rows, 'Roles', 'roles')
-    } finally {
-      setIsExporting(false)
-    }
-  }
-
-  const handleDelete = async (roleId: string) => {
-    const result = await confirmDeleteAlert({
-      titleText: t('page.roles.deleteTitle') || 'Delete Role',
-      text: t('page.roles.deleteConfirm') || 'Are you sure you want to delete this role?',
+  const handleDelete = (roleId: string) =>
+    runRowAction({
+      confirm: () =>
+        confirmDeleteAlert({
+          titleText: t('page.roles.deleteTitle') || 'Delete Role',
+          text: t('page.roles.deleteConfirm') || 'Are you sure you want to delete this role?',
+        }),
+      run: () => deleteRole({ id: roleId }),
+      successText: t('page.roles.deleteSuccess') || 'Role deleted successfully',
     })
-
-    if (result.isConfirmed) {
-      const response = await deleteRole({ id: roleId })
-      if (response.error) {
-        apiErrorAlert(response.error)
-        return
-      }
-      if (response.data?.success) {
-        successToast.fire({
-          text: t('page.roles.deleteSuccess') || 'Role deleted successfully',
-        })
-      } else if (response.data?.message) {
-        await errorAlert({
-          text: response.data.message,
-        })
-      }
-    }
-  }
 
   const columnHelper = createDataTableColumnHelper<RoleListDto>()
   const columns = columnHelper.columns([
@@ -151,33 +102,15 @@ export const RoleTable = () => {
     }),
   ])
 
-  if (roleListError) {
-    return (
-      <div className="py-6">
-        <ApiErrorMessages error={roleListError} />
-      </div>
-    )
-  }
+  if (list.error) return <ListError error={list.error} />
 
   return (
-    <DataTableProvider
-      data={roleListResponse?.items || []}
-      rowCount={roleListResponse?.total || 0}
-      columns={columns}
-      enableRowSelection={false}
-      sorting={url.sorting}
-      setSorting={url.setSorting}
-      pagination={url.pagination}
-      setPagination={url.setPagination}
-      globalFilter={url.searchInput}
-      setGlobalFilter={url.setGlobalFilter}
-      isFetching={isGettingRoles}
-    >
+    <DataTableProvider {...list.table} columns={columns}>
       <DataTableToolbar>
         {canCreate && (
           <DataTableToolbarButton primary label={t('table.createLink') || 'Create'} icon={<Plus size={16} />} href={adminPath('/roles/create')} />
         )}
-        <DataTableExportButton onExport={handleExport} isExporting={isExporting} disabled={isGettingRoles || !roleListResponse?.total} />
+        <DataTableExportButton {...list.exportButton} />
       </DataTableToolbar>
       <DataTable />
       <DataTablePagination siblingCount={1} />

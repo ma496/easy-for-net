@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AuditLogListDto } from '@/store/api/audit'
 import { AuditAction } from '@/store/api/audit/enums'
 import { exportData } from '@/lib/utils/export'
-import { isExportCapped, toExportRows } from './audit-log-export'
+import { isExportCapped, toExportRow } from './audit-log-export'
 
 vi.mock('@/i18n', () => import('@/i18n/translate'))
 
@@ -29,30 +29,36 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('toExportRows', () => {
-  it('writes one worded row per entry, the time with its offset', () => {
+describe('toExportRow', () => {
+  it('writes one worded row, the time with its offset', () => {
     vi.stubEnv('TZ', 'Asia/Karachi')
 
-    expect(toExportRows(t, [entry()])).toEqual([
-      {
-        Date: '2026-12-25 15:30:05 +05:00',
-        Action: 'Updated',
-        'Kind of record': 'User',
-        Record: 'bob',
-        'Record ID': 'user-1',
-        'Done by': 'alice',
-        Reason: '',
-        Changes: 'Email: a@x.com → b@x.com',
-        'IP address': '203.0.113.7',
-        Browser: 'Mozilla/5.0',
-      },
-    ])
+    expect(toExportRow(t, entry())).toEqual({
+      Date: '2026-12-25 15:30:05 +05:00',
+      Action: 'Updated',
+      'Kind of record': 'User',
+      Record: 'bob',
+      'Record ID': 'user-1',
+      'Done by': 'alice',
+      Reason: '',
+      Changes: 'Email: a@x.com → b@x.com',
+      'IP address': '203.0.113.7',
+      Browser: 'Mozilla/5.0',
+    })
+  })
+
+  it('translates every header', () => {
+    const headers = Object.keys(toExportRow((key) => key, entry()))
+
+    expect(headers).toHaveLength(10)
+    expect(headers.filter((header) => !/^(table|page\.auditLog)\.columns\./.test(header))).toEqual([])
   })
 
   it('gives a refused sign-in its reason and no kind or id', () => {
-    const [row] = toExportRows(t, [
+    const row = toExportRow(
+      t,
       entry({ action: AuditAction.SignInFailed, entityType: null, entityId: null, entityName: null, changes: { fields: [], reason: 'unknownAccount' }, actorId: null, actorName: null }),
-    ])
+    )
 
     expect(row).toMatchObject({ Record: 'Unknown account', 'Kind of record': '', 'Record ID': '', 'Done by': 'Not signed in', Reason: 'Unknown account', Changes: '' })
   })
@@ -69,7 +75,7 @@ describe('the exported file', () => {
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
 
     const formula = `${start}HYPERLINK("http://x")`
-    exportData('csv', toExportRows(t, [entry({ entityName: formula, actorName: formula, userAgent: formula })]), 'Audit log', 'audit-log')
+    exportData('csv', [toExportRow(t, entry({ entityName: formula, actorName: formula, userAgent: formula }))], 'Audit log', 'audit-log')
 
     const csv = await file!.text()
     expect(csv.split(`"'${start}HYPERLINK(`)).toHaveLength(4)
