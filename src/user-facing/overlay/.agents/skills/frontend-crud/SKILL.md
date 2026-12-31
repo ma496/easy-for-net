@@ -32,7 +32,8 @@ Page components (server) are covered by the `frontend-page` skill; the API slice
 
 ## List table
 
-`'use client'`, driven by `useTableUrlState` + `DataTableProvider` (TanStack Table under the hood).
+`'use client'`, driven by `useTableUrlState` (the address), `useListScreen` (request, loading, error, export)
+and `DataTableProvider` (TanStack Table under the hood).
 
 ```tsx
 const url = useTableUrlState({
@@ -44,53 +45,59 @@ const url = useTableUrlState({
 ```
 
 `useTableUrlState` keeps `page`, `size`, `search`, `sort`, `dir` and your filters in the query
-string (nuqs) and returns TanStack-shaped adapters. Use:
-
-| From the hook | For |
-| --- | --- |
-| `url.page`, `url.pageSize`, `url.sortField`, `url.sortDirection`, `url.search` | the query payload |
-| `url.pagination` / `url.setPagination`, `url.sorting` / `url.setSorting` | `DataTableProvider` |
-| `url.searchInput` / `url.setGlobalFilter` | the toolbar search box (debounced, 500 ms) |
-| `url.filters.<key>`, `url.filters.setMany({...})`, `url.filters.clearFilters()` | the filter panel |
-| `url.resetPage()` | after applying or clearing filters |
-
-Fetch, then render (`SortDirection` comes from `@/store/api`, the table pieces from
-`@/components/ui/data-table`):
+string (nuqs). `useListScreen` reads the table's part of it, so a screen itself uses only `url.search` (the
+applied search), `url.filters.<key>`, `url.filters.setMany({...})` and `url.resetPage()`.
 
 ```tsx
-const { data, isFetching, error } = useUserListQuery({
-  page: url.page,
-  pageSize: url.pageSize,
-  sortField: url.sortField ?? undefined,
-  sortDirection: url.sortDirection === 'desc' ? SortDirection.Desc : SortDirection.Asc,
-  search: url.search || undefined,
-  isActive: getIsActiveValue(appliedFilters.isActive),
+const list = useListScreen({
+  url,
+  useQuery: useUserListQuery,
+  useLazyQuery: useLazyUserListQuery,             // only with an export
+  args: (request) => ({                           // `(request) => request` without filters
+    ...request,
+    isActive: getIsActiveValue(appliedFilters.isActive),
+    roleId: appliedFilters.roleId || undefined,
+  }),
+  export: {
+    name: 'users',                                // the file's name
+    title: t('page.users.title') || 'Users',      // the sheet's name
+    row: (user: UserListDto) => ({                // annotate the row: the query hooks do not give its type away
+      [t('table.columns.userName') || 'User Name']: user.username,
+      [t('table.columns.email') || 'Email']: user.email,
+    }),
+  },
 })
 
-if (error) return <div className="py-6"><ApiErrorMessages error={error} /></div>
+if (list.error) return <ListError error={list.error} />
 
 return (
-  <DataTableProvider
-    data={data?.items || []}
-    rowCount={data?.total || 0}
-    columns={columns}
-    enableRowSelection={false}
-    sorting={url.sorting} setSorting={url.setSorting}
-    pagination={url.pagination} setPagination={url.setPagination}
-    globalFilter={url.searchInput} setGlobalFilter={url.setGlobalFilter}
-    isFetching={isFetching}
-  >
-    <DataTableToolbar>{/* DataTableFilterButton, create link, export dropdown */}</DataTableToolbar>
-    {filtersOpen && <UserFilterPanel filters={pendingFilters} onChange={setPendingFilters} onSearch={handleSearch} onClear={handleClear} />}
+  <DataTableProvider {...list.table} columns={columns}>
+    <DataTableToolbar>
+      <DataTableFilterButton {...filters.button} />
+      {/* create link */}
+      <DataTableExportButton {...list.exportButton} />
+    </DataTableToolbar>
+    {filters.isOpen && <UserFilterPanel {...filters.panel} />}
     <DataTable />
     <DataTablePagination siblingCount={1} />
   </DataTableProvider>
 )
 ```
 
-The provider goes back to the last page there is when the current one came back empty (its last rows were
-deleted). Keep the early return on a query error: no rows and a zero count would look like that too. A
-screen that keeps its toolbar on an error passes `rowCount={error ? undefined : (data?.total ?? 0)}` instead.
+- `args` builds the endpoint's own request, for the table and for an "all records" export alike (`request.all` is
+  set only for the export). An endpoint with other names maps them there, as the localization texts do. One that
+  refuses an unknown sort field drops it there, as notifications do.
+- Never build a request from `url.page` or `url.sortField`, call `exportData`, or set `rowCount` in a screen:
+  `hooks/list-screens.test.ts` and `components/ui/data-table/list-errors.test.ts` fail on it.
+- The provider goes back to the last page there is when the current one came back empty (its last rows were
+  deleted). After an error `list.table` leaves the count unknown, since no rows and a zero would look like that
+  too. So a screen may keep its toolbar on an error, as the audit log does, and show the error in place of
+  `<DataTable>` alone.
+- Export headers and the sheet name are translated: use the column's own `table.columns.*` key. Two headers with
+  the same text would become one column.
+- The API allows only a few exports a minute. The hook shows a refusal and saves no file.
+- What only one screen needs stays in that screen. The audit log wraps `list.exportButton.onExport`, which answers
+  the list it saved, to warn about a capped export; and it wraps its query hook to pass a query option.
 
 Columns are built with `createDataTableColumnHelper<UserListDto>()` from `@/components/ui/data-table`, wrapped in `columnHelper.columns([...])`; the actions column is
 `columnHelper.display({ id: 'actions', header: t('table.actions') || 'Actions', ... })` and renders
@@ -141,26 +148,30 @@ const canDelete = isAllowed(authState, [Allow.User_Delete])
 Toolbar actions are **icon-only** `DataTableToolbarButton`s — the `label` becomes the tooltip and
 the accessible name; pass `href` for navigation or `onClick` for an action, and `primary` on the
 screen's main action (create) to fill it with the accent colour. Export is
-`DataTableExportButton` (`onExport(format, all)`), filters `DataTableFilterButton`:
+`DataTableExportButton`, filters `DataTableFilterButton`:
 
 ```tsx
 {canCreate && <DataTableToolbarButton primary label={t('table.createLink') || 'Create'} icon={<Plus size={16} />} href={adminPath('/users/create')} />}
-<DataTableExportButton onExport={handleExport} isExporting={isExporting} disabled={isFetching || !data?.total} />
+<DataTableExportButton {...list.exportButton} />
 ```
 
 When the row's or the server's state rules an action out for now, keep it visible but `disabled` and
 let the `label` (its tooltip) say why, rather than hiding it — the visitor then knows the action exists.
 
-Delete uses the shared alert helpers:
+A row action runs through `runRowAction`: it asks, sends the request, then shows the error, the `message` of a
+`success: false` answer, or the success toast. It answers whether the action was done, for a follow-up such as
+`router.refresh()`; leave `confirm` out of an action that needs none:
 
 ```tsx
-const result = await confirmDeleteAlert({ titleText: t('page.users.deleteTitle') || 'Delete User', text: t('page.users.deleteConfirm') || 'Are you sure you want to delete this user?' })
-if (!result.isConfirmed) return
-const response = await deleteUser({ id })
-if (response.error) { apiErrorAlert(response.error); return }
-if (response.data?.success) successToast.fire({ text: t('page.users.deleteSuccess') || 'User deleted successfully' })
-else if (response.data?.message) await errorAlert({ text: response.data.message })
+const handleDelete = (id: string) =>
+  runRowAction({
+    confirm: () => confirmDeleteAlert({ titleText: t('page.users.deleteTitle') || 'Delete User', text: t('page.users.deleteConfirm') || 'Are you sure you want to delete this user?' }),
+    run: () => deleteUser({ id }),
+    successText: t('page.users.deleteSuccess') || 'User deleted successfully',
+  })
 ```
+
+It is for a single row only; a bulk action reports with `showBulkResult` (below).
 
 When the entity is something the **public site shows** — an SEO page, or anything a `(site)` page
 renders through a cached server fetch — call `revalidatePublicCache(['seo'])` (or `['localization']`;
@@ -170,17 +181,6 @@ posts to `/admin/revalidate`, which checks the caller's own permission for the t
 minutes. The SEO table and form (`admin/seo/_components/seo-page-table.tsx`, `seo-page-form.tsx`) do
 exactly this. A new cache tag needs an entry in `REVALIDATABLE_TAGS` naming the permission that may
 clear it — see the `seo` skill.
-
-Export re-fetches with `all: true` through the lazy query, maps rows to a flat object, and calls
-`exportData(format, rows, 'Users', 'users')` (`format` is `'excel' | 'csv'`). The API allows
-only a few exports a minute, and a refused one still carries the previous answer's `data`, so return on
-the error first, or the user gets an old file:
-
-```tsx
-const response = await fetchUsers({ /* the list's own arguments */ all: true })
-if (response.error) { apiErrorAlert(response.error); return }
-dataToExport = response.data?.items ?? []
-```
 
 ## Selecting rows and bulk actions
 
@@ -221,30 +221,29 @@ const handleBulkDelete = async (rows: UserListDto[], { clearSelection, focusSele
 
 The shared `DataTableFilterButton` goes in the toolbar (icon-only, shows the active-filter count);
 the route supplies an `<Entity>FilterPanel` rendered between the toolbar and the table. The panel is
-controlled (`filters`, `onChange`, `onSearch`, `onClear`) and edits **draft state** the table owns —
-keep `pendingFilters` in `useState`, sync it from the URL in an effect when the panel opens, and only
-write to the URL on *Search*:
+controlled (`filters`, `onChange`, `onSearch`, `onClear`) and edits a **draft** that `useFilterDraft` keeps. The
+draft follows the applied filters each time they change while the panel is open. *Search* applies it and closes
+the panel; *Clear* resets the filters and leaves it open; both go back to the first page:
 
 ```tsx
-const handleSearch = () => {
-  url.filters.setMany({
-    isActive: pendingFilters.isActive === '' ? null : pendingFilters.isActive,
-    roleId: pendingFilters.roleId || null,
-  })
-  url.resetPage()
-}
-
-const handleClear = () => {
-  setPendingFilters({ isActive: '', roleId: '' })
-  url.filters.clearFilters()
-  url.resetPage()
-}
+const appliedFilters: UserFilters = { isActive: url.filters.isActive ?? '', roleId: url.filters.roleId ?? '' }
+const filters = useFilterDraft({
+  url,
+  applied: appliedFilters,
+  apply: (draft) =>
+    url.filters.setMany({
+      isActive: draft.isActive === '' ? null : (draft.isActive as 'true' | 'false'),
+      roleId: draft.roleId || null,
+    }),
+})
 ```
 
-`null` clears a filter from the URL. Export the panel's `<Entity>Filters` interface so the table can
-type its draft state. Its fields are the bare `Select` from `@/components/ui/form` (`size="sm"`),
+`null` clears a filter from the URL. Spread `filters.button` on the button and `filters.panel` on the panel, and
+render the panel while `filters.isOpen`. Export the panel's `<Entity>Filters` interface, with every field a
+string, so the table can type the applied filters. Its fields are the bare `Select` from `@/components/ui/form` (`size="sm"`),
 not the Formik-bound ones. Options that come from the API (a role dropdown, for example) are loaded in
-the panel with `useRoleListQuery({ all: true })`, guarded by `<Loader />` and `<ApiErrorMessages />`.
+the panel as one large page (`useRoleListQuery({ page: 1, pageSize: 100, … })`, never `all`, which counts as an
+export), guarded by `<Loader />` and `<ApiErrorMessages />`.
 
 ## Create / update forms
 

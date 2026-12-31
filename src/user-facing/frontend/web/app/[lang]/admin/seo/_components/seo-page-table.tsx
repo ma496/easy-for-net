@@ -2,15 +2,14 @@
 
 import { useContext } from 'react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
-import { DataTable, DataTablePagination, DataTableProvider, DataTableRowActions, DataTableToolbar, DataTableToolbarButton, createDataTableColumnHelper } from '@/components/ui/data-table'
-import { ApiErrorMessages, Badge, DateView } from '@/components/ui'
+import { DataTable, DataTablePagination, DataTableProvider, DataTableRowActions, DataTableToolbar, DataTableToolbarButton, ListError, createDataTableColumnHelper } from '@/components/ui/data-table'
+import { Badge, DateView } from '@/components/ui'
 import { TranslationContext } from '@/components/layouts/translation-provider'
 import { useTranslation } from '@/i18n'
-import { useTableUrlState } from '@/hooks'
+import { useListScreen, useTableUrlState } from '@/hooks'
 import { useAppSelector } from '@/store/hooks'
-import { SortDirection } from '@/store/api'
 import { SeoPageListDto, useSeoPageDeleteMutation, useSeoPageListQuery } from '@/store/api/seo'
-import { apiErrorAlert, confirmDeleteAlert, isAllowed, successToast } from '@/lib/utils'
+import { confirmDeleteAlert, isAllowed, runRowAction } from '@/lib/utils'
 import { adminPath } from '@/lib/paths'
 import { revalidatePublicCache } from '@/lib/revalidate-client'
 import { Allow } from '@/allow'
@@ -28,33 +27,27 @@ export const SeoPageTable = () => {
   const authState = useAppSelector((state) => state.auth)
   const canUpdate = isAllowed(authState, [Allow.Seo_Update])
 
-  const { data, isFetching, error } = useSeoPageListQuery({
-    page: url.page,
-    pageSize: url.pageSize,
-    sortField: url.sortField ?? undefined,
-    sortDirection: url.sortDirection === 'desc' ? SortDirection.Desc : SortDirection.Asc,
-    search: url.search || undefined,
-  })
+  const list = useListScreen({ url, useQuery: useSeoPageListQuery, args: (request) => request })
   const [deletePage, { isLoading: isDeleting }] = useSeoPageDeleteMutation()
 
   const languageName = (culture: string | null) =>
     culture === null ? t('page.seo.allLanguages') || 'All languages' : (dictionary.languages.find((language) => language.code === culture)?.name ?? culture)
 
-  const handleDelete = async (row: SeoPageListDto) => {
-    const confirmed = await confirmDeleteAlert({
-      titleText: t('page.seo.deleteTitle') || 'Delete SEO settings',
-      text: t('page.seo.deleteConfirm', { path: row.path }) || `The page ${row.path} will fall back to the site defaults.`,
+  const handleDelete = (row: SeoPageListDto) =>
+    runRowAction({
+      confirm: () =>
+        confirmDeleteAlert({
+          titleText: t('page.seo.deleteTitle') || 'Delete SEO settings',
+          text: t('page.seo.deleteConfirm', { path: row.path }) || `The page ${row.path} will fall back to the site defaults.`,
+        }),
+      run: async () => {
+        const response = await deletePage({ id: row.id })
+        // Before the success is shown, so that the public page is up to date by then.
+        if (!response.error) await revalidatePublicCache(['seo'])
+        return response
+      },
+      successText: t('page.seo.deleteSuccess') || 'SEO settings deleted',
     })
-    if (!confirmed.isConfirmed) return
-
-    const response = await deletePage({ id: row.id })
-    if (response.error) {
-      apiErrorAlert(response.error)
-      return
-    }
-    await revalidatePublicCache(['seo'])
-    successToast.fire({ text: t('page.seo.deleteSuccess') || 'SEO settings deleted' })
-  }
 
   const columnHelper = createDataTableColumnHelper<SeoPageListDto>()
   const columns = columnHelper.columns([
@@ -115,28 +108,10 @@ export const SeoPageTable = () => {
     }),
   ])
 
-  if (error) {
-    return (
-      <div className="py-6">
-        <ApiErrorMessages error={error} />
-      </div>
-    )
-  }
+  if (list.error) return <ListError error={list.error} />
 
   return (
-    <DataTableProvider
-      data={data?.items || []}
-      rowCount={data?.total || 0}
-      columns={columns}
-      enableRowSelection={false}
-      sorting={url.sorting}
-      setSorting={url.setSorting}
-      pagination={url.pagination}
-      setPagination={url.setPagination}
-      globalFilter={url.searchInput}
-      setGlobalFilter={url.setGlobalFilter}
-      isFetching={isFetching}
-    >
+    <DataTableProvider {...list.table} columns={columns}>
       <DataTableToolbar>{canUpdate && <DataTableToolbarButton primary label={t('table.createLink') || 'Create'} icon={<Plus size={16} />} href={adminPath('/seo/create')} />}</DataTableToolbar>
       <DataTable emptyMessage={url.searchInput ? undefined : t('page.seo.empty') || 'No page has its own SEO settings yet - every page uses the site defaults.'} />
       <DataTablePagination siblingCount={1} />

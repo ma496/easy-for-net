@@ -7,6 +7,7 @@ export { type ApiError, type ValidationError, getApiErrorMessages, getErrorCode,
 export { apiErrorAlert } from './api-error-alert'
 export { getErrorDigest } from './error-digest'
 export { holdDocumentTitle } from './hold-document-title'
+export { type RowAction, runRowAction } from './row-action'
 export { type BulkResult, type SkippedGroup, groupSkipped, showBulkResult } from './bulk-result'
 export { formatMegabytes } from './upload-limit'
 export { notificationVariables } from './notification-variables'

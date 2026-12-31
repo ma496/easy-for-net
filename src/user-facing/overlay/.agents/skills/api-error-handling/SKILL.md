@@ -148,6 +148,7 @@ least of all.
 | Situation | Use |
 | --- | --- |
 | A query failed and the screen cannot render | `<ApiErrorMessages error={error} />` in place of the content |
+| A list failed to load | `<ListError error={list.error} />` in place of the table (see `frontend-crud`) |
 | A form submit failed | `apiErrorAlert(result.error)` — a modal listing the messages |
 | A mutation succeeded | `successToast.fire({ text: t('page.users.createSuccess') || 'User created successfully' })` |
 | A soft failure the API reports in the body | `await errorAlert({ text: response.data.message })` |

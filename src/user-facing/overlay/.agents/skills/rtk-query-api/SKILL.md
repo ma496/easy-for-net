@@ -216,5 +216,5 @@ query: (input) => ({ url: `/file-management/${input.fileName}`, method: 'GET', r
   and return; on success `successToast.fire({ text: t('…') })`, call `revalidatePublicCache([...])`
   when the change shows on a public page, and navigate. See
   `api-error-handling` for how the error codes are translated.
-- Lazy query for on-demand fetches (export "all rows", async selects):
-  `const [fetchUsers] = useLazyUserListQuery()`.
+- Lazy query for on-demand fetches: `const [fetchUsers] = useLazyUserListQuery()`. An async select or a list's
+  export takes the hook itself (`useLazyQuery={useLazyRoleListQuery}`; `useListScreen`, see `frontend-crud`).

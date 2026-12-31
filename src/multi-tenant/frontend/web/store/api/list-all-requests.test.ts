@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 /**
  * A list request with `all: true` is an export to the API: it skips paging, and the API allows each
  * user only a few of them a minute (the `export` rate limit). Only a table's export button may send
- * one. A picker, a filter or anything else that loads on its own would run into that limit in ordinary
+ * one, and `useListScreen` is what sends it. A picker, a filter or anything else that loads on its own would run into that limit in ordinary
  * use and answer 429, so it asks for a page instead. This is read from the source, because no screen
  * is rendered here.
  */
@@ -36,37 +36,14 @@ describe('list requests for every row', () => {
     expect(sources.some(({ file }) => file === 'app/[lang]/(app)/(identity)/users/_components/user-filter-panel.tsx')).toBe(true)
   })
 
-  it("are still sent by a table's export", () => {
-    expect(askingForAll).toContain('app/[lang]/(app)/(identity)/users/_components/user-table.tsx')
+  it("are sent by the export of useListScreen and nothing else", () => {
+    expect(askingForAll).toEqual(['hooks/use-list-screen.ts'])
   })
 
-  it("are sent by a table's export and nothing else", () => {
-    expect(askingForAll.filter((file) => !file.endsWith('-table.tsx'))).toEqual([])
-  })
+  it('are sent there only once an export is asked for', () => {
+    const { text } = sources.find(({ file }) => file === 'hooks/use-list-screen.ts')!
 
-  it('are sent by a table only from its export handler', () => {
-    const outsideExport = sources
-      .filter(({ file }) => askingForAll.includes(file))
-      .filter(({ text }) => {
-        const handler = text.indexOf('const handleExport')
-        const first = text.search(/\ball\s*:\s*true\b/)
-        return handler < 0 || first < handler
-      })
-      .map(({ file }) => file)
-
-    expect(outsideExport).toEqual([])
-  })
-
-  it('say why they failed, as a refused one still carries the previous answer and would export an old file', () => {
-    const silent = sources
-      .filter(({ file }) => askingForAll.includes(file))
-      .filter(({ text }) => {
-        const start = text.indexOf('const handleExport')
-        const handler = text.slice(start, text.indexOf('\n  }\n', start))
-        return !/if \(response\.error\) \{\s*apiErrorAlert\(response\.error\)\s*return\s*\}/.test(handler)
-      })
-      .map(({ file }) => file)
-
-    expect(silent).toEqual([])
+    expect(text.match(/\ball\s*:\s*true\b/g)).toHaveLength(1)
+    expect(text.search(/\ball\s*:\s*true\b/)).toBeGreaterThan(text.indexOf('const onExport'))
   })
 })

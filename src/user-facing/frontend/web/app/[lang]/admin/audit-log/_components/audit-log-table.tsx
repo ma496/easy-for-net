@@ -4,16 +4,16 @@ import { memo, useCallback, useRef, useState } from 'react'
 import { createParser } from 'nuqs'
 import { Eye, History, RotateCw, UserSearch, X } from 'lucide-react'
 import { useTranslation } from '@/i18n'
-import { useTableUrlState } from '@/hooks'
+import { useFilterDraft, useListScreen, useTableUrlState } from '@/hooks'
 import { ApiErrorMessages, Badge, Button } from '@/components/ui'
 import { DataTable, DataTableExportButton, DataTableFilterButton, DataTablePagination, DataTableProvider, DataTableRowActions, DataTableToolbar, createDataTableColumnHelper } from '@/components/ui/data-table'
-import { apiErrorAlert, exportData, warningAlert, type ExportFormat } from '@/lib/utils'
+import { warningAlert, type ExportFormat } from '@/lib/utils'
 import { SortDirection } from '@/store/api'
-import { useAuditLogListQuery, useLazyAuditLogListQuery, type AuditLogListDto } from '@/store/api/audit'
+import { useAuditLogListQuery, useLazyAuditLogListQuery, type AuditLogListDto, type AuditLogListRequest } from '@/store/api/audit'
 import { AuditLogEntryModal } from './audit-log-entry-modal'
-import { isExportCapped, toExportRows } from './audit-log-export'
+import { isExportCapped, toExportRow } from './audit-log-export'
 import { AuditLogFilterPanel } from './audit-log-filter-panel'
-import { auditLogHref, dayRangeToUtc, emptyAuditLogFilters, readAction, readActorId, readDay, readEntityId, readEntityType, type AuditLogFilters } from './audit-log-filters'
+import { auditLogHref, dayRangeToUtc, readAction, readActorId, readDay, readEntityId, readEntityType, type AuditLogFilters } from './audit-log-filters'
 import { actionText, actionVariant, actorText, detailsText, recordKindText, recordText } from './audit-log-text'
 
 /** The one column the API sorts by. */
@@ -21,6 +21,9 @@ const DATE_COLUMN = 'createdAt'
 
 /** A filter kept in the URL. A value `read` refuses counts as no filter, rather than as a request the API refuses. */
 const urlFilter = <T extends string>(read: (text: string) => T | null) => createParser<T>({ parse: read, serialize: String }).withOptions({ clearOnDefault: true, history: 'push' })
+
+/** The list's query, asked again on every visit: no mutation invalidates the log, although most of them add to it. */
+const useCurrentAuditLogListQuery = (request: AuditLogListRequest) => useAuditLogListQuery(request, { refetchOnMountOrArgChange: true })
 
 const filterParsers = {
   from: urlFilter(readDay),
@@ -73,42 +76,41 @@ const AuditLogList = memo(function AuditLogList({ onView }: AuditLogListProps) {
   // The range counts once, and only with its first day, without which it filters nothing.
   const activeFiltersCount = [applied.from, action, entityType, entityId, actorId].filter(Boolean).length
 
-  const [isExporting, setIsExporting] = useState(false)
-  const [filtersOpen, setFiltersOpen] = useState(false)
-  const [pendingFilters, setPendingFilters] = useState(applied)
+  const filters = useFilterDraft({
+    url,
+    applied,
+    apply: (draft) =>
+      url.filters.setMany({
+        from: readDay(draft.from),
+        to: readDay(draft.to || draft.from),
+        action: readAction(draft.action),
+        entityType: readEntityType(draft.entityType),
+        entityId: readEntityId(draft.entityId),
+      }),
+  })
 
-  // While the panel is open, the draft follows the URL each time the applied filters change, opening included.
-  const appliedKey = filtersOpen ? JSON.stringify(applied) : null
-  const [syncedKey, setSyncedKey] = useState<string | null>(null)
-  if (appliedKey !== syncedKey) {
-    setSyncedKey(appliedKey)
-    if (appliedKey !== null) setPendingFilters(applied)
-  }
-
-  const criteria = {
-    search: url.search || undefined,
-    ...dayRangeToUtc(url.filters.from, url.filters.to),
-    action: action ?? undefined,
-    entityType: entityType ?? undefined,
-    entityId: entityId ?? undefined,
-    actorId: actorId ?? undefined,
-  }
-  const isSorted = url.sortField === DATE_COLUMN
-
-  const { data, isFetching, error, refetch } = useAuditLogListQuery(
-    {
-      ...criteria,
-      page: url.page,
-      pageSize: url.pageSize,
-      // Unsorted is newest first. A sort is always sent with its direction, since the API takes none as ascending.
-      sortField: isSorted ? DATE_COLUMN : undefined,
-      sortDirection: isSorted ? (url.sortDirection === 'desc' ? SortDirection.Desc : SortDirection.Asc) : undefined,
+  const list = useListScreen({
+    url,
+    useQuery: useCurrentAuditLogListQuery,
+    useLazyQuery: useLazyAuditLogListQuery,
+    args: (request) => {
+      // Every entry is exported newest first whatever the table's sort, or the cap would keep the oldest ones.
+      // Unsorted is newest first too. A sort is always sent with its direction, since the API takes none as ascending.
+      const isSorted = request.all || request.sortField === DATE_COLUMN
+      return {
+        ...request,
+        sortField: isSorted ? DATE_COLUMN : undefined,
+        sortDirection: request.all ? SortDirection.Desc : isSorted ? request.sortDirection : undefined,
+        ...dayRangeToUtc(url.filters.from, url.filters.to),
+        action: action ?? undefined,
+        entityType: entityType ?? undefined,
+        entityId: entityId ?? undefined,
+        actorId: actorId ?? undefined,
+      }
     },
-    // No mutation invalidates the log, although most of them add to it.
-    { refetchOnMountOrArgChange: true },
-  )
-  const [fetchEntries] = useLazyAuditLogListQuery()
-  const entries = data?.items ?? []
+    export: { name: 'audit-log', title: t('page.auditLog.title') || 'Audit log', row: (entry) => toExportRow(t, entry) },
+  })
+  const entries = list.table.data
 
   // Removing a chip removes the button that had the focus.
   const filterButtonRef = useRef<HTMLButtonElement>(null)
@@ -118,52 +120,16 @@ const AuditLogList = memo(function AuditLogList({ onView }: AuditLogListProps) {
     filterButtonRef.current?.focus()
   }
 
-  const handleSearch = () => {
-    void url.filters.setMany({
-      from: readDay(pendingFilters.from),
-      to: readDay(pendingFilters.to || pendingFilters.from),
-      action: readAction(pendingFilters.action),
-      entityType: readEntityType(pendingFilters.entityType),
-      entityId: readEntityId(pendingFilters.entityId),
-    })
-    url.resetPage()
-    setFiltersOpen(false)
-  }
-
-  const handleClear = () => {
-    setPendingFilters(emptyAuditLogFilters)
-    url.filters.clearFilters()
-    url.resetPage()
-  }
-
   const handleExport = async (format: ExportFormat, all: boolean) => {
-    setIsExporting(true)
-    try {
-      let exported = data
-      if (all) {
-        // Newest first whatever the table's sort, or the cap would keep the oldest entries.
-        const response = await fetchEntries({ ...criteria, all: true, sortField: DATE_COLUMN, sortDirection: SortDirection.Desc })
-        if (response.error) {
-          apiErrorAlert(response.error)
-          return
-        }
-        exported = response.data
-      }
-      if (!exported?.items.length) return
+    const exported = await list.exportButton.onExport(format, all)
+    if (!all || !exported || !isExportCapped(exported)) return
 
-      exportData(format, toExportRows(t, exported.items), 'Audit log', 'audit-log')
-
-      if (all && isExportCapped(exported)) {
-        const count = new Intl.NumberFormat(i18n.language)
-        const [total, limit] = [count.format(exported.total), count.format(exported.items.length)]
-        await warningAlert({
-          titleText: t('page.auditLog.export.cappedTitle') || 'Not every entry was exported',
-          text: t('page.auditLog.export.capped', { total, limit }) || `${total} entries match. Only the newest ${limit} were exported. Narrow the filters to export the rest.`,
-        })
-      }
-    } finally {
-      setIsExporting(false)
-    }
+    const count = new Intl.NumberFormat(i18n.language)
+    const [total, limit] = [count.format(exported.total), count.format(exported.items.length)]
+    await warningAlert({
+      titleText: t('page.auditLog.export.cappedTitle') || 'Not every entry was exported',
+      text: t('page.auditLog.export.capped', { total, limit }) || `${total} entries match. Only the newest ${limit} were exported. Narrow the filters to export the rest.`,
+    })
   }
 
   // A chip names what it filters by from a loaded entry, and by its id until one has loaded.
@@ -258,30 +224,19 @@ const AuditLogList = memo(function AuditLogList({ onView }: AuditLogListProps) {
 
   return (
     <DataTableProvider
-      data={entries}
-      rowCount={error ? undefined : (data?.total ?? 0)}
+      {...list.table}
       columns={columns}
       getRowId={(row) => row.id}
-      sorting={url.sorting}
-      setSorting={url.setSorting}
-      pagination={url.pagination}
-      setPagination={url.setPagination}
-      globalFilter={url.searchInput}
-      setGlobalFilter={url.setGlobalFilter}
-      isFetching={isFetching}
     >
       <DataTableToolbar>
-        <DataTableFilterButton ref={filterButtonRef} isOpen={filtersOpen} onToggle={() => setFiltersOpen(!filtersOpen)} activeFiltersCount={activeFiltersCount} />
-        <DataTableExportButton onExport={handleExport} isExporting={isExporting} disabled={isFetching || !!error || !entries.length} />
+        <DataTableFilterButton {...filters.button} ref={filterButtonRef} activeFiltersCount={activeFiltersCount} />
+        <DataTableExportButton {...list.exportButton} onExport={handleExport} />
       </DataTableToolbar>
 
-      {filtersOpen && (
+      {filters.isOpen && (
         <AuditLogFilterPanel
-          filters={pendingFilters}
-          canClear={activeFiltersCount > 0 || Object.values(pendingFilters).some(Boolean)}
-          onChange={setPendingFilters}
-          onSearch={handleSearch}
-          onClear={handleClear}
+          {...filters.panel}
+          canClear={activeFiltersCount > 0 || Object.values(filters.panel.filters).some(Boolean)}
         />
       )}
 
@@ -303,10 +258,10 @@ const AuditLogList = memo(function AuditLogList({ onView }: AuditLogListProps) {
       )}
 
       {/* Only the list gives way to an error: the filters stay, as one of them may be what the API refused. */}
-      {error ? (
+      {list.error ? (
         <div className="space-y-4 py-6">
-          <ApiErrorMessages error={error} />
-          <Button type="button" variant="secondary" onClick={() => void refetch()} isLoading={isFetching} icon={<RotateCw className="h-4 w-4" />}>
+          <ApiErrorMessages error={list.error} />
+          <Button type="button" variant="secondary" onClick={() => void list.refetch()} isLoading={list.isFetching} icon={<RotateCw className="h-4 w-4" />}>
             {t('common.retry') || 'Retry'}
           </Button>
         </div>
@@ -315,7 +270,7 @@ const AuditLogList = memo(function AuditLogList({ onView }: AuditLogListProps) {
           <DataTable
             cardsBelow="lg"
             emptyMessage={
-              data?.total
+              list.data?.total
                 ? undefined
                 : activeFiltersCount > 0 || url.search
                   ? t('page.auditLog.noMatch') || 'No entries match your search and filters'

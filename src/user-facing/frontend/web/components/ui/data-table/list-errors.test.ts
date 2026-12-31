@@ -5,8 +5,9 @@ import { describe, expect, it } from 'vitest'
 
 /**
  * The provider takes no rows and a zero count for a page that was just emptied, and goes back to an
- * earlier one. A list that failed to load looks the same, so its screen either returns before the
- * provider or passes no count. This is read from the source, because no screen is rendered here.
+ * earlier one. A list that failed to load looks the same, so `useListScreen` leaves the count unknown
+ * after an error (`hooks/use-list-screen.test.ts`), and a screen neither overrides that count nor hides
+ * the error. This is read from the source, because no screen is rendered here.
  */
 
 const appDirectory = fileURLToPath(new URL('../../../app', import.meta.url))
@@ -21,14 +22,15 @@ describe('a list that failed to load', () => {
     expect(tables.length).toBeGreaterThanOrEqual(6)
   })
 
-  it('keeps its page', () => {
-    const moving = tables
-      .filter(({ text }) => {
-        const beforeProvider = text.slice(0, text.indexOf('<DataTableProvider'))
-        return !/^  if \(\w*error\) (\{\s*)?return\b/im.test(beforeProvider) && !text.includes('rowCount={error ? undefined : ')
-      })
-      .map(({ file }) => file)
+  it('keeps its page, as the count is the one useListScreen gives', () => {
+    const counting = tables.filter(({ text }) => !text.includes('{...list.table}') || /\s(data|rowCount|isFetching)=\{/.test(text)).map(({ file }) => file)
 
-    expect(moving).toEqual([])
+    expect(counting).toEqual([])
+  })
+
+  it('says why', () => {
+    const silent = tables.filter(({ text }) => !/<(ListError|ApiErrorMessages) error=\{list\.error\}/.test(text)).map(({ file }) => file)
+
+    expect(silent).toEqual([])
   })
 })

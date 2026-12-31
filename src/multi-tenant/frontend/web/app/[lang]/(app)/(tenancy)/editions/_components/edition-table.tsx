@@ -1,15 +1,13 @@
 'use client'
-import { useState } from 'react'
 import { useEditionListQuery, useLazyEditionListQuery, useEditionDeleteMutation, EditionListDto } from '@/store/api/tenancy'
-import { SortDirection } from '@/store/api'
 import { Trash2, Plus, Pencil, SlidersHorizontal } from 'lucide-react'
 import { useTranslation } from '@/i18n'
-import { ExportFormat, successToast, exportData, isAllowed, apiErrorAlert, confirmDeleteAlert } from '@/lib/utils'
-import { ApiErrorMessages, Badge } from '@/components/ui'
+import { isAllowed, confirmDeleteAlert, runRowAction } from '@/lib/utils'
+import { Badge } from '@/components/ui'
 import { useAppSelector } from '@/store/hooks'
 import { Allow } from '@/allow'
-import { DataTableProvider, DataTableToolbar, DataTablePagination, DataTable, DataTableRowActions, DataTableToolbarButton, DataTableExportButton, createDataTableColumnHelper } from '@/components/ui/data-table'
-import { useTableUrlState } from '@/hooks'
+import { DataTableProvider, DataTableToolbar, DataTablePagination, DataTable, DataTableRowActions, DataTableToolbarButton, DataTableExportButton, ListError, createDataTableColumnHelper } from '@/components/ui/data-table'
+import { useListScreen, useTableUrlState } from '@/hooks'
 
 /**
  * Interactive client-side data table listing the plans the platform sells, with sorting, pagination
@@ -19,23 +17,25 @@ import { useTableUrlState } from '@/hooks'
  */
 export const EditionTable = () => {
   const url = useTableUrlState()
-
-  const [isExporting, setIsExporting] = useState(false)
   const { t } = useTranslation()
 
-  const {
-    data: editionListResponse,
-    isFetching: isGettingEditions,
-    error: getEditionsApiError,
-  } = useEditionListQuery({
-    page: url.page,
-    pageSize: url.pageSize,
-    sortField: url.sortField ?? undefined,
-    sortDirection: url.sortDirection === 'desc' ? SortDirection.Desc : SortDirection.Asc,
-    search: url.search || undefined,
+  const list = useListScreen({
+    url,
+    useQuery: useEditionListQuery,
+    useLazyQuery: useLazyEditionListQuery,
+    args: (request) => request,
+    export: {
+      name: 'editions',
+      title: t('page.editions.title') || 'Editions',
+      row: (edition: EditionListDto) => ({
+        [t('table.columns.name') || 'Name']: edition.name,
+        [t('table.columns.description') || 'Description']: edition.description ?? '',
+        [t('table.columns.displayOrder') || 'Order']: edition.displayOrder,
+        [t('table.columns.tenantCount') || 'Tenants']: edition.tenantCount,
+      }),
+    },
   })
 
-  const [fetchEditions] = useLazyEditionListQuery()
   const [deleteEdition, { isLoading: isDeletingEdition }] = useEditionDeleteMutation()
 
   const authState = useAppSelector((state) => state.auth)
@@ -44,57 +44,16 @@ export const EditionTable = () => {
   const canDelete = isAllowed(authState, [Allow.Edition_Delete])
   const canViewFeatures = isAllowed(authState, [Allow.FeatureValue_View])
 
-  const handleExport = async (format: ExportFormat, all: boolean) => {
-    setIsExporting(true)
-    try {
-      let dataToExport: EditionListDto[] = []
-      if (all) {
-        const response = await fetchEditions({
-          page: url.page,
-          pageSize: url.pageSize,
-          sortField: url.sortField ?? undefined,
-          sortDirection: url.sortDirection === 'desc' ? SortDirection.Desc : SortDirection.Asc,
-          search: url.search || undefined,
-          all: true,
-        })
-        if (response.error) {
-          apiErrorAlert(response.error)
-          return
-        }
-        dataToExport = response.data?.items ?? []
-      } else {
-        dataToExport = editionListResponse?.items || []
-      }
-
-      if (dataToExport.length === 0) return
-
-      const rows = dataToExport.map((edition) => ({
-        [(t('table.columns.name') || 'Name')]: edition.name,
-        [(t('table.columns.description') || 'Description')]: edition.description ?? '',
-        [(t('table.columns.displayOrder') || 'Order')]: edition.displayOrder,
-        [(t('table.columns.tenantCount') || 'Tenants')]: edition.tenantCount,
-      }))
-      exportData(format, rows, t('page.editions.title') || 'Editions', 'editions')
-    } finally {
-      setIsExporting(false)
-    }
-  }
-
-  const handleDelete = async (editionId: string) => {
-    const result = await confirmDeleteAlert({
-      titleText: t('page.editions.deleteTitle') || 'Delete Edition',
-      text: t('page.editions.deleteConfirm') || 'Are you sure you want to delete this edition?',
+  const handleDelete = (editionId: string) =>
+    runRowAction({
+      confirm: () =>
+        confirmDeleteAlert({
+          titleText: t('page.editions.deleteTitle') || 'Delete Edition',
+          text: t('page.editions.deleteConfirm') || 'Are you sure you want to delete this edition?',
+        }),
+      run: () => deleteEdition({ id: editionId }),
+      successText: t('page.editions.deleteSuccess') || 'Edition deleted successfully',
     })
-
-    if (result.isConfirmed) {
-      const response = await deleteEdition({ id: editionId })
-      if (response.error) {
-        apiErrorAlert(response.error)
-        return
-      }
-      successToast.fire({ text: t('page.editions.deleteSuccess') || 'Edition deleted successfully' })
-    }
-  }
 
   const columnHelper = createDataTableColumnHelper<EditionListDto>()
   const columns = columnHelper.columns([
@@ -157,33 +116,15 @@ export const EditionTable = () => {
     }),
   ])
 
-  if (getEditionsApiError) {
-    return (
-      <div className="flex justify-center items-center">
-        <ApiErrorMessages error={getEditionsApiError} />
-      </div>
-    )
-  }
+  if (list.error) return <ListError error={list.error} />
 
   return (
-    <DataTableProvider
-      data={editionListResponse?.items || []}
-      rowCount={editionListResponse?.total || 0}
-      columns={columns}
-      enableRowSelection={false}
-      sorting={url.sorting}
-      setSorting={url.setSorting}
-      pagination={url.pagination}
-      setPagination={url.setPagination}
-      globalFilter={url.searchInput}
-      setGlobalFilter={url.setGlobalFilter}
-      isFetching={isGettingEditions}
-    >
+    <DataTableProvider {...list.table} columns={columns}>
       <DataTableToolbar>
         {canCreate && (
           <DataTableToolbarButton primary label={t('table.createLink') || 'Create'} icon={<Plus size={16} />} href="/editions/create" />
         )}
-        <DataTableExportButton onExport={handleExport} isExporting={isExporting} disabled={isGettingEditions || !editionListResponse?.total} />
+        <DataTableExportButton {...list.exportButton} />
       </DataTableToolbar>
 
       <DataTable />
