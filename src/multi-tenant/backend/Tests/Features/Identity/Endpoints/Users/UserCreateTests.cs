@@ -50,8 +50,8 @@ public class UserCreateTests(App app) : TenancyTestsBase(app)
             .RuleFor(u => u.Username, f => f.Internet.UserName() + f.UniqueIndex)
             .RuleFor(u => u.Email, f => f.Internet.Email() + f.UniqueIndex)
             .RuleFor(u => u.Password, f => f.Internet.Password())
-            .RuleFor(u => u.FirstName, f => f.Name.FirstName())
-            .RuleFor(u => u.LastName, f => f.Name.LastName())
+            .RuleFor(u => u.FirstName, f => f.Name.FirstName().PadRight(3, 'x'))
+            .RuleFor(u => u.LastName, f => f.Name.LastName().PadRight(3, 'x'))
             .RuleFor(u => u.IsActive, f => true);
         var request = faker.Generate();
         request.Roles = [TestRoles.TestRoleId];

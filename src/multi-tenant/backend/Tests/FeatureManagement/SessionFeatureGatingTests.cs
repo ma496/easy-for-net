@@ -200,8 +200,8 @@ public class SessionFeatureGatingTests(App app) : FeatureTestsBase(app)
         var faker = new Faker<UserCreateRequest>()
             .RuleFor(u => u.Username, f => f.Internet.UserName() + Guid.NewGuid().ToString("N")[..8])
             .RuleFor(u => u.Password, f => f.Internet.Password())
-            .RuleFor(u => u.FirstName, f => f.Name.FirstName())
-            .RuleFor(u => u.LastName, f => f.Name.LastName())
+            .RuleFor(u => u.FirstName, f => f.Name.FirstName().PadRight(3, 'x'))
+            .RuleFor(u => u.LastName, f => f.Name.LastName().PadRight(3, 'x'))
             .RuleFor(u => u.IsActive, f => true);
         var request = faker.Generate();
         request.Email = $"{Guid.NewGuid():N}@example.com";
