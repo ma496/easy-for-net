@@ -19,6 +19,15 @@ if [ "$BRANCH" != "main" ]; then
     exit 1
 fi
 
+# Checked here because the push would be rejected only after the version is committed and tagged.
+# Being ahead is fine: a re-run after a failed push has the version commit unpushed.
+echo "Checking that main is up to date with origin..."
+git fetch origin main
+if ! git merge-base --is-ancestor origin/main HEAD; then
+    echo "Cannot publish: local main is behind origin/main. Update it first: git pull origin main"
+    exit 1
+fi
+
 # Clean previous packages
 echo "Cleaning previous packages..."
 rm -f tool/EasyForNetTool/bin/Release/*.nupkg
