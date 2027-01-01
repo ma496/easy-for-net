@@ -51,6 +51,11 @@ const BLOCKED_PORTS = new Set([
 /** Whether Node's `fetch` and every browser refuse to connect to `port`, whatever listens there. */
 export const isBlockedPort = (port) => BLOCKED_PORTS.has(port);
 
+/** Throw when `port`, which the user set as `setting`, is a blocked one. `fix` says what to do about it. */
+export function refuseBlockedPort(port, setting, fix = "Set another.") {
+  if (isBlockedPort(port)) throw new Error(`${setting} is a port that browsers and Node's fetch refuse to connect to. ${fix}`);
+}
+
 /** The values of the dev-port variables a `.env` file sets, by variable name; nothing else in it. */
 export function parseDevPortLines(text) {
   return readDotenvValues(text, DEV_PORTS.map((p) => p.variable));
@@ -85,9 +90,9 @@ export function readDevPorts({ env = process.env, root, envFile, allowBlocked = 
     if (!Number.isInteger(value) || value < 1 || value > 65535) {
       throw new Error(`${variable}=${raw} (from ${source}) is not a port number between 1 and 65535.`);
     }
-    if (!allowBlocked && isBlockedPort(value)) {
-      const fix = source === ".env" ? "Set another, or in a git worktree run `pnpm worktree:setup` again." : "Set another.";
-      throw new Error(`${variable}=${value} (from ${source}) is a port that browsers and Node's fetch refuse to connect to. ${fix}`);
+    if (!allowBlocked) {
+      const fix = source === ".env" ? "Set another, or in a git worktree run `pnpm worktree:setup` again." : undefined;
+      refuseBlockedPort(value, `${variable}=${value} (from ${source})`, fix);
     }
     ports[key] = value;
     ports.sources[key] = source;

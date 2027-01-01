@@ -40,14 +40,23 @@
 import { readdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { backendFingerprint, removeApiRecord, writeApiRecord } from "./lib/api-freshness.mjs";
-import { devApiPort } from "./lib/dev-ports.mjs";
+import { devApiPort, refuseBlockedPort } from "./lib/dev-ports.mjs";
 import { stopTrees } from "./lib/local-api.mjs";
 import { spawnPortable, scriptArgs } from "./lib/proc.mjs";
 import { REPO_ROOT, appArg, selectApp } from "./lib/project-config.mjs";
 import { restartReason, watchLineEvent } from "./lib/watch-output.mjs";
 
 const args = scriptArgs();
-const port = Number(process.env.PORT || devApiPort({ root: REPO_ROOT }));
+const port = (() => {
+  try {
+    if (!process.env.PORT) return devApiPort({ root: REPO_ROOT });
+    refuseBlockedPort(Number(process.env.PORT), `PORT=${process.env.PORT}`);
+    return Number(process.env.PORT);
+  } catch (err) {
+    console.error(`serve-api: ${err.message}`);
+    process.exit(1);
+  }
+})();
 // Which app's API: `--app <name>`, else EFN_APP, else the first in agentic.config.json `apps`.
 const app = selectApp(appArg(args));
 // A flag only, never an inherited environment variable, so verify and the stack always get the plain run.

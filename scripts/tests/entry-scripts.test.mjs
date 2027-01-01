@@ -57,3 +57,10 @@ for (const { file, args } of ENTRIES) {
     );
   });
 }
+
+test("serve-api.mjs refuses a PORT that fetch and browsers refuse, before it starts anything", () => {
+  // No dotnet on this PATH: an API that was started anyway fails instead of running.
+  const res = spawnSync(process.execPath, [join(SCRIPTS, "serve-api.mjs")], { encoding: "utf8", timeout: 60_000, env: { PATH: "", PORT: "5060" } });
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /^serve-api: PORT=5060 .*refuse to connect to/);
+});
