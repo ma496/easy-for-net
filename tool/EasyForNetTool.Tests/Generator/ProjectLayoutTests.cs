@@ -21,7 +21,7 @@ public class ProjectLayoutTests(LaidOutProjects projects) : IClassFixture<LaidOu
     private const string Resources = $"{Api}/Features/Localization/Core/Resources";
 
     /// <summary>Every layout of <see cref="LaidOutProjects"/>.</summary>
-    public static TheoryData<string> Layouts => LaidOutProjects.Names;
+    public static TheoryData<string> Layouts => LaidOutProjects.LayoutNames;
 
     /// <summary>
     /// Tests that a project has its application, its settings, its tooling and every agent's setup, and nothing that
@@ -50,10 +50,9 @@ public class ProjectLayoutTests(LaidOutProjects projects) : IClassFixture<LaidOu
         Assert.Equal(
             [".github/dependabot.yml", ".github/workflows/audit.yml", ".github/workflows/ci.yml"],
             project.Files.Where(file => file.StartsWith(".github/", StringComparison.Ordinal)));
-        // .claude/skills is a link each machine makes, so neither it nor a copy of what it points to is laid out
-        string[] absent = ["Backend.csproj", "Backend.Tests.csproj", "Migrations", "overlay", ".gitkeep", "new-project", "template-maintenance", .. project.Template.ExcludedSkills];
+        string[] absent = [ProjectLayout.ClaimFile, "Backend.csproj", "Backend.Tests.csproj", "Migrations", "overlay", "new-project", "template-maintenance", .. project.Template.ExcludedSkills];
         Assert.DoesNotContain(project.Files, file => file.Split('/').Intersect(absent).Any());
-        Assert.DoesNotContain(project.Files, file => Regex.IsMatch(file, @"^(\.claude/skills|docs/lessons|docs/adr|\.scratch|tool)/"));
+        Assert.DoesNotContain(project.Files, file => Regex.IsMatch(file, @"^(docs/lessons|docs/adr|\.scratch|tool)/"));
     }
 
     /// <summary>
@@ -77,10 +76,27 @@ public class ProjectLayoutTests(LaidOutProjects projects) : IClassFixture<LaidOu
     }
 
     /// <summary>
-    /// Where the template repository's names may stay, and as what: a file, or a folder when it ends in a slash. Anywhere else, and as anything else, a name left
-    /// behind would reach every new project.
+    /// Tests that the workflows name neither a template, in any form, nor the folder of this tool: no project has them.
     /// </summary>
-    private static readonly (string Path, string Allowed)[] NameExceptions =
+    [Theory]
+    [MemberData(nameof(Layouts))]
+    public async Task Should_Have_Workflows_That_Suit_Any_Project(string layout)
+    {
+        var project = await projects.GetAsync(layout);
+
+        foreach (var workflow in new[] { "ci.yml", "audit.yml" })
+        {
+            var text = project.Read($".github/workflows/{workflow}");
+            Assert.DoesNotContain("tool/", text);
+            Assert.All(ProjectTemplate.All, template => Assert.DoesNotContain(template.Name, text));
+        }
+    }
+
+    /// <summary>
+    /// Where the template repository's names may stay in a file's text, and as what: a file, or a folder when it ends in
+    /// a slash. Anywhere else, and as anything else, a name left behind would reach every new project.
+    /// </summary>
+    private static readonly (string Path, string Allowed)[] _nameExceptions =
     [
         // the credit
         ("README.md", @"\[EasyForNet\]\(https://easyfornet\.com\)|\[easyfornet\.com/docs\]\(https://easyfornet\.com/docs\)"),
@@ -101,7 +117,7 @@ public class ProjectLayoutTests(LaidOutProjects projects) : IClassFixture<LaidOu
     ];
 
     /// <summary>
-    /// Tests that no file names the template: its display name however it is written, its root namespace, or a folder
+    /// Tests that no file names the template, in its path or its text: its display name however it is written, its root namespace, or a folder
     /// only the template repository has.
     /// </summary>
     [Theory]
@@ -109,14 +125,14 @@ public class ProjectLayoutTests(LaidOutProjects projects) : IClassFixture<LaidOu
     public async Task Should_Leave_No_Template_Name(string layout)
     {
         var project = await projects.GetAsync(layout);
-        var templateName = new Regex(@"(?i:easy[\s_-]*for[\s_-]*net)|\bBackend\.(?=\w)|src/(multi-tenant|user-facing)/");
+        var templateName = new Regex(@"(?i:easy[\s_-]*for[\s_-]*net)|\bBackend\.(?=\w)|src/(multi-tenant|user-facing)\b");
 
         var left = project.Files
             .Select(file => (File: file, Text: project.Read(file)))
-            .Select(file => NameExceptions
+            .Select(file => _nameExceptions
                 .Where(exception => exception.Path == file.File || (exception.Path.EndsWith('/') && file.File.StartsWith(exception.Path, StringComparison.Ordinal)))
                 .Aggregate(file, (rest, exception) => rest with { Text = Regex.Replace(rest.Text, exception.Allowed, "") }))
-            .SelectMany(file => templateName.Matches(file.Text).Select(match => $"{file.File}: {match.Value}"));
+            .SelectMany(file => templateName.Matches(file.File).Concat(templateName.Matches(file.Text)).Select(match => $"{file.File}: {match.Value}"));
 
         Assert.Empty(left);
     }
@@ -325,6 +341,61 @@ public class ProjectLayoutTests(LaidOutProjects projects) : IClassFixture<LaidOu
         finally
         {
             Directory.Delete(target, true);
+        }
+    }
+
+    /// <summary>
+    /// Tests that a run that saw no target, but finds that another run has made it since, is refused and leaves that
+    /// run's folder as it is, whether the other run is still writing or has finished.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_Leave_The_Target_To_The_Run_That_Claimed_It_First(bool stillWriting)
+    {
+        var target = CreateTempDir();
+        try
+        {
+            string[] files = stillWriting ? [ProjectLayout.ClaimFile, "theirs.txt"] : ["theirs.txt"];
+            foreach (var file in files)
+                await File.WriteAllTextAsync(Path.Combine(target, file), "theirs", TestContext.Current.CancellationToken);
+
+            var exception = await Assert.ThrowsAsync<UserFriendlyException>(
+                () => ProjectLayout.ClaimAndWriteAsync(WorkingTree.TemplateRepository, target, new() { Name = "demo-app" }, DevPorts.Default));
+
+            Assert.Contains("already exists", exception.Message);
+            Assert.Equal(files, Directory.GetFileSystemEntries(target).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+            Assert.All(files, file => Assert.Equal("theirs", File.ReadAllText(Path.Combine(target, file))));
+        }
+        finally
+        {
+            Directory.Delete(target, true);
+        }
+    }
+
+    /// <summary>
+    /// Tests that a template the repository does not have is reported with the repository's folder, which the cache
+    /// names after the version, and that no target is made.
+    /// </summary>
+    [Fact]
+    public async Task Should_Name_The_Repository_That_Lacks_The_Template()
+    {
+        var dir = CreateTempDir();
+        try
+        {
+            var repository = Path.Combine(dir, "1.2.3");
+            var target = Path.Combine(dir, "demo-app");
+
+            var exception = await Assert.ThrowsAsync<UserFriendlyException>(
+                () => ProjectLayout.CreateAsync(repository, target, new() { Name = "demo-app", Template = "user-facing" }, DevPorts.Default));
+
+            Assert.Contains($"'{repository}'", exception.Message);
+            Assert.Contains("'user-facing'", exception.Message);
+            Assert.False(Directory.Exists(target));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
         }
     }
 

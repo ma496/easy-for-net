@@ -39,6 +39,26 @@ public static class Helpers
         return true;
 #endif
     }
+
+    /// <summary>
+    /// Deletes a directory and everything in it, if it can.
+    /// </summary>
+    /// <param name="path">The directory; nothing happens when it does not exist.</param>
+    /// <returns>What stopped the deletion, or null when the directory is gone.</returns>
+    internal static Exception? TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+                Directory.Delete(path, true);
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return ex;
+        }
+    }
+
     /// <summary>
     /// Reads a .csproj file in the specified directory and extracts the project name and root namespace.
     /// </summary>

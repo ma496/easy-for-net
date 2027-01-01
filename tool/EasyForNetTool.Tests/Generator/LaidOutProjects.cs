@@ -34,7 +34,7 @@ sealed record LaidOutProject(string Path, ProjectNames Names, CreateProjectArgum
 }
 
 /// <summary>
-/// Lays out the template repository's working tree once for each entry of <see cref="Layouts"/>, and shares the
+/// Lays out the template repository's working tree once for each entry of <see cref="_layouts"/>, and shares the
 /// projects between the tests of a class. They are laid out at the same time, since most of the work is
 /// rewriting C#, and a layout that fails fails only its own tests.
 /// </summary>
@@ -50,7 +50,7 @@ public sealed class LaidOutProjects : IAsyncDisposable
     /// every test over another combination. Each costs seconds, so one covers as much as it can: the project
     /// named <c>true</c>, a name JSON could take for a boolean, is also the one with every option on.
     /// </summary>
-    private static readonly Dictionary<string, (CreateProjectArgument Options, ProjectNames Names, DevPorts Ports)> Layouts = new()
+    private static readonly Dictionary<string, (CreateProjectArgument Options, ProjectNames Names, DevPorts Ports)> _layouts = new()
     {
         ["multi-tenant"] = (new() { Name = "demo-app", Template = "multi-tenant" }, _demoApp, DevPorts.Default),
         ["user-facing"] = (new() { Name = "demo-app", Template = "user-facing" }, _demoApp, DevPorts.Default),
@@ -67,7 +67,7 @@ public sealed class LaidOutProjects : IAsyncDisposable
     {
         var repository = Path.Combine(_directory, "repository");
         var copied = Task.Run(() => WorkingTree.CopyAsync(WorkingTree.TemplateRepository, repository));
-        _projects = Layouts.ToDictionary(layout => layout.Key, layout => Task.Run(async () =>
+        _projects = _layouts.ToDictionary(layout => layout.Key, layout => Task.Run(async () =>
         {
             await copied;
             var (options, names, ports) = layout.Value;
@@ -81,9 +81,9 @@ public sealed class LaidOutProjects : IAsyncDisposable
     }
 
     /// <summary>The name of every layout, for a test to run over.</summary>
-    public static TheoryData<string> Names => [.. Layouts.Keys];
+    public static TheoryData<string> LayoutNames => [.. _layouts.Keys];
 
-    /// <summary>The project laid out as the entry of <see cref="Layouts"/> with this name.</summary>
+    /// <summary>The project laid out as the entry of <see cref="_layouts"/> with this name.</summary>
     internal Task<LaidOutProject> GetAsync(string name) => _projects[name];
 
     /// <summary>Deletes every project once no layout is still writing.</summary>

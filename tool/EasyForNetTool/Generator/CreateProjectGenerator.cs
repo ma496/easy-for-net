@@ -29,8 +29,9 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
             ProjectLayout.RefuseExistingTarget(targetPath);
             // a PostgreSQL or Redis already running on this machine keeps its port; the project's containers take the next free one
             ports = DevPorts.Find(DevPorts.IsFree);
-            var templateRepository = await new TemplateCache(TemplateCache.DefaultDirectory()).GetAsync(Helpers.GetVersion(), TemplateRepositoryUrl);
-            Console.WriteLine($"Template: {argument.SelectedTemplate.Name}");
+            var version = Helpers.GetVersion();
+            var templateRepository = await new TemplateCache(TemplateCache.DefaultDirectory()).GetAsync(version, TemplateRepositoryUrl);
+            Console.WriteLine($"Template: {argument.SelectedTemplate.Name}, version {version}");
             await ProjectLayout.CreateAsync(templateRepository, targetPath, argument, ports);
         }
         catch (Exception ex) when (ex is not UserFriendlyException)

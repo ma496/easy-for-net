@@ -30,6 +30,19 @@ static class WorkingTree
         }
     }
 
+    /// <summary>
+    /// Copies the template repository to a folder a test may change, without the C# files layout does not ask for by
+    /// name: rewriting them is most of a layout's time.
+    /// </summary>
+    /// <param name="target">The folder to copy into; created when it is missing.</param>
+    internal static async Task CopySmallTemplateRepositoryAsync(string target)
+    {
+        await CopyAsync(TemplateRepository, target);
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(target, "src"), "*.cs", SearchOption.AllDirectories).ToList())
+            if (Path.GetFileName(file) is not ("Meta.cs" or "Program.cs" or "FeatureDependencyTests.cs"))
+                File.Delete(file);
+    }
+
     private static async Task<string[]> ListAsync(string repository)
     {
         // -z: paths as they are, where Git otherwise quotes the ones with special characters

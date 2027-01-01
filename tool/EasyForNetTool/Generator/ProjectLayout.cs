@@ -126,7 +126,7 @@ static class ProjectLayout
         });
 
     /// <summary>Rewrites a generated file's default development ports to <paramref name="ports"/>; a missing file is skipped.</summary>
-    internal static async Task WriteDevPortsAsync(string filePath, DevPorts ports)
+    private static async Task WriteDevPortsAsync(string filePath, DevPorts ports)
     {
         if (!File.Exists(filePath))
             return;
@@ -295,19 +295,59 @@ static class ProjectLayout
     internal static async Task CreateAsync(string templateRepository, string targetPath, CreateProjectArgument options, DevPorts ports)
     {
         RefuseExistingTarget(targetPath);
+        await ClaimAndWriteAsync(templateRepository, targetPath, options, ports);
+    }
+
+    /// <summary>
+    /// The rest of <see cref="CreateAsync"/> once the target was seen not to exist. Another run may have made it
+    /// since, so nothing is written, and nothing deleted, before this run has claimed the target.
+    /// </summary>
+    internal static async Task ClaimAndWriteAsync(string templateRepository, string targetPath, CreateProjectArgument options, DevPorts ports)
+    {
         var template = options.SelectedTemplate;
         var templateSourcePath = Path.Combine(templateRepository, "src", template.Name);
         if (!Directory.Exists(templateSourcePath))
-            throw new UserFriendlyException($"The template '{template.Name}' is not in the template repository at '{templateRepository}'.");
+            throw new UserFriendlyException($"The template repository in '{templateRepository}' does not have the template '{template.Name}': it has no folder 'src/{template.Name}'.");
 
+        ClaimTarget(targetPath);
         try
         {
             await WriteProjectAsync(templateRepository, templateSourcePath, targetPath, options, ports);
+            File.Delete(Path.Combine(targetPath, ClaimFile));
         }
         catch
         {
-            TryDelete(targetPath);
+            // what stopped the layout is the error to report
+            if (Helpers.TryDeleteDirectory(targetPath) is { } error)
+                Console.WriteLine($"Warning: the unfinished project in '{targetPath}' could not be deleted: {error.Message}");
             throw;
+        }
+    }
+
+    /// <summary>The file that marks a target as the one run's that is writing it. It is gone once the project is complete.</summary>
+    internal const string ClaimFile = ".efn-layout";
+
+    /// <summary>Creates the target and makes it this run's alone, so that no other run writes in it or deletes it.</summary>
+    /// <param name="targetPath">The project's root.</param>
+    /// <exception cref="UserFriendlyException">Another run made the target first; it is left as it is.</exception>
+    private static void ClaimTarget(string targetPath)
+    {
+        Directory.CreateDirectory(targetPath);
+        var claim = Path.Combine(targetPath, ClaimFile);
+        try
+        {
+            File.Open(claim, FileMode.CreateNew).Dispose();
+        }
+        catch (IOException) when (File.Exists(claim))
+        {
+            throw TargetExists(targetPath);
+        }
+
+        // a run that has finished has removed its claim, but not its project
+        if (Directory.EnumerateFileSystemEntries(targetPath).Any(entry => Path.GetFileName(entry) != ClaimFile))
+        {
+            File.Delete(claim);
+            throw TargetExists(targetPath);
         }
     }
 
@@ -317,22 +357,11 @@ static class ProjectLayout
     internal static void RefuseExistingTarget(string targetPath)
     {
         if (Path.Exists(targetPath))
-            throw new UserFriendlyException($"'{targetPath}' already exists. Please choose a different project name or location.");
+            throw TargetExists(targetPath);
     }
 
-    /// <summary>Deletes a half-made project, and says so when it cannot: what stopped the layout is the error to report.</summary>
-    private static void TryDelete(string targetPath)
-    {
-        try
-        {
-            if (Directory.Exists(targetPath))
-                Directory.Delete(targetPath, true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Console.WriteLine($"Warning: the unfinished project in '{targetPath}' could not be deleted: {ex.Message}");
-        }
-    }
+    private static UserFriendlyException TargetExists(string targetPath) =>
+        new($"'{targetPath}' already exists. Please choose a different project name or location.");
 
     /// <summary>
     /// Copies the template and everything shared, then rewrites the copy for the project. The order matters:
@@ -549,31 +578,31 @@ static class ProjectLayout
     /// The folders the coding agents read: the skills in <c>.agents</c>, one copy for every agent, and
     /// the settings of Claude Code, Codex and OpenCode.
     /// </summary>
-    internal static readonly string[] AgentLayerDirectories = [".agents", ".claude", ".codex", ".opencode"];
+    private static readonly string[] _agentLayerDirectories = [".agents", ".claude", ".codex", ".opencode"];
 
     /// <summary>
     /// The skills a generated project does not get: <c>new-project</c> and <c>template-maintenance</c>
     /// describe working on the template repository itself, and the template's excluded skills describe
     /// something it does not have (tenancy, plans).
     /// </summary>
-    internal static string[] AgentLayerExclusions(ProjectTemplate template) =>
+    private static string[] AgentLayerExclusions(ProjectTemplate template) =>
         ["new-project", "template-maintenance", .. template.ExcludedSkills];
 
     /// <summary>
-    /// Copies what the coding agents read: <see cref="AgentLayerDirectories"/> without
+    /// Copies what the coding agents read: <see cref="_agentLayerDirectories"/> without
     /// <see cref="AgentLayerExclusions"/>, OpenCode's <c>opencode.json</c>, and <c>docs/agents</c>,
     /// where the workflow skills find the issue tracker, the triage labels and the domain documents.
     /// </summary>
-    /// <param name="templateDir">The template repository's root.</param>
+    /// <param name="templateRepository">The template repository's root.</param>
     /// <param name="targetPath">The generated project's root.</param>
     /// <param name="template">The template the project is generated from.</param>
-    internal static void CopyAgentLayer(string templateDir, string targetPath, ProjectTemplate template)
+    private static void CopyAgentLayer(string templateRepository, string targetPath, ProjectTemplate template)
     {
         var excluded = AgentLayerExclusions(template);
-        foreach (var dir in AgentLayerDirectories)
-            CopyDirectory(Path.Combine(templateDir, dir), Path.Combine(targetPath, dir), true, excluded);
-        CopyFiles(templateDir, targetPath, "opencode.json");
-        CopyDirectory(Path.Combine(templateDir, "docs", "agents"), Path.Combine(targetPath, "docs", "agents"), true);
+        foreach (var dir in _agentLayerDirectories)
+            CopyDirectory(Path.Combine(templateRepository, dir), Path.Combine(targetPath, dir), true, excluded);
+        CopyFiles(templateRepository, targetPath, "opencode.json");
+        CopyDirectory(Path.Combine(templateRepository, "docs", "agents"), Path.Combine(targetPath, "docs", "agents"), true);
     }
 
     /// <summary>
@@ -584,7 +613,7 @@ static class ProjectLayout
     /// <param name="targetPath">The generated project's root.</param>
     /// <param name="oldRootNamespace">The template's root namespace.</param>
     /// <param name="pascalCaseProjectName">The project's name, its new root namespace.</param>
-    internal static async Task RewriteAgentDocsAsync(string targetPath, string oldRootNamespace, string pascalCaseProjectName)
+    private static async Task RewriteAgentDocsAsync(string targetPath, string oldRootNamespace, string pascalCaseProjectName)
     {
         var files = new[] { "AGENTS.md", "CODING_STANDARDS.md" }.Select(f => Path.Combine(targetPath, f))
             .Concat(new[] { "docs", ".agents" }.Select(d => Path.Combine(targetPath, d)).Where(Directory.Exists)
@@ -667,7 +696,7 @@ static class ProjectLayout
     /// </summary>
     /// <param name="targetPath">The generated project.</param>
     /// <param name="displayName">The project's name in title case.</param>
-    internal static async Task ReplaceDisplayNameAsync(string targetPath, string displayName)
+    private static async Task ReplaceDisplayNameAsync(string targetPath, string displayName)
     {
         const string templateName = @"Easy\s+For\s+Net";
         var backendTargetPath = Path.Combine(targetPath, "src", "backend");
@@ -707,7 +736,7 @@ static class ProjectLayout
     /// <summary>
     /// Adjusts all C# namespaces in a directory from an old root namespace to a new one using Roslyn syntax rewriting.
     /// </summary>
-    public static async Task AdjustNamespaceAsync(string directory, string oldRoot, string newRoot)
+    private static async Task AdjustNamespaceAsync(string directory, string oldRoot, string newRoot)
     {
         foreach (var file in Directory.EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories))
         {
@@ -770,11 +799,11 @@ static class ProjectLayout
     /// template repository itself (<c>template.yml</c>, which generates projects, and <c>publish.yml</c>,
     /// which publishes this tool) stays behind, as does the rest of <c>.github</c>; a project's <c>dependabot.yml</c> is <see cref="ProjectTemplate.DependabotResource"/>.
     /// </summary>
-    internal static void CopyWorkflows(string templateDir, string targetPath)
+    private static void CopyWorkflows(string templateRepository, string targetPath)
     {
         var workflows = Path.Combine(targetPath, ".github", "workflows");
         Directory.CreateDirectory(workflows);
-        CopyFiles(Path.Combine(templateDir, ".github", "workflows"), workflows, "audit.yml", "ci.yml");
+        CopyFiles(Path.Combine(templateRepository, ".github", "workflows"), workflows, "audit.yml", "ci.yml");
     }
 
     /// <summary>

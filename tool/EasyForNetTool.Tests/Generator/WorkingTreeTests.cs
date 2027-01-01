@@ -36,10 +36,7 @@ public class WorkingTreeTests
         }
         finally
         {
-            // Git marks its object files read-only, which Windows refuses to delete
-            foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
-                File.SetAttributes(file, FileAttributes.Normal);
-            Directory.Delete(dir, true);
+            TestFolder.Delete(dir);
         }
 
         void Write(string path, string text)

@@ -23,13 +23,14 @@ This repository holds two coupled deliverables:
 
 Three modules in `Generator/`, each behind one call:
 
-- `TemplateCache.GetAsync(version, url)` returns a complete template repository on disk. Only it clones and
-  checks out.
+- `TemplateCache.GetAsync(version, url)` returns a complete template repository on disk.
 - `ProjectLayout.CreateAsync(templateRepository, targetPath, options, ports)` turns one of its templates into
   every file of the project, the solution file included. It starts no process, uses no network and probes no
   port; its other inputs are the files embedded in the tool, and the random passwords and keys it makes. It
-  refuses a target that exists without touching it, and when it fails deletes the target it created and throws
-  the original error. The order of its steps matters and is private to it.
+  refuses a target that exists without touching it. It claims the one it creates with a marker file
+  (`ClaimFile`), so that of two runs with one target the loser is refused and deletes nothing; the marker is
+  gone from a finished project. When it fails it deletes the target it claimed and throws the original error.
+  The order of its steps matters and is private to it.
 - `CreateProjectGenerator` is the command. It refuses an existing target before anything is fetched, picks the
   ports, calls the two above, then links the skills, makes the first commit and prints the help. Once layout
   has succeeded nothing deletes the project: a failed link or commit is a warning.
@@ -70,9 +71,10 @@ informational version). A published tool version only works if a matching tag ex
 
 `Generator/TemplateCache.cs` is the only code that clones and checks out. It works in a temporary sibling
 folder (`tmp-<random>`) and renames it to the version, so a version folder is always complete: its
-existence is the only check, there is no marker file, and a cached version needs neither git nor the
+existence is the only check, the cache has no marker file, and a cached version needs neither git nor the
 network. A failed clone or checkout removes the temporary folder; one left by a killed run is ignored and
-safe to delete. When two runs fetch a version at once, the first to finish provides the folder. Nothing
+safe to delete. When two runs fetch a version at once, the first to finish provides the folder. A rename
+that fails for another reason, such as a virus scanner holding a file, is tried a few times. Nothing
 deletes a cached version, whatever fails later.
 
 Practical consequence: **anything you change under `src/`, `.agents`, `scripts/` or the root files
@@ -287,7 +289,8 @@ pnpm gate                            # also runs every tool/*.Tests project it f
 ./publish-package.sh                 # interactive: version prompt, then pushes the tag publish.yml publishes to NuGet
 ```
 
-The tool tests cover argument parsing, the string helpers, and the generator at two seams:
+The tool tests cover argument parsing, the string helpers, and the generator at two seams, layout (the
+first three classes) and the cache (the last):
 
 - **`ProjectLayoutTests`** lays out a whole project from each real template and checks rules every project
   keeps: the files it has and must not have, no template name or example marker left, the same locales in the
@@ -296,12 +299,14 @@ The tool tests cover argument parsing, the string helpers, and the generator at 
   without Node). Each template is laid out with the default options, and with `-m true -e true` on ports that
   are not the defaults; the user-facing one of those is named `true`, a name JSON could take for a boolean.
   `LaidOutProjects` makes each layout once and shares it: to test another combination, add an entry to its
-  `Layouts` and every rule runs over it, but each costs seconds, so change an existing one where that proves
+  `_layouts` and every rule runs over it, but each costs seconds, so change an existing one where that proves
   as much. The source is this working tree as Git lists it (`WorkingTree`), so uncommitted
   template edits are tested and ignored files, which hold secrets, are never read. A name that must stay
-  goes in `NameExceptions`, with the exact text allowed.
+  goes in `_nameExceptions`, with the exact text allowed.
 - **`SingleLanguageLayoutTests`** lays out a changed copy of a template, without most of its C# to be quick: a
   locale the generator has never heard of is removed, and a missing web locale list fails.
+- **`LocalFilesLayoutTests`** lays out a copy, as quick, that has the `.claude/skills` link and a `.gitkeep`, which
+  the working tree as Git lists it never does: neither reaches the project.
 - **`TemplateCacheTests`** runs the cache against a small local git repository, without the network.
 
 The tests of single rewrites (`CustomizeAppSettingsAsync`, `WriteDockerEnvAsync`, `StripExampleRegionsAsync`,

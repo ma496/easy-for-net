@@ -29,7 +29,8 @@ public sealed class SingleLanguageLayoutTests : IDisposable
     [Fact]
     public async Task Should_Remove_A_Locale_The_Generator_Does_Not_Know()
     {
-        var repository = await SmallRepositoryAsync();
+        var repository = Path.Combine(_directory, "repository");
+        await WorkingTree.CopySmallTemplateRepositoryAsync(repository);
         var resources = Path.Combine(repository, "src", "multi-tenant", "backend", Resources);
         File.Copy(Path.Combine(resources, "en.json"), Path.Combine(resources, "tlh.json"));
         var config = Path.Combine(repository, "src", "multi-tenant", LocaleConfig);
@@ -53,7 +54,8 @@ public sealed class SingleLanguageLayoutTests : IDisposable
     [InlineData(null)]
     public async Task Should_Fail_When_The_Web_Locale_List_Is_Missing(string? config)
     {
-        var repository = await SmallRepositoryAsync();
+        var repository = Path.Combine(_directory, "repository");
+        await WorkingTree.CopySmallTemplateRepositoryAsync(repository);
         var path = Path.Combine(repository, "src", "multi-tenant", LocaleConfig);
         if (config is null)
             File.Delete(path);
@@ -66,20 +68,5 @@ public sealed class SingleLanguageLayoutTests : IDisposable
 
         Assert.Contains("src/frontend/web/i18n/config.ts", exception.Message);
         Assert.False(Directory.Exists(target));
-    }
-
-    /// <summary>
-    /// Copies the working tree to a repository a test may change, without the C# files layout does not ask for by
-    /// name: rewriting them is most of a layout's time.
-    /// </summary>
-    /// <returns>The repository's root.</returns>
-    private async Task<string> SmallRepositoryAsync()
-    {
-        var repository = Path.Combine(_directory, "repository");
-        await WorkingTree.CopyAsync(WorkingTree.TemplateRepository, repository);
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(repository, "src"), "*.cs", SearchOption.AllDirectories).ToList())
-            if (Path.GetFileName(file) is not ("Meta.cs" or "Program.cs" or "FeatureDependencyTests.cs"))
-                File.Delete(file);
-        return repository;
     }
 }

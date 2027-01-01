@@ -17,15 +17,8 @@ public class TemplateCacheTests : IDisposable
 
     private string RepositoryPath => Path.Combine(_root, "repository");
 
-    /// <summary>Deletes the test's folder, with the files Git marks read-only on Windows.</summary>
-    public void Dispose()
-    {
-        if (!Directory.Exists(_root))
-            return;
-        foreach (var file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
-            File.SetAttributes(file, FileAttributes.Normal);
-        Directory.Delete(_root, true);
-    }
+    /// <summary>Deletes the test's folder.</summary>
+    public void Dispose() => TestFolder.Delete(_root);
 
     /// <summary>
     /// Tests that a version is checked out at its tag, not at the tip of the repository, with nothing else left in the cache.
@@ -135,6 +128,69 @@ public class TemplateCacheTests : IDisposable
         Assert.Equal([expected, expected], paths);
         Assert.Equal("released", await ReadTemplateAsync(expected));
         Assert.Equal([expected], Directory.GetFileSystemEntries(CacheDirectory));
+    }
+
+    /// <summary>
+    /// Tests that a complete download survives a rename that fails for a moment, as when a virus scanner holds its files.
+    /// </summary>
+    [Fact]
+    public async Task Should_Keep_The_Download_When_The_Rename_Fails_At_First()
+    {
+        await CreateRepositoryAsync();
+        var attempts = 0;
+        var cache = new TemplateCache(CacheDirectory, (from, to) =>
+        {
+            attempts++;
+            if (attempts == 1)
+                throw new IOException("in use");
+            if (attempts == 2)
+                throw new UnauthorizedAccessException("denied");
+            Directory.Move(from, to);
+        });
+
+        var path = await cache.GetAsync(Version, RepositoryPath);
+
+        Assert.Equal(3, attempts);
+        Assert.Equal("released", await ReadTemplateAsync(path));
+        Assert.Equal([path], Directory.GetFileSystemEntries(CacheDirectory));
+    }
+
+    /// <summary>
+    /// Tests that a rename that never succeeds is reported as it failed, and leaves nothing behind.
+    /// </summary>
+    [Fact]
+    public async Task Should_Give_Up_When_The_Rename_Keeps_Failing()
+    {
+        await CreateRepositoryAsync();
+        var cache = new TemplateCache(CacheDirectory, (_, _) => throw new IOException("in use"));
+
+        var exception = await Assert.ThrowsAsync<IOException>(() => cache.GetAsync(Version, RepositoryPath));
+
+        Assert.Equal("in use", exception.Message);
+        Assert.Empty(Directory.GetFileSystemEntries(CacheDirectory));
+    }
+
+    /// <summary>
+    /// Tests that a rename that fails because another run has just finished the version is not tried again.
+    /// </summary>
+    [Fact]
+    public async Task Should_Use_Another_Runs_Folder_At_Once_When_The_Rename_Fails()
+    {
+        await CreateRepositoryAsync();
+        var attempts = 0;
+        var cache = new TemplateCache(CacheDirectory, (_, to) =>
+        {
+            attempts++;
+            Directory.CreateDirectory(to);
+            File.WriteAllText(Path.Combine(to, "template.txt"), "another run's");
+            throw new UnauthorizedAccessException("denied");
+        });
+
+        var path = await cache.GetAsync(Version, RepositoryPath);
+
+        Assert.Equal(1, attempts);
+        Assert.Equal("another run's", await ReadTemplateAsync(path));
+        Assert.Equal([path], Directory.GetFileSystemEntries(CacheDirectory));
     }
 
     /// <summary>
