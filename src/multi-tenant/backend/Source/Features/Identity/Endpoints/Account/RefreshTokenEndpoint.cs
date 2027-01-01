@@ -116,16 +116,10 @@ sealed class RefreshTokenEndpoint(IUserService userService,
             || !HttpContext.Request.Cookies.TryGetValue(RefreshTokenCookie.Name, out var cookieValue))
             return;
 
-        var parts = cookieValue.Split(':');
-        if (parts.Length == 2)
-        {
-            req.UserId = parts[0];
-            req.RefreshToken = parts[1];
-        }
-        else
-        {
-            req.RefreshToken = cookieValue;
-        }
+        var (userId, refreshToken) = RefreshTokenCookie.Parse(cookieValue);
+        req.RefreshToken = refreshToken;
+        if (userId is not null)
+            req.UserId = userId;
 
         if (string.IsNullOrEmpty(req.UserId) && User.Identity?.IsAuthenticated == true)
             req.UserId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst("sub")?.Value ?? string.Empty;

@@ -49,8 +49,7 @@ sealed class SignoutEndpoint(ICurrentUserService currentUserService,
             && HttpContext.Request.Cookies.TryGetValue(RefreshTokenCookie.Name, out var cookieValue)
             && !string.IsNullOrWhiteSpace(cookieValue))
         {
-            var separatorIndex = cookieValue.IndexOf(':');
-            await authTokenService.RevokeRefreshTokenAsync(userId.Value, cookieValue[(separatorIndex + 1)..], CancellationToken.None);
+            await authTokenService.RevokeRefreshTokenAsync(userId.Value, RefreshTokenCookie.Parse(cookieValue).RefreshToken, CancellationToken.None);
         }
 
         // The session the caller is signing out of is deleted too, not only its refresh tokens: the access

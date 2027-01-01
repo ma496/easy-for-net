@@ -78,12 +78,7 @@ public static class EndpointExtension
     [DoesNotReturn]
     public static void ThrowError<TRequest, TResponse>(this Endpoint<TRequest, TResponse> endpoint, ErrorCode errorCode, int statusCode)
         where TRequest : notnull
-    {
-        endpoint.AddError(endpoint.HttpContext.ResolveEnglishFallback(errorCode), errorCode.Value);
-
-        endpoint.ThrowIfAnyErrors(statusCode);
-        throw new UnreachableException("ThrowIfAnyErrors returned with an error recorded.");
-    }
+        => ThrowError(endpoint, endpoint.HttpContext, errorCode, statusCode);
 
     /// <summary>
     /// Raises a request-level error on the endpoint answering a request, for a service it calls: the same answer
@@ -94,11 +89,7 @@ public static class EndpointExtension
     /// <param name="statusCode">The HTTP status the error response is sent with.</param>
     [DoesNotReturn]
     public static void ThrowError(this HttpContext httpContext, ErrorCode errorCode, int statusCode)
-    {
-        ValidationContext.Instance.AddError(httpContext.ResolveEnglishFallback(errorCode), errorCode.Value);
-        ValidationContext.Instance.ThrowIfAnyErrors(statusCode);
-        throw new UnreachableException("ThrowIfAnyErrors returned with an error recorded.");
-    }
+        => ThrowError(ValidationContext.Instance, httpContext, errorCode, statusCode);
 
     /// <summary>
     /// Raises a property-scoped validation error, deriving the property name
@@ -113,5 +104,13 @@ public static class EndpointExtension
     {
         var propertyName = property.Body.GetPropertyChain();
         endpoint.ThrowError(propertyName, errorCode);
+    }
+
+    [DoesNotReturn]
+    private static void ThrowError(IValidationErrors errors, HttpContext httpContext, ErrorCode errorCode, int statusCode)
+    {
+        errors.AddError(httpContext.ResolveEnglishFallback(errorCode), errorCode.Value);
+        errors.ThrowIfAnyErrors(statusCode);
+        throw new UnreachableException("ThrowIfAnyErrors returned with an error recorded.");
     }
 }

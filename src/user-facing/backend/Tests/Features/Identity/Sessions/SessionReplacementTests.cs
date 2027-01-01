@@ -42,6 +42,21 @@ public class SessionReplacementTests(App app) : SessionRevocationTestsBase(app)
     }
 
     /// <summary>
+    /// Verifies a renewal accepts a cookie holding the refresh token alone: the account is the signed-in caller's.
+    /// </summary>
+    [Fact]
+    public async Task A_Renewal_Takes_The_Account_From_The_Session_When_The_Cookie_Names_None()
+    {
+        var session = await SessionForAsync((await CreateUserAsync()).Username);
+        session.Client.DefaultRequestHeaders.Add("Cookie", $"refreshToken={session.RefreshToken}");
+
+        var (response, renewed) = await session.Client.POSTAsync<FastEndpoints.Security.TokenRequest, TokenResponse>(RefreshRoute, new());
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        renewed.UserId.Should().Be(session.UserId.ToString());
+    }
+
+    /// <summary>
     /// Verifies a renewal refused for any reason to do with the account ends the session it came from: its refresh
     /// token is spent, so the access token must not go on working by itself. A missing account is refused the
     /// same way, but deleting one deletes its refresh rows, so only a deletion in the middle of a renewal gets there.

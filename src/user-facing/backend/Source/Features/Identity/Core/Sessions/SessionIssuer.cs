@@ -95,7 +95,7 @@ public sealed class SessionIssuer(AppDbContext dbContext,
 
         // Only now does the session stand, so a refused issuance has set no cookie.
         await CookieAuth.SignInAsync(user => user.Claims.AddRange(claims));
-        httpContext.Response.Cookies.Append(RefreshTokenCookie.Name, $"{tokens.UserId}:{tokens.RefreshToken}", new CookieOptions
+        httpContext.Response.Cookies.Append(RefreshTokenCookie.Name, RefreshTokenCookie.Format(tokens), new CookieOptions
         {
             HttpOnly = true,
             Secure = httpContext.Request.IsHttps,
@@ -113,7 +113,7 @@ public sealed class SessionIssuer(AppDbContext dbContext,
     {
         var grants = await SessionGrants.ReadAsync(dbContext, user.Id, cancellationToken);
 
-        var now = DateTimeOffset.UtcNow;
+        var now = _timeProvider.GetUtcNow();
         var session = new SessionRecord
         {
             SessionId = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)),
