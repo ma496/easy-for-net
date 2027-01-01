@@ -4,20 +4,20 @@
 
 **Blocked by:** 01 (An account save no longer undoes a password change)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Inside a tenant, a user-screen save that waited behind a member-screen save is refused, stores nothing and ends no session when the other change: added a different role; removed a role this save also removes; added a role this save also adds; removed a role this save keeps.
-- [ ] A member-screen save that overlapped a successful user-screen role change is refused.
-- [ ] A membership removed while the user-screen save waited is answered as a missing account.
-- [ ] In platform scope, two overlapping saves of a platform account's roles never store a mixture; the later is refused. The test fails before the fix.
-- [ ] The account's row is locked only after any tenant rows.
-- [ ] Replacing a member's roles has one implementation, used by both screens. The version that runs inside a change under way fails when no transaction is open.
-- [ ] Profile, active state and roles stay one guarded change; removing the last tenant administrator is still refused.
-- [ ] Any optimistic concurrency failure reaching the global exception handling answers 400 `concurrentModification`, localized. Updating an account deleted meanwhile does not answer 500.
-- [ ] The user endpoints still require at least one role and the member endpoints still allow none.
-- [ ] The unused operation that removes one role from an account is gone.
-- [ ] No migration is added.
-- [ ] `pnpm verify --autostart` passes.
+- [x] Inside a tenant, a user-screen save that waited behind a member-screen save is refused, stores nothing and ends no session when the other change: added a different role; removed a role this save also removes; added a role this save also adds; removed a role this save keeps.
+- [x] A member-screen save that overlapped a successful user-screen role change is refused.
+- [x] A membership removed while the user-screen save waited is answered as a missing account.
+- [x] In platform scope, two overlapping saves of a platform account's roles never store a mixture; the later is refused. The test fails before the fix.
+- [x] The account's row is locked only after any tenant rows.
+- [x] Replacing a member's roles has one implementation, used by both screens. The version that runs inside a change under way fails when no transaction is open.
+- [x] Profile, active state and roles stay one guarded change; removing the last tenant administrator is still refused.
+- [x] Any optimistic concurrency failure reaching the global exception handling answers 400 `concurrentModification`, localized. Updating an account deleted meanwhile does not answer 500.
+- [x] The user endpoints still require at least one role and the member endpoints still allow none.
+- [x] The unused operation that removes one role from an account is gone.
+- [x] No migration is added.
+- [x] `pnpm verify --autostart` passes.
 
 ## Notes
 
