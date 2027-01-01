@@ -28,6 +28,7 @@ Tests are **colocated** with the code they cover and named `<file>.test.ts`:
 
 ```
 lib/utils/redirect.test.ts                 lib/utils/tenant-routing.test.ts
+lib/utils/screen-access.test.ts            screen-declarations.test.ts
 lib/utils/upload-limit.test.ts             lib/utils/api-error-helpers.test.ts
 lib/notifications/hub-reconnect.test.ts    components/ui/data-table/card-layout.test.ts
 store/slices/authSlice.test.ts             store/middlewares/rtk-error-middleware.test.ts
@@ -87,10 +88,12 @@ Worth a test — anything with a rule that would be expensive to get wrong and i
 browser:
 
 - **Security- and routing-shaped helpers**: redirect validation, `isAllowed`, `getMatchedAuthUrl`
-  (including the "two entries match the same path" error), the tenant-scope rules in
-  `tenant-routing.ts` (`isPathAvailable`, `isWithoutUsableTenant`, …) for a platform account in no
-  tenant, one inside a tenant, and an ordinary member. A new route that is not tenant-only
-  gets its case there.
+  (including the "two entries match the same path" error), and where each kind of account lands from a
+  screen: `screen-access.test.ts` is a table of accounts (platform in no tenant, platform inside one,
+  member, no tenant, lost tenant, signed out) against paths. A new rule, or a new
+  route that is not tenant-only, gets its row there.
+- **Declarations that must agree**: `screen-declarations.test.ts` checks the screen registry, the menu and
+  search entries and the scope rules against one another — see `frontend-page`.
 - **Data shaping**: `getApiErrorMessages`, upload-limit arithmetic, export row mapping, `shortName`.
 - **Reducers** — call `slice.reducer(state, action)` and assert on the state it returns.
 - **Middleware** — run an action through `middleware(api)(next)(action)` with a recording `dispatch`

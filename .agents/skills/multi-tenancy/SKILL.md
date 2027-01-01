@@ -278,11 +278,13 @@ neither: each host keeps its own session, so another tenant is a plain link, ope
 never an address built from a domain written in the web app (sign-up alone builds one, from the
 `tenantUrlTemplate` `GET /tenants/host` answers). Sign-in names the tenant its host is and takes no
 tenant. `store/tenant-cache.test.ts` fails if anything in the web app calls `/tenants/switch` or
-`/tenants/exit` again. `lib/utils/tenant-routing.ts` decides which screens work
+`/tenants/exit` again. `lib/utils/tenant-routing.ts` declares which screens a platform account opens
 without a tenant (`platformAccessiblePathPrefixes`), which are platform-only
 (`platformOnlyPathPrefixes`, and `platformOnlyPathPatterns` for one record's screens such as
-`/tenants/{id}/features`), and where a caller with a stale or missing tenant lands
-(`isWithoutUsableTenant` → `/select-tenant`, which lists the caller's tenants as links); a new screen is tenant-only until listed there.
+`/tenants/{id}/features`); a new screen is tenant-only until listed there. `screenRedirect`
+(`lib/utils/screen-access.ts`) turns that into a destination: an ordinary account with a stale or missing
+tenant goes to `/select-tenant`, which lists its tenants as links, from every screen that needs one (the
+tenancy screens included), and a screen of the other scope lands on the dashboard.
 
 ## 8. Testing isolation
 

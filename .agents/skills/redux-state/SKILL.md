@@ -112,8 +112,8 @@ Select the narrowest value a component needs so unrelated updates do not re-rend
   (`tenant.url` from get-info), opened in a new tab. Do not write a switch path; see `multi-tenancy`.
 - **Ending the session** (sign-out, password change) calls `leaveSignedOut(signinHref)` — a full page
   load, so the next user of the browser starts with a fresh store.
-- Permission checks read this slice through `isAllowed(authState, [Allow.X])` and scope checks through
-  `isPathAvailable(authState.user, path)` — see the `permissions` skill.
+- Permission checks read this slice through `isAllowed(authState, [Allow.X])` and whether a
+  screen may be opened through `canOpenScreen(authState, path)` — see the `permissions` skill.
 
 ## Middleware
 
