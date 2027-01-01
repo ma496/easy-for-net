@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -12,11 +11,14 @@ using Microsoft.CodeAnalysis.Formatting;
 namespace EasyForNetTool.Generator;
 
 /// <summary>
-/// Generates a complete EasyForNet project by cloning the template repository,
-/// copying files, and customizing namespaces, settings, and project names.
+/// Generates a complete EasyForNet project from the template repository <see cref="TemplateCache"/> returns,
+/// copying files and customizing namespaces, settings, and project names.
 /// </summary>
 public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
 {
+    /// <summary>The address the template repository is cloned from.</summary>
+    private const string TemplateRepositoryUrl = "https://github.com/ma496/EasyForNet.git";
+
     /// <summary>
     /// The PostgreSQL password the Development and Testing connection strings are written with - the
     /// default the project's own <c>docker-compose.yml</c> starts PostgreSQL with.
@@ -284,55 +286,16 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
     }
 
     /// <summary>
-    /// The folder the template repository is cached in, one subfolder per tool version. The user's data folder
-    /// is created when it is missing (a fresh Linux account or a container): without that option .NET answers
-    /// an empty path for it, which would put the cache in whatever folder the tool runs in.
-    /// </summary>
-    internal static string TemplateCacheDirectory() => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create),
-        "EasyForNet",
-        "Templates");
-
-    /// <summary>
     /// Generates a new project from the template repository with the specified name and options.
     /// </summary>
     /// <param name="argument">The create-project argument containing name, output path, and the multi-language and examples flags.</param>
     public override async Task Generate(CreateProjectArgument argument)
     {
         var version = Helpers.GetVersion();
-        var templateBaseDir = TemplateCacheDirectory();
-        var versionedTemplateDir = Path.Combine(templateBaseDir, version);
-        var gitUrl = "https://github.com/ma496/EasyForNet.git";
-        var createdTemplateCache = false;
 
         try
         {
-            if (!Directory.Exists(versionedTemplateDir))
-            {
-                createdTemplateCache = true;
-                Console.WriteLine("Creating template directory...");
-                Directory.CreateDirectory(versionedTemplateDir);
-
-                Console.WriteLine("Cloning template repository...");
-                try
-                {
-                    await ExecuteCommand("git", $"clone {gitUrl} \"{versionedTemplateDir}\"");
-                }
-                catch (Exception ex)
-                {
-                    throw new Exception($"Failed to clone template repository. Please ensure Git is installed and accessible. Error: {ex.Message}", ex);
-                }
-
-                Console.WriteLine($"Checking out version {version}...");
-                try
-                {
-                    await ExecuteCommand("git", $"-C \"{versionedTemplateDir}\" checkout tags/v{version}");
-                }
-                catch (Exception ex)
-                {
-                    throw new Exception($"Failed to checkout version {version}. The version might not exist. Error: {ex.Message}", ex);
-                }
-            }
+            var versionedTemplateDir = await new TemplateCache(TemplateCache.DefaultDirectory()).GetAsync(version, TemplateRepositoryUrl);
 
             Console.WriteLine("Copying template files...");
             // each template lives under src/<template>; a generated project gets the plain
@@ -486,7 +449,7 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
             // create solution file
             Console.WriteLine("Creating solution file...");
             var solutionPath = Path.Combine(targetPath, $"{pascalCaseProjectName}.slnx");
-            await ExecuteCommand("dotnet", $"new sln -n {pascalCaseProjectName} -o \"{Path.GetDirectoryName(solutionPath)}\" -f slnx");
+            await ExternalCommand.RunAsync("dotnet", $"new sln -n {pascalCaseProjectName} -o \"{Path.GetDirectoryName(solutionPath)}\" -f slnx");
 
             // Add projects to solution, each one alone: the SDK otherwise also adds the projects a test
             // project references (--include-references defaults to true), under another solution
@@ -495,7 +458,7 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
             foreach (var projectFile in projectFiles)
             {
                 Console.WriteLine($"Adding project: {Path.GetFileName(projectFile)}");
-                await ExecuteCommand("dotnet", $"sln \"{solutionPath}\" add --include-references false \"{projectFile}\"");
+                await ExternalCommand.RunAsync("dotnet", $"sln \"{solutionPath}\" add --include-references false \"{projectFile}\"");
             }
 
             // Claude Code reads skills through a link this machine makes
@@ -530,74 +493,7 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
         }
         catch (Exception ex)
         {
-            if (createdTemplateCache && Directory.Exists(versionedTemplateDir))
-            {
-                try
-                {
-                    Directory.Delete(versionedTemplateDir, true);
-                }
-                catch
-                {
-                    // Ignore cleanup errors
-                }
-            }
             throw new Exception($"Failed to generate project: {ex.Message}", ex);
-        }
-    }
-
-    /// <summary>
-    /// Executes an external command and waits for completion, throwing on failure or timeout.
-    /// </summary>
-    /// <param name="command">The command name (e.g., "git", "dotnet").</param>
-    /// <param name="arguments">The command arguments.</param>
-    private static async Task ExecuteCommand(string command, string arguments)
-    {
-        try
-        {
-            var process = new Process
-            {
-                StartInfo = new ProcessStartInfo
-                {
-                    FileName = command,
-                    Arguments = arguments,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                }
-            };
-
-            if (command == "git" && !IsGitInstalled())
-            {
-                throw new Exception("Git is not installed or not accessible in the system PATH.");
-            }
-
-            process.Start();
-
-            // Both pipes are drained at once, and the timeout covers the reading too: read one to its end
-            // before the other and a command that fills the second (git add's per-file line-ending
-            // warnings on stderr) blocks writing it, never closes the first, and waits for ever.
-            var timeoutTask = Task.Delay(TimeSpan.FromMinutes(5));
-            var outputTask = process.StandardOutput.ReadToEndAsync();
-            var errorTask = process.StandardError.ReadToEndAsync();
-            var processTask = Task.WhenAll(process.WaitForExitAsync(), outputTask, errorTask);
-
-            var completedTask = await Task.WhenAny(processTask, timeoutTask);
-            if (completedTask == timeoutTask)
-            {
-                process.Kill(entireProcessTree: true);
-                throw new Exception($"Command timed out after 5 minutes: {command} {arguments}");
-            }
-
-            var output = await outputTask;
-            var error = await errorTask;
-
-            if (process.ExitCode != 0)
-                throw new Exception($"Command failed with exit code {process.ExitCode}:\nCommand: {command} {arguments}\nError: {error}\nOutput: {output}");
-        }
-        catch (Exception ex) when (ex is not InvalidOperationException)
-        {
-            throw new Exception($"Failed to execute command: {command} {arguments}\nError: {ex.Message}", ex);
         }
     }
 
@@ -610,7 +506,7 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
     /// <param name="targetPath">The generated project's root directory.</param>
     private static async Task InitializeGitRepositoryAsync(string targetPath)
     {
-        if (!IsGitInstalled())
+        if (!ExternalCommand.IsGitInstalled())
         {
             Console.WriteLine("Git was not found, so no repository was created. Run `git init` in the project before running the skills that commit.");
             return;
@@ -619,7 +515,7 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
         Console.WriteLine("Creating git repository...");
         try
         {
-            await ExecuteCommand("git", $"-C \"{targetPath}\" init");
+            await ExternalCommand.RunAsync("git", $"-C \"{targetPath}\" init");
         }
         catch (Exception ex)
         {
@@ -632,7 +528,7 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
             // The first branch is main whatever init.defaultBranch says: the tooling finds the
             // base branch by name until a remote exists, and a team workflow refuses to build on it.
             // symbolic-ref rather than `init -b`, which git before 2.28 does not know.
-            await ExecuteCommand("git", $"-C \"{targetPath}\" symbolic-ref HEAD refs/heads/main");
+            await ExternalCommand.RunAsync("git", $"-C \"{targetPath}\" symbolic-ref HEAD refs/heads/main");
         }
         catch (Exception ex)
         {
@@ -641,37 +537,13 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
 
         try
         {
-            await ExecuteCommand("git", $"-C \"{targetPath}\" add .");
-            await ExecuteCommand("git", $"-C \"{targetPath}\" commit -m \"Initial project\"");
+            await ExternalCommand.RunAsync("git", $"-C \"{targetPath}\" add .");
+            await ExternalCommand.RunAsync("git", $"-C \"{targetPath}\" commit -m \"Initial project\"");
         }
         catch (Exception ex)
         {
             Console.WriteLine($"Warning: the repository was created but the initial commit failed: {ex.Message}");
             Console.WriteLine("Finish it with: git add . && git commit -m \"Initial project\"");
-        }
-    }
-
-    /// <summary>
-    /// Checks whether Git is installed and accessible in the system PATH.
-    /// </summary>
-    private static bool IsGitInstalled()
-    {
-        try
-        {
-            using var process = Process.Start(new ProcessStartInfo
-            {
-                FileName = "git",
-                Arguments = "--version",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            });
-            return process?.WaitForExit(5000) == true && process.ExitCode == 0;
-        }
-        catch
-        {
-            return false;
         }
     }
 
@@ -746,7 +618,7 @@ public class CreateProjectGenerator : CodeGeneratorBase<CreateProjectArgument>
     {
         try
         {
-            await ExecuteCommand("node", $"\"{Path.Combine(targetPath, "scripts", "link-skills.mjs")}\"");
+            await ExternalCommand.RunAsync("node", $"\"{Path.Combine(targetPath, "scripts", "link-skills.mjs")}\"");
         }
         catch (Exception ex)
         {

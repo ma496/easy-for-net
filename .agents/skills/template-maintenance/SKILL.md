@@ -48,8 +48,14 @@ and its projects in `EasyForNet.slnx`.
 
 `efn cp` clones the template repo into `%LOCALAPPDATA%/EasyForNet/Templates/<tool version>` and
 checks out the tag **`v{tool version}`** (the version is the `major.minor.patch` of the assembly's
-informational version). A published tool version only works if a matching tag exists on GitHub, and
-an existing cache directory is reused without fetching.
+informational version). A published tool version only works if a matching tag exists on GitHub.
+
+`Generator/TemplateCache.cs` is the only code that clones and checks out. It works in a temporary sibling
+folder (`tmp-<random>`) and renames it to the version, so a version folder is always complete: its
+existence is the only check, there is no marker file, and a cached version needs neither git nor the
+network. A failed clone or checkout removes the temporary folder; one left by a killed run is ignored and
+safe to delete. When two runs fetch a version at once, the first to finish provides the folder. Nothing
+deletes a cached version, whatever fails later.
 
 Practical consequence: **anything you change under `src/`, `.agents`, `scripts/` or the root files
 only reaches users after the next tagged release** — and the tool never reads this working tree.
@@ -263,7 +269,8 @@ pnpm gate                            # also runs every tool/*.Tests project it f
 
 The tool tests cover argument parsing, string helpers, `Helpers`, `NamespaceRewriter`, and the
 generator's file rewrites (`CustomizeAppSettingsAsync`, `WriteDockerEnvAsync`,
-`StripExampleRegionsAsync`, `RemoveExampleResourceKeysAsync`, `ReplaceDisplayNameAsync`); `Generate` itself has no unit test (it shells out to `git`
+`StripExampleRegionsAsync`, `RemoveExampleResourceKeysAsync`, `ReplaceDisplayNameAsync`), and
+`TemplateCache` against a small local git repository, without the network; `Generate` itself has no unit test (it shells out to `git`
 and `dotnet`): the `template.yml` workflow runs it on every pull request and on `main`.
 
 ### Testing the generator in CI

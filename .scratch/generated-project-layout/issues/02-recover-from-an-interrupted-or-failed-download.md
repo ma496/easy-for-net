@@ -6,14 +6,14 @@
 
 **Status:** ready-for-agent
 
-- [ ] Only this module clones and checks out, and the command gets the template repository through it
-- [ ] Nothing after this module deletes a cached version
-- [ ] Tests use a small local Git repository and no network
-- [ ] Tests cover a good fetch, and an existing version reused without fetching
-- [ ] Tests cover a failed clone and a missing version, each leaving no version folder
-- [ ] A test shows that the leftovers of an interrupted run are not trusted and do not stop the next run
-- [ ] When another run finishes the same version first, its folder is used
-- [ ] Cloning straight into the version folder still seeds the cache, as CI and the documented local steps do; there is no marker file
-- [ ] A cached version still works on a machine without Git
-- [ ] The `template-maintenance` skill describes the new cache behaviour
-- [ ] The tool tests pass
+- [x] Only this module clones and checks out, and the command gets the template repository through it
+- [x] Nothing after this module deletes a cached version
+- [x] Tests use a small local Git repository and no network
+- [x] Tests cover a good fetch, and an existing version reused without fetching
+- [x] Tests cover a failed clone and a missing version, each leaving no version folder
+- [x] A test shows that the leftovers of an interrupted run are not trusted and do not stop the next run
+- [x] When another run finishes the same version first, its folder is used
+- [x] Cloning straight into the version folder still seeds the cache, as CI and the documented local steps do; there is no marker file
+- [x] A cached version still works on a machine without Git
+- [x] The `template-maintenance` skill describes the new cache behaviour
+- [x] The tool tests pass
