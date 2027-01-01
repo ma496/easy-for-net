@@ -18,4 +18,4 @@ The old path stays beside the new one for renewal, switch and exit, which ticket
 - [x] New test: a sign-in withdrawn because the account's access changed answers 401 and sets neither cookie.
 - [x] The sign-in JSON, token claims and lifetimes are unchanged.
 - [x] The existing sign-in, ticket, issuance-race, store-outage, settings and audit suites pass with their expectations unchanged.
-- [ ] `pnpm verify --autostart` passes, and signing in was checked in the browser.
+- [x] `pnpm verify --autostart` passes, and signing in was checked in the browser.
