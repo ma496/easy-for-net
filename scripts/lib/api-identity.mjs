@@ -11,10 +11,6 @@
  * that is the directory being verified. Everything else — a different checkout, a server
  * too old to say, a body that will not parse — is refused, and the caller starts its own.
  *
- * Which field carries that directory is a project's own business: name it as
- * `verify.service.identityField` in `agentic.config.json` (`repoRoot` by default) and have
- * the health route return it.
- *
  * Kept in its own module, free of I/O, so the decision is unit-testable: the caller does
  * the fetching and the realpath resolution and hands the answers in.
  */
@@ -34,11 +30,10 @@ export function normalizeRoot(value) {
 /**
  * @param {unknown} health  parsed `/health` body, or null when it could not be read
  * @param {string} cwd      the checkout being verified, realpath-resolved by the caller
- * @param {string} field    the health field naming the directory the service was started from
  * @returns {{ adopt: boolean, reason: string }} `reason` is written for the run's log —
  *   a refusal has to say which checkout answered, or the failure is unreadable.
  */
-export function apiAdoptionVerdict(health, cwd, field = "repoRoot") {
+export function apiAdoptionVerdict(health, cwd) {
   const here = normalizeRoot(cwd);
   if (!here) {
     return { adopt: false, reason: "the directory under test could not be resolved" };
@@ -46,12 +41,12 @@ export function apiAdoptionVerdict(health, cwd, field = "repoRoot") {
   if (!health || typeof health !== "object") {
     return { adopt: false, reason: "it did not return a readable /health body" };
   }
-  const served = normalizeRoot(health[field]);
+  const served = normalizeRoot(health.repoRoot);
   if (!served) {
     return {
       adopt: false,
       reason:
-        `it does not report ${field}, so it cannot prove which checkout it serves ` +
+        "it does not report repoRoot, so it cannot prove which checkout it serves " +
         "(an API built before this check, or a different service on the port)",
     };
   }

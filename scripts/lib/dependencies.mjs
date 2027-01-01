@@ -1,8 +1,8 @@
 /**
  * The services the app needs running before it can start, and whether they are.
  *
- * `pnpm stack up` asks first, so a browser check fails at once, naming the database or the
- * cache that is down, rather than after a slow build with an unrelated error.
+ * Whatever starts an API (`local-api up`, `pnpm stack up`) asks first, so it fails at once, naming
+ * the database or the cache that is down, rather than after a slow build with an unrelated error.
  *
  * The list is what `agentic.config.json` already declares: the verify service's `dependsOn`,
  * merged by name. Nothing new to configure.
@@ -28,29 +28,30 @@ export function taskDependencies(cfg) {
 
 /**
  * Whether a probe says the dependency is up: it exited 0. A `--filter` listing (docker ps and
- * friends) exits 0 whether or not anything matched, so there the output is the answer .
+ * friends) exits 0 whether or not anything matched, so there the output is the answer.
  */
-export function probeHealthy(command, cwd) {
-  const out = runCommandSync(command, { cwd, encoding: "utf8", stdio: "pipe" });
+export function probeHealthy(command, { cwd, env } = {}) {
+  const out = runCommandSync(command, { cwd, env, encoding: "utf8", stdio: "pipe" });
   if (out.status !== 0) return false;
   return command.includes("--filter") ? String(out.stdout ?? "").trim() !== "" : true;
 }
 
 /**
- * Bring up what is down and can be started; report what is still down.
+ * Bring up what is down and can be started; report what is still down. The commands run with `env`,
+ * whose EFN_APP chooses the app whose settings the probes read.
  *
  * @returns {Array<{ name: string, whenMissing?: string }>} the dependencies still down
  */
-export function ensureDependencies(deps, { cwd, log = () => {} } = {}) {
+export function ensureDependencies(deps, { cwd, env, log = () => {} } = {}) {
   const down = [];
   for (const dep of deps) {
-    if (probeHealthy(dep.healthyWhen, cwd)) continue;
+    if (probeHealthy(dep.healthyWhen, { cwd, env })) continue;
     if (dep.start) {
       log(`${dep.name} is down — starting it.`);
-      runCommandSync(dep.start, { cwd, stdio: "ignore" });
+      runCommandSync(dep.start, { cwd, env, stdio: "ignore" });
       let up = false;
       for (let i = 0; i < Number(dep.waitSeconds ?? 60) / 2 && !up; i++) {
-        up = probeHealthy(dep.healthyWhen, cwd);
+        up = probeHealthy(dep.healthyWhen, { cwd, env });
         if (!up) sleepSync(2000);
       }
       if (up) continue;

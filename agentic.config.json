@@ -44,17 +44,10 @@
       }
     ],
     "service": {
-      "start": "node scripts/serve-api.mjs",
+      "up": "node scripts/local-api.mjs up --app {{app}} --port {{port}}",
+      "down": "node scripts/local-api.mjs down --app {{app}} --port {{port}}",
       "port": 5000,
-      "portEnv": "PORT",
-      "healthPath": "/health",
-      "identityField": "repoRoot",
-      "startTimeoutSeconds": 180,
       "prebuiltBy": "dotnet build",
-      "freshness": {
-        "check": "node scripts/api-fresh.mjs --port {{port}} --app {{app}}",
-        "stop": "node scripts/api-fresh.mjs --port {{port}} --app {{app}} --stop"
-      },
       "dependsOn": [
         {
           "name": "postgres",

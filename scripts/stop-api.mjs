@@ -16,7 +16,7 @@
  * Exits 0 when nothing is left running — including when nothing was — and 1 when a process
  * survived being stopped, since the build that follows would fail on the same lock.
  */
-import { apiBinDir, apiSourceDir, dropDeadServiceRecords, listProcesses, matchApiProcesses, matchWatchHosts } from "./lib/api-process.mjs";
+import { apiBinDir, apiSourceDir, dropDeadApiRecords, listProcesses, matchApiProcesses, matchWatchHosts } from "./lib/api-process.mjs";
 import { isAlive, killTree, sleepSync } from "./lib/proc.mjs";
 import { APPS, REPO_ROOT } from "./lib/project-config.mjs";
 
@@ -55,7 +55,7 @@ for (let i = 0; i < 20 && survivors.length; i++) {
   survivors = survivors.filter((p) => isAlive(p.pid));
 }
 
-dropDeadServiceRecords(REPO_ROOT);
+dropDeadApiRecords(REPO_ROOT);
 
 if (survivors.length) {
   console.log(`stop-api: still running: ${survivors.map((p) => p.pid).join(", ")}. Stop it by hand before building.`);

@@ -1,5 +1,9 @@
 import { strict as assert } from "node:assert";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { describe, test } from "node:test";
+import { IS_WINDOWS } from "../lib/proc.mjs";
+import { config } from "../lib/project-config.mjs";
 import { freePort, scriptCheckout } from "./script-checkout.mjs";
 
 /** The apps the live check reached, in order. */
@@ -145,7 +149,71 @@ describe("verify checks every app a change touches", { concurrency: 3 }, () => {
     const { code, output } = await c.verify("--autostart", "--keep-stack");
     assert.equal(code, 0, output);
     assert.deepEqual(reached(output), ["alpha", "beta"]);
-    assert.deepEqual(c.running().map((s) => s.app), ["alpha", "beta"]);
+    const left = c.running();
+    assert.deepEqual(left.map((s) => s.app), ["alpha", "beta"]);
+    // The command it prints for each one stops that one.
+    const commands = [...output.matchAll(/`node (scripts\/local-api\.mjs down [^`]+)`/g)].map((m) => m[1].split(" "));
+    assert.equal(commands.length, 2, output);
+    assert.equal((await c.run(...commands[0])).code, 0);
+    assert.deepEqual(c.running(), [left[1]]);
+    assert.equal((await c.run(...commands[1])).code, 0);
+    assert.deepEqual(c.running(), []);
+  });
+
+  test("an API that dies while starting fails that app's check, and the next app is still checked", async (t) => {
+    const c = await scriptCheckout(t);
+    c.edit("alpha");
+    c.edit("beta");
+    c.write("die-alpha", "");
+    const { code, output } = await c.verify("--autostart");
+    assert.equal(code, 1, output);
+    assert.deepEqual(reached(output), ["beta"]);
+    assert.match(output, /the stub API of alpha cannot start/);
+    assert.match(output, /\[FAIL\] live \(alpha\) — .*its process exited/);
+    assert.deepEqual(c.running(), []);
+  });
+
+  // Windows ends a process outright, so nothing there can outlive being told to stop.
+  test("an API verify started that does not stop fails the run", { skip: IS_WINDOWS }, async (t) => {
+    const c = await scriptCheckout(t);
+    c.edit("beta");
+    c.write("no-exit", "");
+    const { code, output } = await c.verifyWith({ LOCAL_API_STOP_SECONDS: "1" }, "--autostart");
+    assert.equal(code, 1, output);
+    assert.match(output, /✓ live \(beta\)/);
+    assert.match(output, /✗ stop the service \(beta\)/);
+    assert.match(output, new RegExp(`pid ${c.started()[0].pid}.*still running`));
+  });
+
+  test("the start is told when the gate has just built what it runs, and only then", async (t) => {
+    const c = await scriptCheckout(t);
+    c.edit("beta");
+    const log = () => readFileSync(join(c.root, `.agent-runs/api-${c.port}.log`), "utf8");
+    assert.equal((await c.verify("--autostart")).code, 0);
+    assert.match(log(), /building first/);
+    c.write("gate-steps", JSON.stringify([config.verify.service.prebuiltBy]));
+    assert.equal((await c.verify("--autostart")).code, 0);
+    assert.match(log(), /starting the build it was given/);
+  });
+
+  test("--json prints nothing but the summary, with the reason a service could not be used", async (t) => {
+    const c = await scriptCheckout(t);
+    c.edit("beta");
+    const { code, stdout } = await c.verify("--json");
+    assert.equal(code, 1, stdout);
+    const live = JSON.parse(stdout).results.find((r) => r.name === "live (beta)");
+    assert.equal(live.status, "fail");
+    assert.match(live.detail, /nothing is serving at .*--autostart/);
+  });
+
+  test("the API has one record, which goes with it", async (t) => {
+    const c = await scriptCheckout(t);
+    c.edit("beta");
+    const records = () => readdirSync(join(c.root, ".agent-runs")).filter((f) => f.endsWith(".json"));
+    assert.equal((await c.verify("--autostart", "--keep-stack")).code, 0);
+    assert.deepEqual(records(), [`api-${c.port}.json`]);
+    assert.equal((await c.localApi("down", "beta")).code, 0);
+    assert.deepEqual(records(), []);
   });
 
   test("a checkout with one app does not name it in the results", async (t) => {

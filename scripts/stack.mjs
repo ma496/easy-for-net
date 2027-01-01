@@ -155,7 +155,7 @@ async function upLocked() {
   }
   rmSync(FAILURE, { force: true });
 
-  const stillDown = ensureDependencies(taskDependencies(config), { cwd: REPO_ROOT, log: say });
+  const stillDown = ensureDependencies(taskDependencies(config), { cwd: REPO_ROOT, log: say, env: { ...process.env, EFN_APP: app.name } });
   if (stillDown.length > 0) {
     failUp(
       `${stillDown.map((d) => d.name).join(" and ")} ${stillDown.length === 1 ? "is" : "are"} not answering` +

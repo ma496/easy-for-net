@@ -1,7 +1,7 @@
 /**
  * Find the running processes that hold this checkout's API build output.
  *
- * A running API — a developer's `dotnet run`, a `dotnet watch`, a service a verify run left
+ * A running API — a developer's `dotnet run`, a `dotnet watch`, an API a verify run left
  * with `--keep-stack` — keeps its assemblies under `src/backend/Source/bin/` open, and on
  * Windows that is a lock: `dotnet build`, `dotnet test` and `dotnet ef migrations add` all
  * fail with MSB3027/MSB3021 until it stops. Whatever launched it, the process holding the
@@ -95,9 +95,9 @@ export function isRecordedApiProcess(p, repoRoot, { windows = IS_WINDOWS } = {})
   if (!root) return false;
   const cmd = normalize(p.commandLine, windows);
   if (cmd.includes(`${root}/.agent-runs/stack-api-bin/`)) return true;
-  // The launcher by this checkout's absolute path (`pnpm dev`), or by the relative one a configured
-  // command uses from the checkout (`node scripts/serve-api.mjs`, verify's service), as a whole
-  // argument. An absolute path into another directory is someone else's.
+  // The launcher by this checkout's absolute path (local-api, `pnpm dev`), or by the relative one
+  // used from the checkout (`node scripts/serve-api.mjs`, `pnpm serve:api`), as a whole argument.
+  // An absolute path into another directory is someone else's.
   const escaped = root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`(?:^|[\\s"'])(?:${escaped}/|\\./)?scripts/serve-api\\.mjs(?=$|["'\\s])`).test(cmd);
 }
@@ -156,15 +156,14 @@ export function listProcesses() {
 }
 
 /**
- * verify.mjs records each service it starts in `.agent-runs/dev-service-<port>.json`, and every
- * script that starts an API records it in `.agent-runs/api-<port>.json` (lib/api-freshness.mjs).
+ * Every script that starts an API records it in `.agent-runs/api-<port>.json` (lib/api-freshness.mjs).
  * A record for this checkout whose process is now gone — killed outright, it never removed its
  * own — would only mislead the next run, so it is removed.
  */
-export function dropDeadServiceRecords(repoRoot) {
+export function dropDeadApiRecords(repoRoot) {
   const dir = join(repoRoot, ".agent-runs");
   if (!existsSync(dir)) return;
-  for (const file of readdirSync(dir).filter((f) => /^(?:dev-service|api)-\d+\.json$/.test(f))) {
+  for (const file of readdirSync(dir).filter((f) => /^api-\d+\.json$/.test(f))) {
     try {
       const record = JSON.parse(readFileSync(join(dir, file), "utf8"));
       if (normalizeRoot(record.repoRoot ?? "") === normalizeRoot(repoRoot) && !isAlive(record.pid)) {

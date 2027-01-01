@@ -1,21 +1,286 @@
 /**
- * This checkout's local API: for now, how it is stopped.
+ * The local API of one app: found or started on the current source, waited for, and stopped.
+ *
+ * - `findOrStartApi` is the whole of it for a caller that only needs an API (`local-api up`, which
+ *   verify runs): it adopts one that is proven to be the wanted one, or starts its own.
+ * - `startApi` and `waitForApi` are its two halves, for a caller that starts other processes in
+ *   between, keeps its own ports, or started the API itself.
+ * - `stopApi` stops the API recorded for an app; `stopRecorded` stops any recorded process by the
+ *   same rules, the stack's web app and proxy included.
+ *
+ * `/health` proves the checkout an API runs from, and the record in `.agent-runs/api-<port>.json`
+ * proves its app, its process and the source it was started on (lib/api-freshness.mjs).
  *
  * A record names a process by its pid, and a pid outlives its process: once that has gone, the
  * system hands the number to some other program. So a recorded process is stopped only while it is
  * alive and its command line still shows it to be the one recorded, and a stop returns only once
  * the process and everything below it have gone, so its port and its build output are free.
- *
- * `stopRecorded` follows that rule for any recorded process, so the stack's web app and proxy are
- * stopped by it too; `recordedApi` is the local API as it takes one.
  */
+import { spawn } from "node:child_process";
+import { closeSync, mkdirSync, openSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { readApiRecord, removeApiRecord } from "./api-freshness.mjs";
-import { isRecordedApiProcess, listProcesses } from "./api-process.mjs";
+import { backendFingerprint, freshnessVerdict, readApiRecord, removeApiRecord } from "./api-freshness.mjs";
+import { apiAdoptionVerdict } from "./api-identity.mjs";
+import { isRecordedApiProcess, listProcesses, recordedApiAlive } from "./api-process.mjs";
+import { ensureDependencies, taskDependencies } from "./dependencies.mjs";
+import { isPortFree } from "./dev-ports.mjs";
+import { logTail } from "./dev-stack.mjs";
 import { IS_WINDOWS, descendantsOf, isAlive, killTree } from "./proc.mjs";
+import { config } from "./project-config.mjs";
+
+/** How long an API may take to answer once started. */
+export const WAIT_SECONDS = 300;
 
 /** How long a stopped process may take to shut down; an API finishes its requests and jobs first. */
 export const STOP_SECONDS = 30;
+
+/** How many ports are tried when other processes keep taking them, and how far up they are looked for. */
+const PORT_ATTEMPTS = 3;
+const PORT_RANGE = 60;
+
+/** @typedef {{ name: string, backend: string }} App  an `apps` entry of the config */
+
+/**
+ * Find or start the API of `app`, serving the current source.
+ *
+ * One already answering is adopted only when it is proven to be this checkout's, this app's, alive
+ * and on the current source. A stale one of this app is stopped and replaced on its port; anything
+ * else is left alone and the next free port is used. When this fails, nothing it started is left.
+ *
+ * @param {string} repoRoot
+ * @param {object} options
+ * @param {App} options.app
+ * @param {number} [options.port]         where to look and, when that port is free, to start
+ * @param {string} [options.url]          the one server to look at, whatever `port` is; implies `adoptOnly`
+ * @param {boolean} [options.adoptOnly]   start and stop nothing
+ * @param {number} [options.waitSeconds]
+ * @param {(message: string) => void} [options.log]  progress
+ * @returns {Promise<{ ok: true, url: string, port: number, started: boolean } | { ok: false, reason: string }>}
+ */
+export async function findOrStartApi(repoRoot, { app, port, url: pinned, adoptOnly = Boolean(pinned), waitSeconds = WAIT_SECONDS, log = () => {} }) {
+  const url = pinned ?? urlOf(port);
+  const at = pinned ? portOf(pinned) : port;
+  const found = await judge(repoRoot, { app, port: at, url });
+  if (found.verdict === "fresh") {
+    log(`using the API already serving at ${url}: ${found.reason}.`);
+    return { ok: true, url, port: at, started: false };
+  }
+  if (adoptOnly) {
+    const reason = found.verdict === "silent" ? `nothing is serving at ${url}` : `the API at ${url} cannot be used: ${found.reason}`;
+    return { ok: false, reason: `${reason}.` };
+  }
+
+  // Before anything is stopped: a stale API is worth more than none.
+  const down = ensureDependencies(taskDependencies(config), { cwd: repoRoot, log, env: { ...process.env, EFN_APP: app.name } });
+  if (down.length > 0) {
+    const fixes = down.map((d) => d.whenMissing).filter(Boolean).join("; ");
+    return { ok: false, reason: `${down.map((d) => d.name).join(" and ")} ${down.length === 1 ? "is" : "are"} not answering: ${fixes || "start what is down first"}.` };
+  }
+
+  if (found.verdict === "stale") {
+    log(`replacing the API at ${url}: ${found.reason}.`);
+    const stopped = await stopApi(repoRoot, { app, port: at });
+    if (!stopped.ok) log(`${stopped.message} Starting another on the next free port.`);
+  } else if (found.verdict !== "silent") {
+    log(`leaving the API at ${url} alone: ${found.reason}.`);
+  }
+
+  const tried = [];
+  for (let candidate = port; candidate < port + PORT_RANGE && candidate <= 65535 && tried.length < PORT_ATTEMPTS; candidate++) {
+    if (!(await isPortFree(candidate)) || hasLiveRecord(repoRoot, candidate)) continue;
+    tried.push(candidate);
+    log(`starting the API of ${app.name} on :${candidate}...`);
+    const attempt = await startAndWait(repoRoot, { app, port: candidate, waitSeconds, log });
+    if (attempt.ok) return { ok: true, url: urlOf(candidate), port: candidate, started: true };
+    if (!attempt.portLost) return { ok: false, reason: attempt.reason };
+    log(`${attempt.reason} Trying the next free port.`);
+  }
+  return {
+    ok: false,
+    reason: tried.length > 0 ? `other processes took every port tried: ${tried.join(", ")}.` : `no free port was found from ${port} up.`,
+  };
+}
+
+/**
+ * Start the API of `app` on `port`, detached, logging to `logPath`. It records itself. Rejects, with
+ * nothing left running, when it cannot be started.
+ *
+ * The launcher is started directly, never through a shell: a shell's pid is not the one that owns
+ * the process tree, and on Windows it can die while the API runs on. It is detached on every system,
+ * since a process still attached to its caller's console on Windows ends with it. The caller's
+ * environment reaches it, `SERVICE_PREBUILT` included, with `env` on top.
+ *
+ * @param {string} repoRoot
+ * @param {{ app: App, port: number, env?: Record<string, string>, logPath?: string }} options
+ * @returns {Promise<{ pid: number, logPath: string }>}
+ */
+export async function startApi(repoRoot, { app, port, env = {}, logPath = join(repoRoot, ".agent-runs", `api-${port}.log`) }) {
+  mkdirSync(dirname(logPath), { recursive: true });
+  const out = openSync(logPath, "w");
+  try {
+    const child = spawn(process.execPath, [join(repoRoot, "scripts", "serve-api.mjs"), "--app", app.name], {
+      cwd: repoRoot,
+      detached: true,
+      windowsHide: true,
+      stdio: ["ignore", out, out],
+      env: { ...process.env, ...env, EFN_APP: app.name, PORT: String(port) },
+    });
+    await new Promise((resolve, reject) => child.once("spawn", resolve).once("error", reject));
+    child.unref();
+    return { pid: child.pid, logPath };
+  } finally {
+    closeSync(out);
+  }
+}
+
+/**
+ * Wait for the API of `app` to answer on `port`, for as long as the process that was started lives.
+ *
+ * - `up`: the wanted API answers.
+ * - `other`: something else does. Another program, another checkout's API or another app's.
+ * - `exited`: the process `pid` has gone.
+ * - `timeout`: none of these within `waitSeconds`.
+ *
+ * It starts and stops nothing. `reason` is a clause for the caller's own sentence.
+ *
+ * @param {string} repoRoot
+ * @param {{ app: App, port: number, pid: number, waitSeconds?: number }} options
+ * @returns {Promise<{ outcome: "up" | "other" | "exited" | "timeout", ok: boolean, reason: string }>}
+ */
+export async function waitForApi(repoRoot, { app, port, pid, waitSeconds = WAIT_SECONDS }) {
+  const end = (outcome, reason) => ({ outcome, ok: outcome === "up", reason });
+  const deadline = Date.now() + waitSeconds * 1000;
+  for (;;) {
+    const health = await readHealth(urlOf(port));
+    // A server error is an API that is not ready yet: /health answers 503 until its database does.
+    if (health && health.status < 500) {
+      const whose = identify(repoRoot, { health, app, record: readApiRecord(repoRoot, port) });
+      if (!whose.ok) return end("other", `something else answered on :${port}: ${whose.reason}`);
+      if (isAlive(pid)) return end("up", `it answers on :${port}`);
+    }
+    if (!isAlive(pid)) return end("exited", "its process exited");
+    if (Date.now() >= deadline) return end("timeout", `no answer within ${waitSeconds} second${waitSeconds === 1 ? "" : "s"}`);
+    await sleep(500);
+  }
+}
+
+/**
+ * Stop the API recorded on `port`, when it is the one of `app`, by the rules of `stopRecorded`. Another
+ * app's is left alone with its record, and that is a failure; nothing recorded is not.
+ *
+ * @param {string} repoRoot
+ * @param {{ app: App, port: number, waitSeconds?: number }} options
+ * @returns {Promise<{ ok: boolean, message: string }>}
+ */
+export async function stopApi(repoRoot, { app, port, waitSeconds = STOP_SECONDS }) {
+  const record = readApiRecord(repoRoot, port);
+  if (!record) return { ok: true, message: `no API is recorded on :${port}.` };
+  if (record.app !== app.name && isAlive(record.pid)) {
+    return { ok: false, message: `the API recorded on :${port} is of ${record.app ?? "an app its record does not name"}, not of ${app.name}; leaving it alone.` };
+  }
+  const [{ ok, message }] = await stopRecorded([recordedApi(repoRoot, { port, pid: record.pid })], { waitSeconds });
+  return { ok, message };
+}
+
+/** Start an API and wait for it; when it does not come up, stop it and say whether only its port was lost. */
+async function startAndWait(repoRoot, { app, port, waitSeconds, log }) {
+  let started;
+  try {
+    started = await startApi(repoRoot, { app, port });
+  } catch (err) {
+    return { ok: false, portLost: false, reason: `the API of ${app.name} could not be started: ${err.message}.` };
+  }
+  const { pid, logPath } = started;
+  const waited = await waitForApi(repoRoot, { app, port, pid, waitSeconds });
+  if (waited.ok) return { ok: true };
+  const left = await stopStarted(repoRoot, { port, pid });
+  // A process that could not bind its port dies of it, and then something else holds the port.
+  const portLost = waited.outcome === "other" || (waited.outcome === "exited" && !(await isPortFree(port)));
+  if (!portLost) log(`the last lines of ${logPath}:\n${readTail(logPath)}`);
+  const why = portLost && waited.outcome === "exited" ? `something else took :${port}` : waited.reason;
+  // What could not be stopped must be named, and starting more beside it would only add to it.
+  return {
+    ok: false,
+    portLost: portLost && !left,
+    reason: `the API of ${app.name} did not come up on :${port}: ${why}.${left ? ` ${left}` : ""}`,
+  };
+}
+
+/**
+ * Stop an API this process has just started, which needs no proof of whose it is. Its launcher may
+ * already be dead with the API it ran still there. Returns what is left to tell the user, or "".
+ */
+async function stopStarted(repoRoot, { port, pid }) {
+  const [result] = await stopRecorded([recordedApi(repoRoot, { port, pid })]);
+  if (result.outcome !== "gone") return result.ok ? "" : result.message;
+  const orphans = () => {
+    const processes = listProcesses();
+    const tree = treeOf(pid, processes);
+    return processes.map((p) => p.pid).filter((p) => p !== pid && tree.includes(p));
+  };
+  try {
+    const found = orphans();
+    for (const orphan of found) killTree(orphan);
+    const left = await waitForExit(found, STOP_SECONDS);
+    return left.length > 0 ? `What it started is still running: pid ${left.join(", ")}.` : "";
+  } catch (err) {
+    return `What it started may still be running: ${err.message}.`;
+  }
+}
+
+/**
+ * What answers at `url`, judged as the API of `app`: `fresh`, `stale`, `unknown` (it is not the wanted
+ * one, or nothing proves that it is) or `silent` (nothing answers).
+ */
+async function judge(repoRoot, { app, port, url }) {
+  const health = await readHealth(url);
+  if (!health) return { verdict: "silent", reason: "nothing answers" };
+  const whose = identify(repoRoot, { health });
+  if (!whose.ok) return { verdict: "unknown", reason: whose.reason };
+  return freshnessVerdict(readApiRecord(repoRoot, port), backendFingerprint(repoRoot, app), recordedApiAlive(repoRoot), app.name);
+}
+
+/** Whether what answered is an API of this checkout and, when `app` is given, its record names that app. */
+function identify(repoRoot, { health, app, record }) {
+  if (health.status !== 200) return { ok: false, reason: `its /health answered HTTP ${health.status}` };
+  const { adopt, reason } = apiAdoptionVerdict(health.body, realpathSync(repoRoot));
+  if (!adopt || !app) return { ok: adopt, reason };
+  if (record?.app === app.name) return { ok: true, reason };
+  return { ok: false, reason: record ? `it is the API of ${record.app ?? "an app its record does not name"}, not of ${app.name}` : "no record says which app it is" };
+}
+
+/** What `/health` answered, its `body` null when it is not JSON, or null when nothing answered. */
+async function readHealth(url) {
+  try {
+    const res = await fetch(`${url}/health`, { signal: AbortSignal.timeout(2000) });
+    return { status: res.status, body: await res.json().catch(() => null) };
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a live API is recorded on a port it does not hold yet, as one still building is. */
+function hasLiveRecord(repoRoot, port) {
+  const record = readApiRecord(repoRoot, port);
+  return Boolean(record) && recordedApiAlive(repoRoot)(record.pid);
+}
+
+const urlOf = (port) => `http://localhost:${port}`;
+
+/** The port a URL names, its scheme's default included. */
+function portOf(url) {
+  const { port, protocol } = new URL(url);
+  return Number(port) || (protocol === "https:" ? 443 : 80);
+}
+
+function readTail(path) {
+  try {
+    return logTail(readFileSync(path, "utf8"));
+  } catch {
+    return "(it could not be read)";
+  }
+}
 
 /**
  * @typedef {{ pid: number, ppid: number, pgid?: number, exe: string, commandLine: string }} Listed

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Start the API on the port verify.mjs asks for, as the Development environment.
+ * Start the API on $PORT, as the Development environment. lib/local-api.mjs runs it for a live check.
  *
  *   PORT=5100 node scripts/serve-api.mjs           # a plain `dotnet run` of the build it starts with
  *   node scripts/serve-api.mjs --watch             # under `dotnet watch` — what `pnpm dev` runs

@@ -23,6 +23,7 @@ const STUB_LOG = ".agent-runs/stubs.jsonl";
 
 /** `/health` also names the app, which the real API does not do, so a check can say which one it reached. */
 const STUB_LAUNCHER = `
+import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { backendFingerprint, removeApiRecord, writeApiRecord } from "./lib/api-freshness.mjs";
@@ -32,18 +33,29 @@ import { REPO_ROOT, appArg, selectApp } from "./lib/project-config.mjs";
 const app = selectApp(appArg(scriptArgs()));
 const port = Number(process.env.PORT);
 mkdirSync(".agent-runs", { recursive: true });
-appendFileSync(${JSON.stringify(STUB_LOG)}, JSON.stringify({ app: app.name, port, pid: process.pid }) + "\\n");
+const noteStarted = (pid) => appendFileSync(${JSON.stringify(STUB_LOG)}, JSON.stringify({ app: app.name, port, pid }) + "\\n");
+noteStarted(process.pid);
 writeApiRecord(REPO_ROOT, {
   pid: process.pid, port, app: app.name, repoRoot: REPO_ROOT, watch: false,
   fingerprint: backendFingerprint(REPO_ROOT, app), startedAt: new Date().toISOString(),
 });
 process.on("exit", () => removeApiRecord(REPO_ROOT, port, process.pid));
+console.log(process.env.SERVICE_PREBUILT === "1" ? "starting the build it was given" : "building first");
+if (existsSync("die-" + app.name)) {
+  console.error("the stub API of " + app.name + " cannot start");
+  // \`orphan\` leaves what it ran behind, as a launcher that is killed outright does.
+  if (existsSync("orphan")) noteStarted(spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], { stdio: "ignore" }).pid);
+  process.exit(3);
+}
 // \`slow-exit\` makes it hold its port for a while after it is told to stop, as an API finishing its work does.
-for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => setTimeout(() => process.exit(0), existsSync("slow-exit") ? 1500 : 0));
-createServer((_, res) => {
+// \`no-exit\` makes it ignore being told.
+for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => existsSync("no-exit") || setTimeout(() => process.exit(0), existsSync("slow-exit") ? 1500 : 0));
+const server = createServer((_, res) => {
   res.setHeader("content-type", "application/json");
   res.end(JSON.stringify({ status: "ok", repoRoot: REPO_ROOT, app: app.name }));
-}).listen(port, "localhost", () => console.log("listening"));
+});
+// \`slow-start\` leaves its port open for another process to take first.
+setTimeout(() => server.listen(port, "localhost", () => console.log("listening")), existsSync("slow-start") ? 2000 : 0);
 // Never outlives a test run that was itself killed.
 setTimeout(() => process.exit(1), 120_000);
 `;
@@ -66,12 +78,24 @@ setTimeout(() => process.exit(1), 120_000);
 /** Where a stub `next` goes, below the folder whose `node_modules` holds it. */
 const NEXT_BIN = "node_modules/next/dist/bin/next";
 
-/** A dependency that is always up, and says whose settings it was asked with. */
+/** The gate: reports the steps listed in `gate-steps` as run and passed, as the real one does. */
+const GATE = `
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+const steps = existsSync("gate-steps") ? JSON.parse(readFileSync("gate-steps", "utf8")) : [];
+writeFileSync(process.env.GATE_REPORT_FILE, JSON.stringify({ steps: steps.map((name) => ({ name, ok: true, seconds: 1 })) }));
+`;
+
+/**
+ * A dependency that is always up, and says whose settings it was asked with. `probe-silent` makes it
+ * pass without a word, `probe-fails` makes it fail and print all the same.
+ */
 const PROBE = `
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { selectApp } from "./scripts/lib/project-config.mjs";
+mkdirSync(".agent-runs", { recursive: true });
 appendFileSync(".agent-runs/probes.log", selectApp().name + "\\n");
-console.log("ready");
+if (!existsSync("probe-silent")) console.log("ready");
+process.exit(existsSync("probe-fails") ? 1 : 0);
 `;
 
 /**
@@ -113,7 +137,7 @@ export const sourceOf = (app) => `${appEntry(app).backend}/Source/Program.cs`;
 
 /** The environment of the developer or agent running the suite must not choose the app, port or config. */
 function cleanEnv() {
-  const own = /^(GIT_|GATE_|DEV_|AGENTIC_CONFIG$|EFN_APP$|PORT$|SERVICE_PREBUILT$|NODE_TEST_CONTEXT$)/;
+  const own = /^(GIT_|GATE_|DEV_|LOCAL_API_|AGENTIC_CONFIG$|EFN_APP$|PORT$|SERVICE_PREBUILT$|NODE_TEST_CONTEXT$)/;
   return Object.fromEntries(Object.entries(process.env).filter(([key]) => !own.test(key)));
 }
 
@@ -125,7 +149,7 @@ function cleanEnv() {
  */
 export async function scriptCheckout(t, { apps = ["alpha", "beta"], checks } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "efn-scripts-")));
-  const env = cleanEnv();
+  const env = { ...cleanEnv(), LOCAL_API_WAIT_SECONDS: "20" };
   const port = await freePort();
 
   const write = (path, text) => {
@@ -165,11 +189,17 @@ export async function scriptCheckout(t, { apps = ["alpha", "beta"], checks } = {
       const child = spawn(process.execPath, args, { cwd: root, env: { ...env, ...extraEnv } });
       children.add(child);
       let output = "";
-      for (const stream of [child.stdout, child.stderr]) stream.on("data", (d) => (output += d));
+      const said = { stdout: "", stderr: "" };
+      for (const name of ["stdout", "stderr"]) {
+        child[name].on("data", (d) => {
+          output += d;
+          said[name] += d;
+        });
+      }
       child.once("error", reject);
       child.once("close", (code) => {
         children.delete(child);
-        resolve({ code, output });
+        resolve({ code, output, ...said });
       });
     });
   const run = (...args) => runWith({}, ...args);
@@ -190,6 +220,7 @@ export async function scriptCheckout(t, { apps = ["alpha", "beta"], checks } = {
   cpSync(join(REPO_ROOT, "scripts"), join(root, "scripts"), { recursive: true, filter: (from) => from !== join(REPO_ROOT, "scripts", "tests") });
   write("scripts/serve-api.mjs", STUB_LAUNCHER);
   write("live-check.mjs", LIVE_CHECK);
+  write("gate.mjs", GATE);
   write("probe.mjs", PROBE);
   write(".gitignore", ".agent-runs/\n");
   write("package.json", "{}\n");
@@ -199,11 +230,10 @@ export async function scriptCheckout(t, { apps = ["alpha", "beta"], checks } = {
     JSON.stringify({
       apps: apps.map(appEntry),
       verify: {
-        gate: "node --version",
+        gate: "node gate.mjs",
         checks: checks ?? [{ name: "live", when: ["/backend/Source/", "^shared/"], run: "node live-check.mjs {{api}}", needsService: true }],
         service: {
           ...config.verify.service,
-          startTimeoutSeconds: 20,
           dependsOn: [{ name: "database", healthyWhen: "node probe.mjs" }],
         },
       },
@@ -225,6 +255,10 @@ export async function scriptCheckout(t, { apps = ["alpha", "beta"], checks } = {
     /** Change an app's API source, so a diff reaches it and an API started earlier is stale. */
     edit: (app) => write(sourceOf(app), `// edited ${process.hrtime.bigint()}\n`),
     verify: (...args) => run("scripts/verify.mjs", "--port", String(port), ...args),
+    verifyWith: (extraEnv, ...args) => runWith(extraEnv, "scripts/verify.mjs", "--port", String(port), ...args),
+    /** Run `local-api <command>` for `app` on the checkout's port; a `--port` in `args` replaces it. */
+    localApi: (command, app, args = [], extraEnv = {}) =>
+      runWith(extraEnv, "scripts/local-api.mjs", command, "--app", app, ...(args.includes("--port") ? [] : ["--port", String(port)]), ...args),
     /** Put a stub `next` in the `node_modules` below `dir`. */
     addNext: (dir) => write(`${dir}/${NEXT_BIN}`, STUB_NEXT),
     stackRecord,

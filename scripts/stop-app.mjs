@@ -25,7 +25,7 @@
  */
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { apiBinDir, apiSourceDir, dropDeadServiceRecords, listProcesses, matchApiProcesses, matchWatchHosts } from "./lib/api-process.mjs";
+import { apiBinDir, apiSourceDir, dropDeadApiRecords, listProcesses, matchApiProcesses, matchWatchHosts } from "./lib/api-process.mjs";
 import { DEV_RUN_DIR, DEV_RUN_RECORD, STACK_RECORD, isAppProcessOf } from "./lib/dev-stack.mjs";
 import { isAlive, killTree, runSync, sleepSync } from "./lib/proc.mjs";
 import { APPS, REPO_ROOT } from "./lib/project-config.mjs";
@@ -96,7 +96,7 @@ if (stackRecorded) {
 
 // A launcher killed outright never removes its own record; nor does one whose pid was reused.
 for (const run of devRuns) if (!isAlive(run.pid) || (listed && !targets.has(run.pid))) rmSync(run.file, { force: true });
-dropDeadServiceRecords(REPO_ROOT);
+dropDeadApiRecords(REPO_ROOT);
 
 if (stopped) console.log(`stop-app: stopped ${stopped} process(es).`);
 if (survivors.length) {
