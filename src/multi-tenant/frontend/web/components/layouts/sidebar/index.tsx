@@ -8,9 +8,8 @@ import { PanelLeftClose, X } from 'lucide-react'
 import { usePathname } from 'next/navigation'
 import { useTranslation, withoutLocale } from '@/i18n'
 import { navItems, NavItem, NavItemGroup } from '@/nav-items'
-import { authUrls } from '@/auth-urls'
 import { SidebarNavGroup } from './nav-group'
-import { cn, isAllowed, isPathAvailable } from '@/lib/utils'
+import { canOpenScreen, cn } from '@/lib/utils'
 import Image from 'next/image'
 import { useMediaQuery } from '@/hooks'
 
@@ -22,7 +21,7 @@ const isNavItemGroup = (item: NavItem | NavItemGroup): item is NavItemGroup => {
 }
 
 /**
- * Client-side sidebar navigation: filters nav items by the current user's permissions, manages which group is open, and auto-expands the active parent on route change.
+ * Client-side sidebar navigation: filters nav items to the screens the current user may open, manages which group is open, and auto-expands the active parent on route change.
  *
  * From lg up it is a fixed column that the theme's `sidebar` flag collapses to an icon rail. The rail
  * stays narrow: hovering an entry opens a flyout beside it with the entry's name, or its submenu.
@@ -49,23 +48,14 @@ export const Sidebar = () => {
   const filteredNavItems = useMemo(() => {
     // Helper function to recursively filter children
     const filterNavItem = (item: NavItem): NavItem | undefined => {
-      // Check if the item should be shown and if the user has permission
+      // A hidden item is never an entry of its own
       if (item.show === false) {
         return undefined
       }
 
       // An item with no url is a heading for its children alone: they decide whether it shows
-      if (item.url !== undefined) {
-        // Check permissions from authUrls
-        const authUrl = authUrls.find((u) => u.url === item.url)
-        if (authUrl?.permissions && !isAllowed(authState, authUrl.permissions)) {
-          return undefined
-        }
-
-        // A platform administrator acting in no tenant is not offered screens that need one
-        if (!isPathAvailable(authState.user, item.url)) {
-          return undefined
-        }
+      if (item.url !== undefined && !canOpenScreen(authState, item.url)) {
+        return undefined
       }
 
       // If item has a submenu, recursively filter it. Hidden children (`show: false`) are kept as they are:

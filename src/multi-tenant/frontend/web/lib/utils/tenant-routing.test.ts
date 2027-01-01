@@ -49,14 +49,14 @@ describe('isTenantScopedPath', () => {
   })
 
   it.each(['/tenants', '/tenants/create', '/tenants/abc/members', '/tenants/abc/detail'])(
-    'treats the platform tenancy screen %s as reachable with no tenant at all',
+    'treats the tenancy screen %s as needing an active tenant, since only a platform account opens it without one',
     (pathname) => {
-      expect(isTenantScopedPath(pathname)).toBe(false)
+      expect(isTenantScopedPath(pathname)).toBe(true)
     },
   )
 
-  it('does not mistake a tenant-scoped screen for a platform one on a shared prefix', () => {
-    expect(isTenantScopedPath('/tenants-report')).toBe(true)
+  it('does not mistake a tenant-scoped screen for a tenant-free one on a shared prefix', () => {
+    expect(isTenantScopedPath('/profile-report')).toBe(true)
   })
 
   it.each(['/users/', '/users?page=2', '/users#section'])(
@@ -186,6 +186,9 @@ describe('isPathAvailable', () => {
     // A tenant's entitlements are the platform's to edit, even though the id sits before the screen.
     expect(isPathAvailable(platformInside, '/tenants/a/features')).toBe(false)
     expect(isPathAvailable(memberInside, '/tenants/a/features')).toBe(false)
+    // So is the tenant itself.
+    expect(isPathAvailable(platformInside, '/tenants/a/update')).toBe(false)
+    expect(isPathAvailable(memberInside, '/tenants/a/update')).toBe(false)
 
     // Reading one tenant and administering its members are exercisable in either scope, so they stay
     // open to a caller inside the tenant they are about.
