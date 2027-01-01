@@ -66,6 +66,39 @@ public class JsonPropertyUpdaterTests
     }
 
     /// <summary>
+    /// Tests that a value that reads as another JSON type is still written as the string it is, and that
+    /// the values beside it keep their own types.
+    /// </summary>
+    [Theory]
+    [InlineData("true")]
+    [InlineData("null")]
+    [InlineData("nan")]
+    [InlineData("infinity")]
+    [InlineData("007")]
+    public async Task Should_Write_The_Value_As_A_String(string value)
+    {
+        // Arrange
+        var dir = CreateTempDir();
+        try
+        {
+            var path = Path.Combine(dir, "package.json");
+            await File.WriteAllTextAsync(path, "{\n  \"name\": \"x\",\n  \"private\": true,\n  \"version\": 1.0,\n  \"license\": null\n}\n", TestContext.Current.CancellationToken);
+
+            // Act
+            await JsonPropertyUpdater.UpdateJsonPropertyAsync(path, "name", value);
+
+            // Assert
+            Assert.Equal(
+                "{\n  \"name\": \"" + value + "\",\n  \"private\": true,\n  \"version\": 1.0,\n  \"license\": null\n}\n",
+                await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    /// <summary>
     /// Tests that a property the file does not have is not added, whether its section exists or not.
     /// </summary>
     [Theory]
