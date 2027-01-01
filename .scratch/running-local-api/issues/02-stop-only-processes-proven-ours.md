@@ -37,3 +37,7 @@ processes have gone. This creates the local API module, starting with its stop. 
 - `next dev` starts a detached helper of its own as it exits, which ends by itself within about two seconds.
 - Checked on Linux with the real apps: each one up and down, the API run from the separate build folder beside another
   running API, and a real `pnpm dev`. Not checked on Windows; its command lines are covered by unit tests only.
+- Changed after the code review: what ignores being told to stop is forced after 5 seconds, while it is still provably
+  the process listed before the stop (`dotnet watch` ignores SIGTERM on Linux). `stack up` now reuses a stack only
+  when its proxy and web ids are recognised as `stack down` recognises them. On Windows nothing is forced: a stop ends
+  a process outright there.

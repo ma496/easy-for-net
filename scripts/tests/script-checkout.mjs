@@ -48,8 +48,13 @@ if (existsSync("die-" + app.name)) {
   process.exit(3);
 }
 // \`slow-exit\` makes it hold its port for a while after it is told to stop, as an API finishing its work does.
-// \`no-exit\` makes it ignore being told.
-for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => existsSync("no-exit") || setTimeout(() => process.exit(0), existsSync("slow-exit") ? 1500 : 0));
+// \`no-exit\` makes it ignore being told. With \`disguise\` its command line no longer shows what it is, either,
+// as when its pid has passed to another program.
+for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => {
+  if (existsSync("disguise")) process.title = "other";
+  if (existsSync("no-exit")) return;
+  setTimeout(() => process.exit(0), existsSync("slow-exit") ? 1500 : 0);
+});
 const server = createServer((_, res) => {
   res.setHeader("content-type", "application/json");
   res.end(JSON.stringify({ status: "ok", repoRoot: REPO_ROOT, app: app.name }));
@@ -63,7 +68,9 @@ setTimeout(() => process.exit(1), 120_000);
 
 /**
  * `dotnet` for the real launcher: `build` and `run` compile \`Program.cs\` to an API that serves that source and says
- * which file it runs from, and a dll is run as it stands. \`build-fails\` makes the build fail.
+ * which file it runs from, and a dll is run as it stands. \`build-fails\` makes the build fail. \`watch\` runs
+ * the API as \`run\` does, but ignores SIGTERM and lives on without it, as the real one does on Linux; its pid is in
+ * \`watch.pid\`.
  */
 const STUB_DOTNET = `#!/usr/bin/env node
 const { spawn } = require("node:child_process");
@@ -89,11 +96,17 @@ function api() {
   setTimeout(() => process.exit(1), 120_000);
 }
 if (verb === "build") build(dirname(rest[0]), after("-o"));
-else if (verb === "run") {
+else if (verb === "run" || verb === "watch") {
   const source = after("--project");
   const out = join(source, "bin/Debug");
   if (!rest.includes("--no-build")) build(source, out);
-  spawn(process.execPath, [join(out, "Backend.dll"), "--urls", after("--urls")], { stdio: "inherit" }).on("exit", (code) => process.exit(code ?? 1));
+  const child = spawn(process.execPath, [join(out, "Backend.dll"), "--urls", after("--urls")], { stdio: "inherit" });
+  if (verb === "run") child.on("exit", (code) => process.exit(code ?? 1));
+  else {
+    process.on("SIGTERM", () => {});
+    writeFileSync(join(root, "watch.pid"), String(process.pid));
+    setTimeout(() => process.exit(1), 120_000);
+  }
 } else require(verb);
 `;
 

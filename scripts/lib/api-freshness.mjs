@@ -145,6 +145,9 @@ export function removeApiRecord(repoRoot, port, pid) {
   rmSync(apiRecordPath(repoRoot, port), { force: true });
 }
 
+/** That a recorded API is another app's than `app`, the name of the one wanted. */
+export const otherAppReason = (record, app) => `it is the API of ${record.app ?? "an app its record does not name"}, not of ${app}`;
+
 /**
  * Whether the API recorded for a port is serving the current source.
  *
@@ -169,7 +172,7 @@ export function freshnessVerdict(record, currentFingerprint, isAlive, app) {
     return { verdict: "unknown", reason: "the recorded process is no longer running" };
   }
   if (app && record.app !== app) {
-    return { verdict: "unknown", reason: `it is the API of ${record.app ?? "an app its record does not name"}, not of ${app}` };
+    return { verdict: "unknown", reason: otherAppReason(record, app) };
   }
   if (typeof record.fingerprint !== "string" || !record.fingerprint) {
     return { verdict: "unknown", reason: "its record carries no source fingerprint" };

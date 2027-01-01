@@ -14,19 +14,19 @@
  * A record names a process by its pid, and a pid outlives its process: once that has gone, the
  * system hands the number to some other program. So a recorded process is stopped only while it is
  * alive and its command line still shows it to be the one recorded, and a stop returns only once
- * the process and everything below it have gone, so its port and its build output are free.
+ * the process and everything below it have gone, so its port and its build output are free. What
+ * ignores being told to stop is forced, again only while it is still the process it was.
  */
-import { spawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { backendFingerprint, freshnessVerdict, readApiRecord, removeApiRecord } from "./api-freshness.mjs";
+import { backendFingerprint, freshnessVerdict, otherAppReason, readApiRecord, removeApiRecord } from "./api-freshness.mjs";
 import { apiAdoptionVerdict } from "./api-identity.mjs";
 import { apiBinDir, isRecordedApiProcess, listProcesses, matchApiProcesses, recordedApiAlive, separateBinDir } from "./api-process.mjs";
-import { ensureDependencies, taskDependencies } from "./dependencies.mjs";
+import { ensureDependencies, notAnsweringReason, taskDependencies } from "./dependencies.mjs";
 import { isPortFree } from "./dev-ports.mjs";
 import { logTail } from "./dev-stack.mjs";
-import { IS_WINDOWS, descendantsOf, isAlive, killTree } from "./proc.mjs";
+import { IS_WINDOWS, descendantsOf, isAlive, killOne, killTree, spawnNode } from "./proc.mjs";
 import { config } from "./project-config.mjs";
 
 /** How long an API may take to answer once started. */
@@ -34,6 +34,12 @@ export const WAIT_SECONDS = 300;
 
 /** How long a stopped process may take to shut down; an API finishes its requests and jobs first. */
 export const STOP_SECONDS = 30;
+
+/**
+ * How long a process that is told to stop is left to do so before it is forced. `dotnet watch` ignores
+ * being told on Linux, and would hold its caller up for the whole wait.
+ */
+const POLITE_SECONDS = 5;
 
 /** How many ports are tried when other processes keep taking them, and how far up they are looked for. */
 const PORT_ATTEMPTS = 3;
@@ -52,7 +58,7 @@ const PORT_RANGE = 60;
  * @param {object} options
  * @param {App} options.app
  * @param {number} [options.port]         where to look and, when that port is free, to start
- * @param {string} [options.url]          the one server to look at, whatever `port` is; implies `adoptOnly`
+ * @param {string} [options.url]          the one address to look at, whatever `port` is; implies `adoptOnly`
  * @param {boolean} [options.adoptOnly]   start and stop nothing
  * @param {number} [options.waitSeconds]
  * @param {(message: string) => void} [options.log]  progress
@@ -61,7 +67,7 @@ const PORT_RANGE = 60;
 export async function findOrStartApi(repoRoot, { app, port, url: pinned, adoptOnly = Boolean(pinned), waitSeconds = WAIT_SECONDS, log = () => {} }) {
   const url = pinned ?? urlOf(port);
   const at = pinned ? portOf(pinned) : port;
-  const found = await judge(repoRoot, { app, port: at, url });
+  const found = await judgeRunningApi(repoRoot, { app, port: at, url });
   if (found.verdict === "fresh") {
     log(`using the API already serving at ${url}: ${found.reason}.`);
     return { ok: true, url, port: at, started: false };
@@ -73,10 +79,7 @@ export async function findOrStartApi(repoRoot, { app, port, url: pinned, adoptOn
 
   // Before anything is stopped: a stale API is worth more than none.
   const down = ensureDependencies(taskDependencies(config), { cwd: repoRoot, log, env: { ...process.env, EFN_APP: app.name } });
-  if (down.length > 0) {
-    const fixes = down.map((d) => d.whenMissing).filter(Boolean).join("; ");
-    return { ok: false, reason: `${down.map((d) => d.name).join(" and ")} ${down.length === 1 ? "is" : "are"} not answering: ${fixes || "start what is down first"}.` };
-  }
+  if (down.length > 0) return { ok: false, reason: notAnsweringReason(down) };
 
   if (found.verdict === "stale") {
     log(`replacing the API at ${url}: ${found.reason}.`);
@@ -106,10 +109,8 @@ export async function findOrStartApi(repoRoot, { app, port, url: pinned, adoptOn
  * Start the API of `app` on `port`, detached, logging to `logPath`. It records itself. Rejects, with
  * nothing left running, when it cannot be started.
  *
- * The launcher is started directly, never through a shell: a shell's pid is not the one that owns
- * the process tree, and on Windows it can die while the API runs on. It is detached on every system,
- * since a process still attached to its caller's console on Windows ends with it. The caller's
- * environment reaches it, `SERVICE_PREBUILT` included, with `env` on top.
+ * The launcher is detached on every system, since a process still attached to its caller's console on
+ * Windows ends with it. The caller's environment reaches it, `SERVICE_PREBUILT` included, with `env` on top.
  *
  * While a running API holds the app's build output, a build there fails on Windows and changes files
  * under that API elsewhere. This one is then built into the app's separate folder and run from it.
@@ -124,10 +125,9 @@ export async function startApi(repoRoot, { app, port, env = {}, logPath = join(r
   mkdirSync(dirname(logPath), { recursive: true });
   const out = openSync(logPath, "w");
   try {
-    const child = spawn(process.execPath, [join(repoRoot, "scripts", "serve-api.mjs"), "--app", app.name, ...(buildTo ? ["--build-to", buildTo] : [])], {
+    const child = spawnNode([join(repoRoot, "scripts", "serve-api.mjs"), "--app", app.name, ...(buildTo ? ["--build-to", buildTo] : [])], {
       cwd: repoRoot,
       detached: true,
-      windowsHide: true,
       stdio: ["ignore", out, out],
       env: { ...process.env, ...env, EFN_APP: app.name, PORT: String(port) },
     });
@@ -181,7 +181,7 @@ export async function waitForApi(repoRoot, { app, port, pid, waitSeconds = WAIT_
     const health = await readHealth(urlOf(port));
     // A server error is an API that is not ready yet: /health answers 503 until its database does.
     if (health && health.status < 500) {
-      const whose = identify(repoRoot, { health, app, record: readApiRecord(repoRoot, port) });
+      const whose = ownershipVerdict(repoRoot, { health, app, record: readApiRecord(repoRoot, port) });
       if (!whose.ok) return end("other", `something else answered on :${port}: ${whose.reason}`);
       if (isAlive(pid)) return end("up", `it answers on :${port}`);
     }
@@ -203,7 +203,7 @@ export async function stopApi(repoRoot, { app, port, waitSeconds = STOP_SECONDS 
   const record = readApiRecord(repoRoot, port);
   if (!record) return { ok: true, message: `no API is recorded on :${port}.` };
   if (record.app !== app.name && isAlive(record.pid)) {
-    return { ok: false, message: `the API recorded on :${port} is of ${record.app ?? "an app its record does not name"}, not of ${app.name}; leaving it alone.` };
+    return { ok: false, message: `leaving the API recorded on :${port} alone: ${otherAppReason(record, app.name)}.` };
   }
   const [{ ok, message }] = await stopRecorded([recordedApi(repoRoot, { port, pid: record.pid })], { waitSeconds });
   return { ok, message };
@@ -259,21 +259,21 @@ async function stopStarted(repoRoot, { port, pid }) {
  * What answers at `url`, judged as the API of `app`: `fresh`, `stale`, `unknown` (it is not the wanted
  * one, or nothing proves that it is) or `silent` (nothing answers).
  */
-async function judge(repoRoot, { app, port, url }) {
+async function judgeRunningApi(repoRoot, { app, port, url }) {
   const health = await readHealth(url);
   if (!health) return { verdict: "silent", reason: "nothing answers" };
-  const whose = identify(repoRoot, { health });
+  const whose = ownershipVerdict(repoRoot, { health });
   if (!whose.ok) return { verdict: "unknown", reason: whose.reason };
   return freshnessVerdict(readApiRecord(repoRoot, port), backendFingerprint(repoRoot, app), recordedApiAlive(repoRoot), app.name);
 }
 
 /** Whether what answered is an API of this checkout and, when `app` is given, its record names that app. */
-function identify(repoRoot, { health, app, record }) {
+function ownershipVerdict(repoRoot, { health, app, record }) {
   if (health.status !== 200) return { ok: false, reason: `its /health answered HTTP ${health.status}` };
   const { adopt, reason } = apiAdoptionVerdict(health.body, realpathSync(repoRoot));
   if (!adopt || !app) return { ok: adopt, reason };
   if (record?.app === app.name) return { ok: true, reason };
-  return { ok: false, reason: record ? `it is the API of ${record.app ?? "an app its record does not name"}, not of ${app.name}` : "no record says which app it is" };
+  return { ok: false, reason: record ? otherAppReason(record, app.name) : "no record says which app it is" };
 }
 
 /** What `/health` answered, its `body` null when it is not JSON, or null when nothing answered. */
@@ -333,13 +333,27 @@ export function recordedApi(repoRoot, { port, pid = readApiRecord(repoRoot, port
   };
 }
 
+/** Which of these recorded processes are running and still the ones recorded: what `stopRecorded` would stop. */
+export function stillOurs(recorded) {
+  try {
+    const processes = listProcesses();
+    return recorded.filter((r) => {
+      const p = processes.find((q) => q.pid === r.pid);
+      return Boolean(p) && r.isOurs(p, processes);
+    });
+  } catch {
+    return []; // Nothing is proven.
+  }
+}
+
 /**
- * Stop recorded processes, each with everything below it, and wait until they have gone.
+ * Stop recorded processes, each with everything below it, and wait until they have gone. What is still
+ * there after POLITE_SECONDS is forced, as long as it is provably the process listed before the stop.
  *
  * - `stopped`: it was ours and it has gone.
  * - `gone`: it had already gone.
  * - `reused`: the pid now belongs to something else, which is left alone.
- * - `survived`: it was ours and is still running after `waitSeconds`.
+ * - `survived`: it was ours and is still running after `waitSeconds`, however it was stopped.
  * - `unlisted`: processes could not be listed, so nothing was proven and nothing was stopped.
  *
  * The record is dropped for the first three. The last two are failures (`ok` is false) and keep it.
@@ -362,8 +376,15 @@ export async function stopRecorded(recorded, { waitSeconds = STOP_SECONDS } = {}
     }
   }
 
+  // One that is already ending shows no command line to know it by, and nothing is left to tell it: only to wait.
+  const ending = alive.filter((r) => processes.some((p) => p.pid === r.pid && p.exiting));
+  const stuck = await waitForExit(ending.map((r) => r.pid), waitSeconds);
+  for (const r of ending.filter((r) => stuck.includes(r.pid))) {
+    outcomes.set(r, ["survived", `${r.name} (pid ${r.pid}) is ending and is still there after ${waitSeconds} seconds.`]);
+  }
+
   const trees = new Map();
-  for (const r of alive.filter((r) => !outcomes.has(r))) {
+  for (const r of alive.filter((r) => !outcomes.has(r) && !ending.includes(r))) {
     const p = processes.find((q) => q.pid === r.pid);
     // Not listed: it went since it was found alive, or only its exit status is left.
     if (!p) continue;
@@ -372,7 +393,13 @@ export async function stopRecorded(recorded, { waitSeconds = STOP_SECONDS } = {}
   }
 
   for (const r of trees.keys()) killTree(r.pid);
-  const left = await waitForExit([...trees.values()].flat(), waitSeconds);
+  const all = [...trees.values()].flat();
+  const politeSeconds = Math.min(POLITE_SECONDS, waitSeconds / 2);
+  let left = await waitForExit(all, politeSeconds);
+  if (left.length > 0) {
+    force(left, processes);
+    left = await waitForExit(left, waitSeconds - politeSeconds);
+  }
   for (const [r, tree] of trees) {
     const survivors = tree.filter((pid) => left.includes(pid));
     if (survivors.length === 0) {
@@ -396,6 +423,27 @@ export async function stopRecorded(recorded, { waitSeconds = STOP_SECONDS } = {}
 }
 
 const isPid = (pid) => Number.isInteger(pid) && pid > 0;
+
+/**
+ * End these processes without asking, each only while it is the one in `before`, the listing that proved it
+ * ours: the same command line in the same process group. A pid that has passed to another program since is
+ * left alone. Windows has none to force, since being told to stop ends a process there.
+ */
+function force(pids, before) {
+  if (IS_WINDOWS) return;
+  let now;
+  try {
+    now = listProcesses();
+  } catch {
+    return; // Nothing proves what they are now; what is left is reported.
+  }
+  const find = (processes, pid) => processes.find((p) => p.pid === pid);
+  for (const pid of pids) {
+    const was = find(before, pid);
+    const is = find(now, pid);
+    if (was && is && is.pgid === was.pgid && is.commandLine === was.commandLine) killOne(pid);
+  }
+}
 
 /** `pid`, everything below it, and the process group it leads: a child can outlive the parent that linked it. */
 function treeOf(pid, processes) {

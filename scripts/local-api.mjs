@@ -4,7 +4,7 @@
  *
  *   node scripts/local-api.mjs up --app <name> --port 5000                 # adopt it, or start it
  *   node scripts/local-api.mjs up --app <name> --port 5000 --adopt-only    # start and stop nothing
- *   node scripts/local-api.mjs up --app <name> --url http://localhost:5000 # only that server; starts nothing
+ *   node scripts/local-api.mjs up --app <name> --url http://localhost:5000 # only the one there; starts nothing
  *   node scripts/local-api.mjs down --app <name> --port 5000               # stop the one recorded there
  *
  * `up` exits 0 only when the API is proven to be this checkout's, this app's and on the current
@@ -40,7 +40,7 @@ try {
 
 async function up(app) {
   const url = valueOf("--url")?.replace(/\/+$/, "");
-  if (url !== undefined && !/^https?:$/.test(URL.parse(url)?.protocol)) fail(`--url ${JSON.stringify(url)} is not a URL of a server.`);
+  if (url !== undefined && !/^https?:$/.test(URL.parse(url)?.protocol)) fail(`--url ${JSON.stringify(url)} is not a URL of a local API.`);
   const waitSeconds = positiveInt(process.env.LOCAL_API_WAIT_SECONDS, WAIT_SECONDS, "LOCAL_API_WAIT_SECONDS");
   const options = url === undefined ? { port: wantedPort(), adoptOnly: args.includes("--adopt-only") } : { url };
   const result = await findOrStartApi(REPO_ROOT, { app, ...options, waitSeconds, log: say });

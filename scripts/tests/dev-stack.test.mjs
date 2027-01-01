@@ -29,15 +29,15 @@ test("stackUrls names each dev host on the proxy's port", () => {
 });
 
 test("a live, young stack of this checkout and app is reused", () => {
-  assert.equal(stackReuseVerdict(record(), { repoRoot: "d:\\repo\\", app: "multi-tenant", isAlive: alive, now: NOW }).reuse, true);
+  assert.equal(stackReuseVerdict(record(), { repoRoot: "d:\\repo\\", app: "multi-tenant", isOurs: alive, now: NOW }).reuse, true);
 });
 
 test("a stack is replaced when anything about it no longer holds", () => {
-  const opts = { repoRoot: "D:/repo", app: "multi-tenant", isAlive: alive, now: NOW };
+  const opts = { repoRoot: "D:/repo", app: "multi-tenant", isOurs: alive, now: NOW };
   assert.equal(stackReuseVerdict(null, opts).reuse, false);
   assert.match(stackReuseVerdict(record({ repoRoot: "D:/other" }), opts).reason, /belongs to D:\/other/);
   assert.match(stackReuseVerdict(record({ app: "user-facing" }), opts).reason, /runs user-facing/);
-  assert.match(stackReuseVerdict(record(), { ...opts, isAlive: (pid) => pid !== 12 }).reason, /no longer running/);
+  assert.match(stackReuseVerdict(record(), { ...opts, isOurs: (name) => name !== "web" }).reason, /the web of the recorded stack is no longer running/);
   assert.match(stackReuseVerdict(record({ pids: {} }), opts).reason, /no longer running/);
   // What a `down` leaves recorded when one process would not stop.
   assert.match(stackReuseVerdict(record({ pids: { api: 10 } }), opts).reason, /no longer running/);

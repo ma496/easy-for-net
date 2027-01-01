@@ -60,6 +60,18 @@ describe("local-api up", { concurrency: 4 }, () => {
     assert.equal(c.running().length, 1);
   });
 
+  // The stub `dotnet` is a script with no extension, which Windows does not start.
+  test("replaces a stale API under dotnet watch on its port, and leaves nothing of it", { skip: IS_WINDOWS }, async (t) => {
+    const c = await scriptCheckout(t, { launcher: true });
+    const launcher = await c.spawnNode([join(c.root, "scripts/serve-api.mjs"), "--app", "beta", "--watch"], { extraEnv: { PORT: String(c.port) } });
+    const host = Number(readFileSync(join(c.root, "watch.pid"), "utf8"));
+    const [old] = c.running();
+    c.edit("beta");
+    assert.deepEqual(answer(await c.localApi("up", "beta")), { url: `http://localhost:${c.port}`, port: c.port, started: true });
+    assert.deepEqual([launcher, host, old.pid].map(isRunning), [false, false, false]);
+    assert.equal(c.running().length, 1);
+  });
+
   for (const [what, arrange] of [
     ["an API of another app", (c) => c.startApi("alpha")],
     [
@@ -244,11 +256,24 @@ describe("local-api down", { concurrency: 4 }, () => {
   });
 
   // Windows ends a process outright, so nothing there can outlive being told to stop.
-  test("an API that does not stop is named and stays recorded, and the command fails", { skip: IS_WINDOWS }, async (t) => {
+  test("an API that ignores being told to stop is ended", { skip: IS_WINDOWS }, async (t) => {
     const c = await scriptCheckout(t);
     const api = await c.startApi("beta");
     c.write("no-exit", "");
+    const down = await c.localApi("down", "beta");
+    assert.equal(down.code, 0, down.output);
+    assert.match(down.output, new RegExp(`stopped api \\(pid ${api.pid}\\)`));
+    assert.equal(isRunning(api.pid), false);
+    assert.equal(existsSync(recordOf(c, c.port)), false);
+  });
+
+  test("a process that no longer shows itself to be the API is not ended by force, but named and kept recorded", { skip: IS_WINDOWS }, async (t) => {
+    const c = await scriptCheckout(t);
+    const api = await c.startApi("beta");
+    c.write("no-exit", "");
+    c.write("disguise", "");
     assert.match(reason(await c.localApi("down", "beta", [], { LOCAL_API_STOP_SECONDS: "1" })), new RegExp(`pid ${api.pid}.*still running`));
+    assert.equal(isRunning(api.pid), true);
     assert.equal(existsSync(recordOf(c, c.port)), true);
   });
 });

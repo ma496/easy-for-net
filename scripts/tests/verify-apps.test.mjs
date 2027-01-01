@@ -57,7 +57,7 @@ describe("verify checks every app a change touches", { concurrency: 3 }, () => {
     assert.deepEqual(c.running(), []);
   });
 
-  test("a file outside every app counts for them all, and a check that needs no service runs once", async (t) => {
+  test("a file outside every app counts for them all, and a check that needs no local API runs once", async (t) => {
     const c = await scriptCheckout(t, {
       checks: [
         { name: "live", when: ["^shared/"], run: "node live-check.mjs {{api}}", needsService: true },
@@ -178,10 +178,11 @@ describe("verify checks every app a change touches", { concurrency: 3 }, () => {
     const c = await scriptCheckout(t);
     c.edit("beta");
     c.write("no-exit", "");
+    c.write("disguise", "");
     const { code, output } = await c.verifyWith({ LOCAL_API_STOP_SECONDS: "1" }, "--autostart");
     assert.equal(code, 1, output);
     assert.match(output, /✓ live \(beta\)/);
-    assert.match(output, /✗ stop the service \(beta\)/);
+    assert.match(output, /✗ stop the local API \(beta\)/);
     assert.match(output, new RegExp(`pid ${c.started()[0].pid}.*still running`));
   });
 
@@ -196,7 +197,7 @@ describe("verify checks every app a change touches", { concurrency: 3 }, () => {
     assert.match(log(), /starting the build it was given/);
   });
 
-  test("--json prints nothing but the summary, with the reason a service could not be used", async (t) => {
+  test("--json prints nothing but the summary, with the reason a local API could not be used", async (t) => {
     const c = await scriptCheckout(t);
     c.edit("beta");
     const { code, stdout } = await c.verify("--json");

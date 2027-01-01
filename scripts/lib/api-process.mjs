@@ -29,11 +29,14 @@ export function separateBinDir(repoRoot, app) {
   return join(repoRoot, SEPARATE_BIN, app.name);
 }
 
-/** Forward slashes, and lower case where the file system ignores case. */
-function normalize(path, windows) {
-  const p = String(path ?? "").replace(/\\/g, "/");
-  return windows ? p.toLowerCase() : p;
+/** A path or a command line to compare: forward slashes, and lower case where the file system ignores case. */
+export function comparable(text, windows = IS_WINDOWS) {
+  const s = String(text ?? "").replace(/\\/g, "/");
+  return windows ? s.toLowerCase() : s;
 }
+
+/** `text` as a regular expression that matches just it. */
+export const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
  * Pick the processes running from `binDir` out of a process listing.
@@ -43,13 +46,13 @@ function normalize(path, windows) {
  * @param {{ windows?: boolean, selfPid?: number }} [options]
  */
 export function matchApiProcesses(processes, binDir, { windows = IS_WINDOWS, selfPid = process.pid } = {}) {
-  const prefix = `${normalize(binDir, windows).replace(/\/+$/, "")}/`;
+  const prefix = `${comparable(binDir, windows).replace(/\/+$/, "")}/`;
   return processes.filter((p) => {
     if (!p.pid || p.pid === selfPid) return false;
-    if (normalize(p.exe, windows).startsWith(prefix)) return true;
+    if (comparable(p.exe, windows).startsWith(prefix)) return true;
     // Quoted or not, a path inside the bin directory anywhere on the command line: the
     // apphost as argv[0] on POSIX, or `dotnet <Name>.dll` on either.
-    return normalize(p.commandLine, windows).includes(prefix);
+    return comparable(p.commandLine, windows).includes(prefix);
   });
 }
 
@@ -74,15 +77,14 @@ export function apiSourceDir(repoRoot, app = { backend: join("src", "backend") }
  * @param {{ windows?: boolean, selfPid?: number }} [options]
  */
 export function matchWatchHosts(processes, sourceDir, { windows = IS_WINDOWS, selfPid = process.pid } = {}) {
-  const dir = normalize(sourceDir, windows).replace(/\/+$/, "");
+  const dir = comparable(sourceDir, windows).replace(/\/+$/, "");
   if (!dir) return [];
-  const escaped = dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   // The directory as a whole argument: after the start, a quote, a space or `=`, and before the
   // end, a quote, a space or a slash — so `/backup/repo/…` is not `/repo/…`, nor `Source2` `Source`.
-  const names = new RegExp(`(?:^|["'\\s=])${escaped}(?=$|["'\\s/])`);
+  const names = new RegExp(`(?:^|["'\\s=])${escapeRegExp(dir)}(?=$|["'\\s/])`);
   return processes.filter((p) => {
     if (!p.pid || p.pid === selfPid) return false;
-    const cmd = normalize(p.commandLine, windows);
+    const cmd = comparable(p.commandLine, windows);
     return /(?:^|[\s"'/])(?:dotnet-)?watch(?:\.dll)?(?=$|["'\s])/.test(cmd) && names.test(cmd);
   });
 }
@@ -99,11 +101,11 @@ export function matchWatchHosts(processes, sourceDir, { windows = IS_WINDOWS, se
  */
 export function isRecordedApiProcess(p, repoRoot, { windows = IS_WINDOWS } = {}) {
   if (!p?.pid) return false;
-  const root = normalize(repoRoot, windows).replace(/\/+$/, "");
+  const root = comparable(repoRoot, windows).replace(/\/+$/, "");
   if (!root) return false;
-  const cmd = normalize(p.commandLine, windows);
-  const escaped = root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  if (new RegExp(`(?:^|[\\s"'])${escaped}/${SEPARATE_BIN.replaceAll(".", "\\.")}/`).test(cmd)) return true;
+  const cmd = comparable(p.commandLine, windows);
+  const escaped = escapeRegExp(root);
+  if (new RegExp(`(?:^|[\\s"'])${escaped}/${escapeRegExp(SEPARATE_BIN)}/`).test(cmd)) return true;
   // The launcher by this checkout's absolute path (local-api, `pnpm dev`), or by the relative one
   // used from the checkout (`node scripts/serve-api.mjs`, `pnpm serve:api`), as a whole argument.
   // An absolute path into another directory is someone else's.
@@ -129,7 +131,7 @@ export function recordedApiAlive(repoRoot) {
 }
 
 /**
- * Every running process on the machine, as `{ pid, ppid, pgid, exe, commandLine }`. Windows has no
+ * Every running process on the machine, as `{ pid, ppid, pgid, exe, commandLine, exiting }`. Windows has no
  * process groups, so no `pgid`. One that has exited and waits only for its parent to read its status
  * is not running, and is left out.
  */
@@ -152,15 +154,34 @@ export function listProcesses() {
       ppid: p.ParentProcessId,
       exe: p.ExecutablePath ?? "",
       commandLine: p.CommandLine ?? "",
+      exiting: false,
     }));
   }
   const res = spawnSync("ps", ["-ww", "-eo", "pid=,ppid=,pgid=,stat=,args="], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (res.status !== 0) throw new Error(`could not list processes: ${res.stderr || res.error?.message || `ps exited ${res.status}`}`);
-  return res.stdout
+  return parseProcessList(res.stdout);
+}
+
+/**
+ * What `ps` printed as pid, ppid, pgid, stat and args, one process a line, as `listProcesses` gives it.
+ *
+ * `Z` is a process that has exited. Linux also shows it, as `Zl`, while only the first of several threads
+ * has: the others still run and its ports are still held. That one is listed, as `exiting`; its command
+ * line has already gone, so nothing tells what it was.
+ */
+export function parseProcessList(text) {
+  return text
     .split("\n")
     .map((line) => line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s*(.*)$/))
-    .filter((row) => row && !row[4].startsWith("Z"))
-    .map(([, pid, ppid, pgid, , args]) => ({ pid: Number(pid), ppid: Number(ppid), pgid: Number(pgid), exe: "", commandLine: args }));
+    .filter((row) => row && !(row[4].startsWith("Z") && !row[4].includes("l")))
+    .map(([, pid, ppid, pgid, stat, args]) => ({
+      pid: Number(pid),
+      ppid: Number(ppid),
+      pgid: Number(pgid),
+      exe: "",
+      commandLine: args,
+      exiting: stat.startsWith("Z"),
+    }));
 }
 
 /**

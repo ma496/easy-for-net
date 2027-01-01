@@ -17,12 +17,12 @@
  *   CORS agree with the address the browser opens.
  * - **Detached, and recorded.** Every process logs to `.agent-runs/stack-<proxy port>-<name>.log`,
  *   and `.agent-runs/stack.json` names their pids, ports and URLs. `up` started from a checkout whose
- *   stack is already running — alive, the same app, younger than AGENT_STACK_MAX_MINUTES (30) — prints
+ *   stack is already running — its own processes, the same app, younger than AGENT_STACK_MAX_MINUTES (30) — prints
  *   that one instead of starting a second.
  * - **Ready means usable.** `up` returns only once the API's /health reports this checkout (the
  *   identity check verify uses) and the proxy serves a page from next dev, so the first browser call
  *   does not meet a 502. A first `next dev` compile is slow; the wait is up to 300 s.
- * - **Only what it started is stopped.** A recorded pid is stopped only while its command line still
+ * - **Only what it started is reused or stopped.** A recorded pid counts only while its command line still
  *   shows the process recorded (lib/local-api.mjs); one that now belongs to something else is named
  *   and left alone. `down` exits 1, and keeps the record, when a process is still running after
  *   AGENT_STACK_STOP_SECONDS (30) or when processes cannot be listed.
@@ -36,13 +36,12 @@
  * there: the current code, never the other API's older build. One `up` runs at a time per
  * checkout (`.agent-runs/stack.lock`); a second waits and then reuses the first one's stack.
  */
-import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { join } from "node:path";
 import { recordedApiAlive } from "./lib/api-process.mjs";
 import { backendFingerprint, freshnessVerdict, readApiRecord } from "./lib/api-freshness.mjs";
-import { ensureDependencies, taskDependencies } from "./lib/dependencies.mjs";
+import { ensureDependencies, notAnsweringReason, taskDependencies } from "./lib/dependencies.mjs";
 import { DEV_PORTS, isPortFree, nextFreePort, readDevPorts, readWebSettings, webOriginOverrides } from "./lib/dev-ports.mjs";
 import {
   DEFAULT_STACK_MAX_MINUTES,
@@ -59,9 +58,9 @@ import {
   webAnswered,
   webEnv,
 } from "./lib/dev-stack.mjs";
-import { STOP_SECONDS, WAIT_SECONDS, recordedApi, startApi, stopRecorded, waitForApi } from "./lib/local-api.mjs";
+import { STOP_SECONDS, WAIT_SECONDS, recordedApi, startApi, stillOurs, stopRecorded, waitForApi } from "./lib/local-api.mjs";
 import { screenshotDir } from "./lib/mcp-connections.mjs";
-import { isAlive, runSync, scriptArgs, spawnPortable } from "./lib/proc.mjs";
+import { isAlive, runSync, scriptArgs, spawnNode, spawnPortable } from "./lib/proc.mjs";
 import { APPS, REPO_ROOT, appArg, config, positiveInt, selectApp } from "./lib/project-config.mjs";
 
 const args = scriptArgs();
@@ -71,7 +70,7 @@ const FAILURE = join(REPO_ROOT, STACK_FAILURE);
 const RUNS = join(REPO_ROOT, ".agent-runs");
 const WEB_WAIT_SECONDS = 300;
 const MAX_MINUTES = positiveInt(process.env.AGENT_STACK_MAX_MINUTES, DEFAULT_STACK_MAX_MINUTES, "AGENT_STACK_MAX_MINUTES");
-const MAX_STOP_SECONDS = positiveInt(process.env.AGENT_STACK_STOP_SECONDS, STOP_SECONDS, "AGENT_STACK_STOP_SECONDS");
+const STOP_WAIT_SECONDS = positiveInt(process.env.AGENT_STACK_STOP_SECONDS, STOP_SECONDS, "AGENT_STACK_STOP_SECONDS");
 
 // A reader that stops early (`pnpm stack up | head`) closes the pipe; that is not a reason to
 // abandon a half-started stack.
@@ -134,7 +133,8 @@ async function upLocked() {
   }
   const repoRoot = realpathSync(REPO_ROOT);
   const recorded = readJson(RECORD);
-  const verdict = stackReuseVerdict(recorded, { repoRoot, app: app.name, isAlive, maxMinutes: MAX_MINUTES });
+  const ours = recorded ? stillOurs(recordedProcesses(recorded)).map((r) => r.name) : [];
+  const verdict = stackReuseVerdict(recorded, { repoRoot, app: app.name, isOurs: (name) => ours.includes(name), maxMinutes: MAX_MINUTES });
   // A stack that is alive can still be serving the backend as it was when it started: nothing
   // stops its API after an edit. It is reused only while its API's recorded source fingerprint is
   // the current one; otherwise it is replaced, on the same ports where they are still free.
@@ -154,19 +154,13 @@ async function upLocked() {
   rmSync(FAILURE, { force: true });
 
   const stillDown = ensureDependencies(taskDependencies(config), { cwd: REPO_ROOT, log: say, env: { ...process.env, EFN_APP: app.name } });
-  if (stillDown.length > 0) {
-    failUp(
-      `${stillDown.map((d) => d.name).join(" and ")} ${stillDown.length === 1 ? "is" : "are"} not answering` +
-        ` — ${stillDown.map((d) => d.whenMissing).filter(Boolean).join("; ") || "start them first"}.`,
-    );
-  }
+  if (stillDown.length > 0) failUp(notAnsweringReason(stillDown));
 
   // A replaced stack comes back where it was, so an address already handed out still works.
   const ports = await pickPorts(recorded?.ports);
   const urls = stackUrls(app.devHosts, ports.proxy);
   mkdirSync(RUNS, { recursive: true });
   const record = { app: app.name, repoRoot, ports, pids: {}, urls, logs: {}, startedAt: new Date().toISOString() };
-  const save = () => writeFileSync(RECORD, `${JSON.stringify(record, null, 2)}\n`);
 
   // Never adopted from a developer: this stack's API has to trust this proxy's origins.
   const logPath = join(RUNS, `stack-${ports.proxy}-api.log`);
@@ -174,13 +168,13 @@ async function upLocked() {
   try {
     record.pids.api = (await startApi(REPO_ROOT, { app, port: ports.api, env, logPath, log: say })).pid;
     record.logs.api = logPath;
+    save(record);
   } catch (err) {
     failUp(`the API could not be started: ${err.message}.`);
   }
   start(record, "proxy", "node", [join(REPO_ROOT, "scripts", "dev-proxy.mjs"), "--port", String(ports.proxy), "--api", String(ports.api), "--web", String(ports.web)], {
     cwd: REPO_ROOT,
   });
-  save();
 
   say(`waiting for the API on :${ports.api}…`);
   const api = await waitForApi(REPO_ROOT, { app, port: ports.api, pid: record.pids.api });
@@ -197,7 +191,6 @@ async function upLocked() {
     cwd: join(REPO_ROOT, app.web),
     env: webEnv({ webPort: ports.web, proxyPort: ports.proxy, apiPort: ports.api, env: process.env }),
   });
-  save();
 
   say(`waiting for next dev behind the proxy on :${ports.proxy}…`);
   const host = new URL(urls[0]).host;
@@ -232,12 +225,12 @@ async function pickPorts(preferred = {}) {
 }
 
 /**
- * Start one detached process, logging to its own file, and record its pid.
+ * Start one detached process, logging to its own file, and record its pid at once, so that `down` finds it
+ * however `up` ends.
  *
  * Two things matter on Windows, where both were seen to fail. A process started through a shell
- * records the shell's pid, and the shell can die while the server it started runs on, leaving
- * `down` holding a dead pid and an orphan on the port. So `node` is started directly, never
- * through `cmd.exe`, and the recorded pid is the process that owns the tree. And a child still
+ * records the shell's pid, which leaves `down` holding a dead pid and an orphan on the port, so
+ * `node` is started directly (`spawnNode`). And a child still
  * attached to the caller's console is ended with that console when the command that ran
  * `stack up` returns, so every child is detached (`windowsHide` keeps its console out of sight);
  * on POSIX the same flag gives it its own process group, which is what `killTree` signals.
@@ -252,10 +245,15 @@ function start(record, name, cmd, cmdArgs, { cwd, env = {} }) {
     stdio: ["ignore", log, log],
     env: { ...process.env, EFN_APP: record.app, ...env },
   };
-  const child = cmd === "node" ? spawn(process.execPath, cmdArgs, options) : spawnPortable(cmd, cmdArgs, options);
+  const child = cmd === "node" ? spawnNode(cmdArgs, options) : spawnPortable(cmd, cmdArgs, options);
   child.unref();
   record.pids[name] = child.pid;
   record.logs[name] = logPath;
+  save(record);
+}
+
+function save(record) {
+  writeFileSync(RECORD, `${JSON.stringify(record, null, 2)}\n`);
 }
 
 /**
@@ -317,27 +315,27 @@ async function down({ quiet = false } = {}) {
     if (!quiet) say("no stack is running.");
     return true;
   }
-  const pids = record.pids ?? {};
-  const ports = record.ports ?? {};
-  // The folder of the web app recorded; an app since taken out of the config proves nothing.
-  const webDir = APPS.find((a) => a.name === record.app)?.web;
-  const recognise = {
-    proxy: (p) => isStackProxy(p, { root: REPO_ROOT, port: ports.proxy }),
-    web: (p, processes) => Boolean(webDir) && isStackWeb(p, { root: REPO_ROOT, webDir, processes }),
-  };
-  const results = await stopRecorded(
-    STACK_PROCESSES.filter((name) => name in pids).map((name) =>
-      name === "api" ? recordedApi(REPO_ROOT, { port: ports.api, pid: pids.api }) : { name, pid: pids[name], isOurs: recognise[name] },
-    ),
-    { waitSeconds: MAX_STOP_SECONDS },
-  );
+  const results = await stopRecorded(recordedProcesses(record), { waitSeconds: STOP_WAIT_SECONDS });
   for (const { outcome, message } of results) {
     if (!quiet || !["stopped", "gone"].includes(outcome)) say(message);
   }
   const left = results.filter((r) => !r.ok);
   if (left.length === 0) rmSync(RECORD, { force: true });
-  else writeFileSync(RECORD, `${JSON.stringify({ ...record, pids: Object.fromEntries(left.map((r) => [r.name, r.pid])) }, null, 2)}\n`);
+  else save({ ...record, pids: Object.fromEntries(left.map((r) => [r.name, r.pid])) });
   return left.length === 0;
+}
+
+/** The processes a stack's record names, each with how it is known to be the one recorded. */
+function recordedProcesses({ app, pids = {}, ports = {} }) {
+  // The folder of the web app recorded; an app since taken out of the config proves nothing.
+  const webDir = APPS.find((a) => a.name === app)?.web;
+  const recognise = {
+    proxy: (p) => isStackProxy(p, { root: REPO_ROOT, port: ports.proxy }),
+    web: (p, processes) => Boolean(webDir) && isStackWeb(p, { root: REPO_ROOT, webDir, processes }),
+  };
+  return STACK_PROCESSES.filter((name) => name in pids).map((name) =>
+    name === "api" ? recordedApi(REPO_ROOT, { port: ports.api, pid: pids.api }) : { name, pid: pids[name], isOurs: recognise[name] },
+  );
 }
 
 async function status() {
@@ -372,7 +370,7 @@ async function failStarted(record, reason, logName) {
       /* no log to quote */
     }
   }
-  writeFileSync(RECORD, `${JSON.stringify(record, null, 2)}\n`);
+  save(record);
   await down({ quiet: true });
   writeFailure(reason);
   console.error(`stack: cannot start: ${reason}`);

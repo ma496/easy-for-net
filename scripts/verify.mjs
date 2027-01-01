@@ -21,11 +21,11 @@
  * each entry names a command and the paths that make it necessary. A project with no live
  * checks configures none, and this becomes a wrapper around its gate.
  *
- * A check that needs the service runs once for every app (`apps`) the change touches, one app
- * after the other, each against that app's own service. A failure in one does not stop the next.
+ * A check that needs the local API runs once for every app (`apps`) the change touches, one app
+ * after the other, each against that app's own. A failure in one does not stop the next.
  *
- * How a service is found, started and stopped is `verify.service` in the config: an `up` command
- * that prints where the service is, and a `down` command that stops one `up` started.
+ * How a local API is found, started and stopped is `verify.service` in the config: an `up` command
+ * that prints where it is, and a `down` command that stops one `up` started.
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -56,8 +56,8 @@ const CHECKS = (config.verify.checks ?? []).map((c) => ({
   when: compileRules(c.when, `verify check "${c.name}"`),
 }));
 
-// An explicit --api names one specific server. Relocating away from it, or starting another, would
-// silently ignore the operator, so an app that server does not serve is a failure rather than a move.
+// An explicit --api names one specific address. Relocating away from it, or starting another, would
+// silently ignore the operator, so an app whose local API is not there is a failure rather than a move.
 const PINNED_API = argv.includes("--api") ? argOf("api", "").replace(/\/$/, "") : null;
 
 // A *preference*, not a guarantee: `up` moves to another port when something else holds this one.
@@ -164,12 +164,12 @@ const liveApps = appsTouched(liveDemanded.flatMap((d) => d.touched), APPS);
 const appEnv = (app) => ({ ...process.env, EFN_APP: app.name });
 
 /**
- * Run one of the service's commands for `app`. Its output is shown as it comes, except under --json.
+ * Run one of the `verify.service` commands for `app`. Its output is shown as it comes, except under --json.
  *
  * @returns {Promise<{ ok: boolean, stdout: string, reason: string }>} `reason` is the last line it wrote
  *   on stderr, which for a failure says why.
  */
-function runService(command, app) {
+function runLocalApiCommand(command, app) {
   return new Promise((resolve) => {
     const child = spawnCommand(command, {
       env: { ...appEnv(app), ...(SERVICE_PREBUILT ? { SERVICE_PREBUILT: "1" } : {}) },
@@ -190,13 +190,13 @@ function runService(command, app) {
 }
 
 /**
- * Find or start a service that is provably running `app` from this checkout: the configured `up`, which
+ * Find or start a local API that is provably that of `app` in this checkout: the configured `up`, which
  * exits 0 only for one, and says on stdout where it is and whether it started it. Without --autostart
- * it may only adopt, and --api names the one server it may adopt.
+ * it may only adopt, and --api names the one address it may adopt from.
  *
  * @returns {Promise<{ api: string, port: number, started: boolean } | { failure: string }>}
  */
-async function ensureService(app) {
+async function findLocalApi(app) {
   if (!SERVICE?.up || !SERVICE.down) {
     return {
       failure:
@@ -205,7 +205,7 @@ async function ensureService(app) {
     };
   }
   const limit = PINNED_API !== null ? ` --url "${PINNED_API}"` : AUTOSTART ? "" : " --adopt-only";
-  const { ok, stdout, reason } = await runService(fill(SERVICE.up, { app: app.name, port: PREFERRED_PORT }) + limit, app);
+  const { ok, stdout, reason } = await runLocalApiCommand(fill(SERVICE.up, { app: app.name, port: PREFERRED_PORT }) + limit, app);
   if (!ok) {
     const advice = PINNED_API !== null ? " Start this app there, or drop --api." : AUTOSTART ? "" : " Start the app or pass --autostart.";
     return { failure: `the required check(s) could not run: ${reason}${advice}` };
@@ -216,7 +216,7 @@ async function ensureService(app) {
   } catch {
     // Said below.
   }
-  return { failure: "the required check(s) could not run: `verify.service.up` did not say where the service is." };
+  return { failure: "the required check(s) could not run: `verify.service.up` did not say where the local API is." };
 }
 
 /** Run one check's command and record its result under `name`. */
@@ -235,7 +235,7 @@ for (const app of liveApps) {
   const named = (name) => (APPS.length > 1 ? `${name} (${app.name})` : name);
   const checks = liveDemanded.filter((d) => appsTouched(d.touched, APPS).includes(app)).map((d) => d.check);
 
-  const { failure, started, ...service } = await ensureService(app);
+  const { failure, started, ...localApi } = await findLocalApi(app);
   if (failure) {
     // A required check that could not run is a failure — and so is one that could only be
     // run against somebody else's code. Reporting "verified" for either is exactly the lie
@@ -243,18 +243,18 @@ for (const app of liveApps) {
     for (const check of checks) record(named(check.name), "fail", failure);
     continue;
   }
-  for (const check of checks) runCheck(check, named(check.name), { ...service, app: app.name }, appEnv(app));
+  for (const check of checks) runCheck(check, named(check.name), { ...localApi, app: app.name }, appEnv(app));
 
   // Only what this run started is stopped, and before the next app's turn: every run would otherwise
-  // strand a server holding its port. One that will not stop is as much a failure as a failed check.
+  // strand a local API holding its port. One that will not stop is as much a failure as a failed check.
   if (!started) continue;
-  const down = fill(SERVICE.down, { app: app.name, port: service.port });
+  const down = fill(SERVICE.down, { app: app.name, port: localApi.port });
   if (KEEP_STACK) {
-    say(`\nLeaving the service this run started at ${service.api}. Stop it with \`${down}\`.`);
+    say(`\nLeaving the local API this run started at ${localApi.api}. Stop it with \`${down}\`.`);
     continue;
   }
-  const stopped = await runService(down, app);
-  if (!stopped.ok) record(named("stop the service"), "fail", stopped.reason);
+  const stopped = await runLocalApiCommand(down, app);
+  if (!stopped.ok) record(named("stop the local API"), "fail", stopped.reason);
 }
 
 // --- 4. verdict --------------------------------------------------------------------------

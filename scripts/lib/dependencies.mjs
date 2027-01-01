@@ -36,6 +36,12 @@ export function probeHealthy(command, { cwd, env } = {}) {
   return command.includes("--filter") ? String(out.stdout ?? "").trim() !== "" : true;
 }
 
+/** That these dependencies, which `ensureDependencies` reported down, are, and what to do about it. */
+export function notAnsweringReason(down) {
+  const fixes = down.map((d) => d.whenMissing).filter(Boolean).join("; ");
+  return `${down.map((d) => d.name).join(" and ")} ${down.length === 1 ? "is" : "are"} not answering: ${fixes || "start what is down first"}.`;
+}
+
 /**
  * Bring up what is down and can be started; report what is still down. The commands run with `env`,
  * whose EFN_APP chooses the app whose settings the probes read.

@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { chmodSync, existsSync, readFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { describe, test } from "node:test";
 import { isPortFree } from "../lib/dev-ports.mjs";
@@ -99,10 +99,31 @@ describe("stack down stops only what the stack started", { concurrency: 5 }, () 
     }
   });
 
+  // A process of several threads that is ending reads as a zombie with no command line (`Zl`) while the others, and
+  // its sockets, are still there.
+  test("a recorded process on its way out is waited for", { skip: IS_WINDOWS }, async (t) => {
+    const c = await scriptCheckout(t);
+    c.write(
+      ".agent-runs/api-bin/beta/Backend.dll",
+      'console.log("up"); setInterval(() => require("fs").existsSync("leave") && setTimeout(() => process.exit(0), 1500), 50);',
+    );
+    const api = await c.spawnNode([join(c.root, ".agent-runs/api-bin/beta/Backend.dll")]);
+    c.write("bin/ps", `#!/bin/sh\nPATH='${process.env.PATH}' ps "$@" | sed -E 's/^( *${api} +[0-9]+ +[0-9]+ ).*/\\1Zl [node] <defunct>/'\n`);
+    chmodSync(join(c.root, "bin/ps"), 0o755);
+    c.recordStack("beta", { api }, { api: 1 });
+    c.write("leave", "");
+    const { code, output } = await c.stack(["down"], { PATH: `${join(c.root, "bin")}${delimiter}${process.env.PATH}` });
+    assert.equal(code, 0, output);
+    assert.equal(isRunning(api), false);
+    assert.doesNotMatch(output, /something else/);
+    assert.equal(c.stackRecord(), null);
+  });
+
   // Windows ends a process outright, so nothing there can outlive being told to stop.
   test("a process that does not stop is named and stays recorded, and both commands fail", { skip: IS_WINDOWS }, async (t) => {
     const c = await scriptCheckout(t);
-    c.write(".agent-runs/api-bin/beta/Backend.dll", `process.on("SIGTERM", () => {}); ${IDLE}`);
+    // Its command line changes each time it is told, so it is never proven to be the same process and not forced.
+    c.write(".agent-runs/api-bin/beta/Backend.dll", `let told = 0; process.on("SIGTERM", () => (process.title = "node " + __dirname + "/" + ++told)); ${IDLE}`);
     const { pids, ports } = await startStackProcesses(c, "beta");
     const api = await c.spawnNode([join(c.root, ".agent-runs/api-bin/beta/Backend.dll")]);
     c.recordStack("beta", { ...pids, api }, ports);
@@ -153,6 +174,33 @@ describe("stack down stops only what the stack started", { concurrency: 5 }, () 
     assert.match(output, /^stop-app: stopped 4 process\(es\)\.$/m);
     assert.deepEqual([...Object.values(pids), api].map(isRunning), [false, false, false, false]);
   });
+
+  for (const name of ["proxy", "web"]) {
+    test(`a stack whose recorded ${name} pid belongs to something else is replaced, and that is left alone`, async (t) => {
+      const c = await scriptCheckout(t);
+      const { pids, ports } = await startStackProcesses(c, "beta");
+      const other = await unrelated(c);
+      c.recordStack("beta", { ...pids, [name]: other }, ports);
+      const { code, output } = await c.stack(["up", "--app", "beta"]);
+      assert.equal(code, 0, output);
+      assert.doesNotMatch(output, /reusing it/);
+      assert.notEqual(c.stackRecord().pids[name], other);
+      assert.equal(isRunning(other), true);
+      assert.equal((await c.stack(["down"])).code, 0);
+    });
+  }
+
+  test("the API of a stack up that ended right after starting it is found by down", async (t) => {
+    const c = await scriptCheckout(t);
+    const proxy = await freePort();
+    mkdirSync(join(c.root, `.agent-runs/stack-${proxy}-proxy.log`), { recursive: true }); // the proxy cannot start
+    const up = await c.stack(["up", "--app", "beta"], { DEV_PROXY_PORT: String(proxy) });
+    assert.notEqual(up.code, 0, up.output);
+    const down = await c.stack(["down"]);
+    assert.match(down.output, /stopped api/);
+    for (const { pid } of c.started()) assert.equal(isRunning(pid), false);
+  });
+
   test("a stack replaced for its old source comes back on its own ports", async (t) => {
     const c = await scriptCheckout(t);
     c.addNext(appEntry("beta").web);
