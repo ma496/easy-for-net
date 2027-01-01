@@ -1,4 +1,5 @@
 import { getMatchedAuthUrl } from '@/auth-urls'
+import { isAllowed, type AuthState } from './authentication-and-authorization'
 
 /**
  * Where a guarded screen sends the visitor, decided on the locale-free path: nowhere while the account
@@ -22,3 +23,17 @@ export const decideGuardRedirect = (input: {
   }
   return null
 }
+
+/**
+ * Whether the session may open the screen at the locale-free path, which may contain `{id}` as menu
+ * entries do. The sidebar, the search and the breadcrumbs offer a screen only when this is true. It
+ * asks {@link decideGuardRedirect}, so a menu and the guard cannot disagree; with nobody signed in it
+ * refuses every screen.
+ */
+export const canOpenScreen = (authState: AuthState, path: string): boolean =>
+  decideGuardRedirect({
+    path,
+    isSettled: true,
+    isAuthenticated: authState.isAuthenticated && !!authState.user,
+    isPermitted: (permissions) => isAllowed(authState, permissions),
+  }) === null

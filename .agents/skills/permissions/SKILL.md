@@ -99,8 +99,7 @@ you add one of those.
 - Route guard: add an entry to `src/frontend/web/auth-urls.ts`
   (`{ url: '/invoices', permissions: [Allow.Invoice_View] }`; `{id}` matches one segment).
   `App.tsx` sends a signed-in caller lacking the permissions to `/unauthorized`; `proxy.ts` only uses
-  `isAuthRequired` from the same file to force sign-in. The sidebar, global search and breadcrumbs also
-  hide entries whose `authUrls` permissions the caller lacks.
+  `isAuthRequired` from the same file to force sign-in.
 - In-page checks: `const canDelete = isAllowed(authState, [Allow.Invoice_Delete])` with
   `authState = useAppSelector((state) => state.auth)` and `isAllowed` from `@/lib/utils`. Wrap the
   button/link in `{canDelete && …}`. `isAllowed` requires **all** listed permissions.
@@ -110,9 +109,11 @@ you add one of those.
   If its permission is `Both` and the screen should work for a platform account acting in no tenant,
   add its prefix to `platformAccessiblePathPrefixes`; if it is `Platform`-only, add it to
   `platformOnlyPathPrefixes` as well (or, for a screen about one record such as
-  `/tenants/{id}/features`, to `platformOnlyPathPatterns`) so a caller inside a tenant is not
-  offered it. `isPathAvailable`
-  drives the sidebar, search, breadcrumbs and the `App.tsx` redirect.
+  `/tenants/{id}/features`, to `platformOnlyPathPatterns`) so a caller inside a tenant lands on
+  the dashboard rather than on `/unauthorized`. List the permission's scope in
+  `screen-declarations.test.ts`, which fails when the two disagree.
+- Both are read by `lib/utils/screen-access.ts` alone: the `App.tsx` guard follows `screenRedirect`, and the
+  sidebar, search and breadcrumbs offer a screen only when `canOpenScreen(authState, path)` allows it.
 
 ## Scopes
 
@@ -233,6 +234,6 @@ what `isAllowed` checks.
 - [ ] `auth-urls.ts` entry for any new guarded route
 - [ ] `isAllowed(...)` checks around the affected buttons/links
 - [ ] `nav-items.ts` / `searchable-items.ts` updated if a destination was added
-- [ ] `tenant-routing.ts` prefixes updated if the screen is usable in platform scope
+- [ ] `tenant-routing.ts` prefixes updated if the screen is usable in platform scope, and the permission's scope listed in `screen-declarations.test.ts`
 - [ ] Endpoint test asserting the permission is enforced (a role holding only the other permissions)
 - [ ] If it is gated on a plan, `.RequireFeatures(...)` on the definition and a test for the disabled case

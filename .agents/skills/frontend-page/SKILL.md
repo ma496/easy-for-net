@@ -114,15 +114,18 @@ full page load).
 
 ## Access: sign-in, permissions, tenant scope
 
-Three layers decide whether a screen opens; register the route with each that applies.
+Three layers decide whether a screen opens; register the route with each that applies. The last two are
+read by one module, `lib/utils/screen-access.ts`: `screenRedirect(authState, path)` says where an account
+goes instead of the screen, or `null` to stay, and `canOpenScreen(authState, path)` whether it may open.
+`App.tsx` (the client root guard) follows the first; the sidebar, global search and breadcrumbs offer only
+what the second allows. Call these; never combine the registry and the scope rules yourself.
 
 1. **`proxy.ts`** (Next 16's renamed middleware) negotiates the locale and checks only that a
    session cookie exists: every page but the anonymous screens `anonymousUrls` in `auth-urls.ts`
    names redirects to `/signin?redirect=…` without one, so a new screen is guarded with no
    registration at all. A new screen that must open signed out joins `anonymousUrls`. It does not check permissions.
-2. **`auth-urls.ts`** names the permissions a route needs. `App.tsx` (the client root guard) matches
-   the locale-stripped path with `getMatchedAuthUrl` and sends a caller lacking them to
-   `/unauthorized`; the sidebar and global search hide the same entries.
+2. **`auth-urls.ts`** names the permissions a route needs. A caller lacking them is sent to
+   `/unauthorized`.
 
    ```ts
    { url: '/tenants/{id}/detail', permissions: [Allow.Tenant_Detail] },
@@ -132,15 +135,20 @@ Three layers decide whether a screen opens; register the route with each that ap
    matcher throws (`auth-urls.test.ts` pins this). A screen that depends on the tenant's plan needs
    nothing extra here: the API gates its permission with `RequireFeatures`, so the permission is
    simply absent from a session whose plan withholds it — see `permissions` and `feature-management`.
-3. **Tenant scope** — `lib/utils/tenant-routing.ts` decides which scope a path belongs to, and
-   `isPathAvailable(user, path)` is what `App.tsx`, the sidebar and search consult. Every screen but
+3. **Tenant scope** — `lib/utils/tenant-routing.ts` declares which scope a path belongs to. It is
+   weighed before the permissions: an ordinary account with no usable tenant goes to `/select-tenant`,
+   and an account in the wrong scope to the dashboard (`/`), not to `/unauthorized`. Every screen but
    account self-service, the tenant picker and the anonymous screens is **tenant-only by default**:
-   a platform account acting in no tenant is sent to the dashboard (`/`)
-   and never sees it in the menu. Add the path prefix to `platformAccessiblePathPrefixes` if the
+   a platform account acting in no tenant cannot open it. Add the path prefix to `platformAccessiblePathPrefixes` if the
    screen also answers in platform scope, or to `platformOnlyPathPrefixes` if it belongs to the
    platform alone (a caller acting inside a tenant is then kept out) — or to
    `platformOnlyPathPatterns` for a platform-only screen about one record, whose id comes before
    the screen so no prefix can name it (`/tenants/{id}/features`). See the `multi-tenancy` skill.
+
+`screen-declarations.test.ts` holds these files to one another. It fails when a registered screen or a
+search entry is missing from `nav-items.ts`, when a menu entry is neither registered nor on its list of
+screens needing no permission, and when a screen's scope contradicts its permission's. Add the scope of a
+permission new to `auth-urls.ts` to its `permissionScopes`.
 
 In-page, gate actions with `isAllowed(authState, [Allow.X])` — see the `permissions` skill. Reach for
 `useFeature(FeatureNames.X)` (`@/hooks`, `@/feature-names`) only where there is no permission to gate
@@ -169,7 +177,7 @@ translator, overrides and adding a language.
   without appearing in the menu. A CRUD set is one link to its list: the parent's `url` is the list
   page and the create route is a `show: false` child like update — no List/Create submenu, since
   create is reached from the list's toolbar. There is no permission field: the sidebar drops an item whose `url`
-  exactly matches an `auth-urls.ts` entry the caller fails or that `isPathAvailable` rejects, and a
+  `canOpenScreen` refuses, and a
   parent whose children are all dropped.
 - `searchable-items.ts` — global search entry (`{ title: 'search.users', url: '/users' }`),
   filtered the same way. Routes with an `{id}` segment are not listed.
@@ -180,6 +188,7 @@ translator, overrides and adding a language.
 - [ ] `_components/<name>.tsx` (`'use client'`, named export)
 - [ ] `auth-urls.ts` entry if the route needs a permission
 - [ ] Scope registered in `lib/utils/tenant-routing.ts` if the screen is not tenant-only
+- [ ] `screen-declarations.test.ts` passes, with a new permission's scope or a permission-free screen listed in it
 - [ ] Keys in every backend resource file (`Features/Localization/Core/Resources/*.json`)
 - [ ] `nav-items.ts` + `searchable-items.ts`
 - [ ] `pnpm lint`, `pnpm exec tsc --noEmit`, `pnpm test` and `pnpm build` pass
