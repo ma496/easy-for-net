@@ -132,8 +132,9 @@ public interface ITenantMembershipService
     /// <see cref="TenantMembershipChangeOutcome.Applied"/> when the replacement was persisted,
     /// <see cref="TenantMembershipChangeOutcome.MembershipNotFound"/> when the account is not a member
     /// of the tenant, <see cref="TenantMembershipChangeOutcome.LastTenantAdministrator"/> when the
-    /// change was refused and rolled back, or <see cref="TenantMembershipChangeOutcome.ChangedMeanwhile"/>
-    /// when another change to the member, or to a role named, overtook it.
+    /// change was refused and rolled back, <see cref="TenantMembershipChangeOutcome.RoleNotFound"/> when a role
+    /// named is not the tenant's, or <see cref="TenantMembershipChangeOutcome.ChangedMeanwhile"/> when
+    /// another change to the member overtook it.
     /// </returns>
     /// <remarks>
     /// The change reaches the member's live sessions on their next request, because what a session may
@@ -312,12 +313,13 @@ public class TenantMembershipService(AppDbContext dbContext,
             var outcome = RoleReplacementOutcome.Applied;
             var allowed = await tenantAdministrationGuard.TryChangeTenantAsync(tenantId, async () =>
             {
-                outcome = await ReplaceRolesUnderLockAsync(tenantId, userId, roleIds, cancellationToken);
+                outcome = await ReplaceRolesUnderLockAsync(tenantId, userId, roleIds, seenRoleIds: null, cancellationToken);
             }, cancellationToken);
 
             return outcome switch
             {
                 RoleReplacementOutcome.AccountNotFound => TenantMembershipChangeOutcome.MembershipNotFound,
+                RoleReplacementOutcome.RoleNotFound => TenantMembershipChangeOutcome.RoleNotFound,
                 RoleReplacementOutcome.ChangedMeanwhile => TenantMembershipChangeOutcome.ChangedMeanwhile,
                 _ => allowed ? TenantMembershipChangeOutcome.Applied : TenantMembershipChangeOutcome.LastTenantAdministrator
             };
@@ -336,41 +338,44 @@ public class TenantMembershipService(AppDbContext dbContext,
             throw new InvalidOperationException("A member's roles are replaced within a change only inside its transaction.");
         }
 
-        if (!await IsMemberAsync(tenantId, userId, cancellationToken))
-        {
-            return RoleReplacementOutcome.AccountNotFound;
-        }
-
-        var heldRoleIds = (await tenantAuthorizationService.GetTenantRoleIdsAsync(tenantId, userId, cancellationToken)).ToHashSet();
-        if (!heldRoleIds.SetEquals(seenRoleIds))
-        {
-            return RoleReplacementOutcome.ChangedMeanwhile;
-        }
-
-        // Nothing to replace, so the membership row is left alone too: writing it would refuse a member-screen
-        // save over a change that never touched the roles.
-        return heldRoleIds.SetEquals(roleIds)
-            ? RoleReplacementOutcome.Applied
-            : await ReplaceRolesUnderLockAsync(tenantId, userId, roleIds, cancellationToken);
+        return await ReplaceRolesUnderLockAsync(tenantId, userId, roleIds, seenRoleIds, cancellationToken);
     }
 
     /// <summary>
-    /// The one place a member's roles are replaced. The tenant is locked by the change under way.
+    /// The one place a member's roles are replaced. The tenant is locked by the change under way. The roles first
+    /// seen are <see langword="null"/> when the membership was read then instead, whose token tells as much.
     /// </summary>
-    private async Task<RoleReplacementOutcome> ReplaceRolesUnderLockAsync(Guid tenantId, Guid userId, IReadOnlyCollection<Guid> roleIds, CancellationToken cancellationToken)
+    private async Task<RoleReplacementOutcome> ReplaceRolesUnderLockAsync(Guid tenantId, Guid userId, IReadOnlyCollection<Guid> roleIds, IReadOnlyCollection<Guid>? seenRoleIds, CancellationToken cancellationToken)
     {
         // A membership this unit of work read before the lock keeps the token it was read with, which is what
-        // makes the save below fail when somebody wrote the row in between.
+        // makes the save below fail when somebody wrote the row in between. A deleted account leaves its
+        // membership row behind, so the account is asked for too.
         var membership = await GetAsync(tenantId, userId, cancellationToken);
-        if (membership is null)
+        if (membership is null || !await tenantAuthorizationService.UserExistsAsync(userId, cancellationToken))
         {
             return RoleReplacementOutcome.AccountNotFound;
         }
 
-        // The caller checked the roles before the lock, and one deleted since would be dropped without a word.
+        // Asked under the lock, because a role deleted while it was waited for would be dropped without a word.
         if (!await tenantAuthorizationService.AllRolesBelongToTenantAsync(tenantId, roleIds, cancellationToken))
         {
-            return RoleReplacementOutcome.ChangedMeanwhile;
+            return RoleReplacementOutcome.RoleNotFound;
+        }
+
+        if (seenRoleIds is not null)
+        {
+            var heldRoleIds = (await tenantAuthorizationService.GetTenantRoleIdsAsync(tenantId, userId, cancellationToken)).ToHashSet();
+            if (!heldRoleIds.SetEquals(seenRoleIds))
+            {
+                return RoleReplacementOutcome.ChangedMeanwhile;
+            }
+
+            // Nothing to replace, so the membership row is left alone too: writing it would refuse a
+            // member-screen save over a change that never touched the roles.
+            if (heldRoleIds.SetEquals(roleIds))
+            {
+                return RoleReplacementOutcome.Applied;
+            }
         }
 
         await tenantAuthorizationService.ReplaceTenantRoleAssignmentsAsync(tenantId, userId, roleIds, cancellationToken);

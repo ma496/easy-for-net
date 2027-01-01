@@ -55,21 +55,13 @@ sealed class UserUpdateEndpoint(IUserService userService,
         }
 
         // The roles this endpoint may hand out and take away are the ones of the scope being acted in and no
-        // others, so both reads go through the tenant query filter: a role of another tenant is neither
-        // found among the ones requested nor counted among the ones held.
+        // others, so this read goes through the tenant query filter.
         var seenRoleIds = await dbContext.Roles
             .AsNoTracking()
             .Where(role => role.UserRoles.Any(assignment => assignment.UserId == entity.Id))
             .Select(role => role.Id)
             .ToListAsync(cancellationToken);
         var requestedRoleIds = request.Roles.Distinct().ToList();
-
-        // A role belonging to another tenant is not found here, exactly as a role that does not exist
-        // is not, and both are refused the same way.
-        if (await dbContext.Roles.CountAsync(role => requestedRoleIds.Contains(role.Id), cancellationToken) < requestedRoleIds.Count)
-        {
-            this.ThrowError(x => x.Roles, ErrorCodes.ReferencedRecordNotFound);
-        }
 
         var requestMapper = new UserUpdateRequestMapper();
         requestMapper.Update(request, entity);
@@ -104,6 +96,13 @@ sealed class UserUpdateEndpoint(IUserService userService,
         {
             await Send.NotFoundAsync(cancellationToken);
             return;
+        }
+
+        // A role belonging to another tenant is not found, exactly as a role that does not exist, or no longer
+        // does, is not, and all are refused the same way.
+        if (outcome == RoleReplacementOutcome.RoleNotFound)
+        {
+            this.ThrowError(x => x.Roles, ErrorCodes.ReferencedRecordNotFound);
         }
 
         if (outcome == RoleReplacementOutcome.ChangedMeanwhile)

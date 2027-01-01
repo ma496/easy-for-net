@@ -155,14 +155,14 @@ public class UserUpdateConcurrencyTests(App app) : SessionRevocationTestsBase(ap
         await DbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        await AssertRefusedAsync(await userSave, target.Id, Pick(roles, "A"));
-        await AssertRefusedAsync(await memberSave, target.Id, Pick(roles, "A"));
+        await AssertRefusedAsync(await userSave, target.Id, Pick(roles, "A"), ErrorCodes.ReferencedRecordNotFound);
+        await AssertRefusedAsync(await memberSave, target.Id, Pick(roles, "A"), ErrorCodes.ReferencedRecordNotFound);
     }
 
     [Theory]
-    [InlineData(false, HttpStatusCode.BadRequest)]
-    [InlineData(true, HttpStatusCode.NotFound)]
-    public async Task An_Account_Deleted_While_The_Save_Waited_Is_Refused_Clearly(bool platformScope, HttpStatusCode expected)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_Account_Deleted_While_The_Save_Waited_Is_A_Missing_Account(bool platformScope)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var (tenantId, administrator) = await ArrangeTenantAsync();
@@ -178,12 +178,7 @@ public class UserUpdateConcurrencyTests(App app) : SessionRevocationTestsBase(ap
         await DbContext.Users.Where(user => user.Id == target.Id).ExecuteDeleteAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        var (response, problem) = await save;
-        response.StatusCode.Should().Be(expected);
-        if (expected == HttpStatusCode.BadRequest)
-        {
-            problem.Errors.First().Code.Should().Be(ErrorCodes.ConcurrentModification.Value);
-        }
+        (await save).Response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     /// <summary>
@@ -281,10 +276,10 @@ public class UserUpdateConcurrencyTests(App app) : SessionRevocationTestsBase(ap
             .SqlQuery<Guid>($"""SELECT "Id" FROM identity."Users" WHERE "Id" = {userId} FOR UPDATE NOWAIT""")
             .ToListAsync(TestContext.Current.CancellationToken);
 
-    private async Task AssertRefusedAsync(TestResult<ProblemDetails> result, Guid userId, IEnumerable<Guid> roleIds)
+    private async Task AssertRefusedAsync(TestResult<ProblemDetails> result, Guid userId, IEnumerable<Guid> roleIds, ErrorCode? code = null)
     {
         result.Response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        result.Result.Errors.First().Code.Should().Be(ErrorCodes.ConcurrentModification.Value);
+        result.Result.Errors.First().Code.Should().Be((code ?? ErrorCodes.ConcurrentModification).Value);
         await AssertUntouchedAsync(userId, roleIds);
     }
 

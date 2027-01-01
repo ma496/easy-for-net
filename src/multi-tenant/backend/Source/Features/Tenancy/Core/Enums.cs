@@ -45,6 +45,12 @@ public enum TenantMembershipChangeOutcome
     LastTenantAdministrator,
 
     /// <summary>
+    /// A role named does not belong to the tenant, or no longer does, and nothing was persisted. The caller
+    /// reports it with <see cref="ErrorCodes.ReferencedRecordNotFound"/>.
+    /// </summary>
+    RoleNotFound,
+
+    /// <summary>
     /// Another change to the member overtook this one, and nothing was persisted. The caller reports it with
     /// <see cref="ErrorCodes.ConcurrentModification"/>.
     /// </summary>
@@ -70,8 +76,14 @@ public enum RoleReplacementOutcome
     AccountNotFound,
 
     /// <summary>
-    /// The account's roles are not the ones the caller first saw, or a role named is gone. The caller refuses
-    /// its whole change with <see cref="ErrorCodes.ConcurrentModification"/>.
+    /// A role named does not belong to the scope, or no longer does. The caller refuses its whole change with
+    /// <see cref="ErrorCodes.ReferencedRecordNotFound"/>.
+    /// </summary>
+    RoleNotFound,
+
+    /// <summary>
+    /// The account's roles are not the ones the caller first saw. The caller refuses its whole change with
+    /// <see cref="ErrorCodes.ConcurrentModification"/>.
     /// </summary>
     ChangedMeanwhile
 }

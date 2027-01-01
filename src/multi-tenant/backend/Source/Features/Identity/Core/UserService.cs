@@ -281,11 +281,16 @@ public class UserService(AppDbContext dbContext,
             .Where(role => role.TenantId == null)
             .Select(role => role.Id)
             .ToListAsync(cancellationToken);
+        if (!requestedRoleIds.IsSubsetOf(platformRoleIds))
+        {
+            return RoleReplacementOutcome.RoleNotFound;
+        }
+
         var held = await dbContext.UserRoles
             .Where(assignment => assignment.UserId == userId && platformRoleIds.Contains(assignment.RoleId))
             .ToListAsync(cancellationToken);
         var heldRoleIds = held.Select(assignment => assignment.RoleId).ToHashSet();
-        if (!heldRoleIds.SetEquals(seenRoleIds) || !requestedRoleIds.IsSubsetOf(platformRoleIds))
+        if (!heldRoleIds.SetEquals(seenRoleIds))
         {
             return RoleReplacementOutcome.ChangedMeanwhile;
         }

@@ -130,6 +130,12 @@ sealed class TenantMemberUpdateRolesEndpoint(ITenantService tenantService,
             this.ThrowError(ErrorCodes.LastTenantAdministrator);
         }
 
+        // A role named was deleted between the check above and the replacement.
+        if (outcome == TenantMembershipChangeOutcome.RoleNotFound)
+        {
+            this.ThrowError(x => x.Roles, ErrorCodes.ReferencedRecordNotFound);
+        }
+
         // Another request changed this member while this one was working. Nothing of this request was
         // persisted, and the caller is told to look again rather than left believing a set nobody ever
         // saw whole is in force.
