@@ -187,7 +187,7 @@ for (const { name, dir, mode } of SHAPES) {
       assert.equal(values.PUBLIC_URL, `https://${platformHost(values.DOMAIN, values.PLATFORM_SUBDOMAIN)}`);
       assert.equal(values.TENANT_URL_TEMPLATE, `https://{tenant}.${values.DOMAIN}`);
     } else {
-      // The generator tells the shapes apart by this line too (CreateProjectGenerator.WriteDockerEnvAsync).
+      // The generator tells the shapes apart by this line too (ProjectLayout.WriteDockerEnvAsync).
       assert.equal(values.PUBLIC_URL, `https://${values.DOMAIN}`);
       for (const variable of ["PLATFORM_SUBDOMAIN", "TENANT_URL_TEMPLATE", "TENANTS_SERVICE"]) assert.ok(!(variable in values), `${variable} is set`);
     }

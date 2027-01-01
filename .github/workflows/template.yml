@@ -1,6 +1,6 @@
 # A project generated from each template by the `dotnet efn` of the commit under test, then built and
 # tested as its owner would. Only this repository has it: a generated project gets the workflows
-# CreateProjectGenerator.CopyWorkflows names, and this is not one of them.
+# ProjectLayout.CopyWorkflows names, and this is not one of them.
 name: Generated project
 
 on:

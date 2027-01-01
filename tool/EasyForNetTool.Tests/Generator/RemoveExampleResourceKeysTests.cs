@@ -4,7 +4,7 @@ using EasyForNetTool.Generator;
 namespace EasyForNetTool.Tests.Generator;
 
 /// <summary>
-/// Unit tests for <see cref="CreateProjectGenerator.RemoveExampleResourceKeysAsync"/>.
+/// Unit tests for <see cref="ProjectLayout.RemoveExampleResourceKeysAsync"/>.
 /// </summary>
 public class RemoveExampleResourceKeysTests : IDisposable
 {
@@ -43,7 +43,7 @@ public class RemoveExampleResourceKeysTests : IDisposable
         foreach (var culture in new[] { "en", "ar" })
             await File.WriteAllTextAsync(Path.Combine(_resourcesPath, $"{culture}.json"), Resources, TestContext.Current.CancellationToken);
 
-        await CreateProjectGenerator.RemoveExampleResourceKeysAsync(_resourcesPath);
+        await ProjectLayout.RemoveExampleResourceKeysAsync(_resourcesPath);
 
         foreach (var culture in new[] { "en", "ar" })
         {
@@ -66,7 +66,7 @@ public class RemoveExampleResourceKeysTests : IDisposable
     {
         var missing = Path.Combine(_resourcesPath, "missing");
 
-        await CreateProjectGenerator.RemoveExampleResourceKeysAsync(missing);
+        await ProjectLayout.RemoveExampleResourceKeysAsync(missing);
 
         Assert.False(Directory.Exists(missing));
     }

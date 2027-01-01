@@ -1,6 +1,6 @@
 # Publishes the `dotnet efn` CLI to NuGet when a version tag is pushed, which publish-package.sh does.
 # A tag starts it whatever branch it was made on, so the job refuses one whose commit is not on main.
-# Only this repository has it: a generated project gets the workflows CreateProjectGenerator.CopyWorkflows
+# Only this repository has it: a generated project gets the workflows ProjectLayout.CopyWorkflows
 # names, and this is not one of them.
 #
 # No API key is stored. nuget.org trusts this repository, this file's name and the `nuget` environment

@@ -3,7 +3,7 @@ using EasyForNetTool.Generator;
 namespace EasyForNetTool.Tests.Generator;
 
 /// <summary>
-/// Unit tests for <see cref="CreateProjectGenerator.StripExampleRegionsAsync"/>.
+/// Unit tests for <see cref="ProjectLayout.StripExampleRegionsAsync"/>.
 /// </summary>
 public class StripExampleRegionsTests : IDisposable
 {
@@ -36,7 +36,7 @@ public class StripExampleRegionsTests : IDisposable
     {
         var path = await WriteAsync("nav-items.ts", NavItems);
 
-        await CreateProjectGenerator.StripExampleRegionsAsync(_webPath, keepExamples: false);
+        await ProjectLayout.StripExampleRegionsAsync(_webPath, keepExamples: false);
 
         Assert.Equal("""
             import { Home } from 'lucide-react'
@@ -56,7 +56,7 @@ public class StripExampleRegionsTests : IDisposable
     {
         var path = await WriteAsync("nav-items.ts", NavItems);
 
-        await CreateProjectGenerator.StripExampleRegionsAsync(_webPath, keepExamples: true);
+        await ProjectLayout.StripExampleRegionsAsync(_webPath, keepExamples: true);
 
         Assert.Equal("""
             import { Home } from 'lucide-react'
@@ -79,7 +79,7 @@ public class StripExampleRegionsTests : IDisposable
         var path = await WriteAsync(Path.Combine("styles", "tailwind.css"),
             ".a {}\r\n  /* efn:examples:start */\r\n  .table-base {}\r\n  /* efn:examples:end */\r\n.b {}\r\n");
 
-        await CreateProjectGenerator.StripExampleRegionsAsync(_webPath, keepExamples: false);
+        await ProjectLayout.StripExampleRegionsAsync(_webPath, keepExamples: false);
 
         Assert.Equal(".a {}\r\n.b {}\r\n", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
     }
@@ -94,7 +94,7 @@ public class StripExampleRegionsTests : IDisposable
         var unmarked = await WriteAsync("plain.ts", plain);
         var dependency = await WriteAsync(Path.Combine("node_modules", "pkg", "index.ts"), NavItems);
 
-        await CreateProjectGenerator.StripExampleRegionsAsync(_webPath, keepExamples: false);
+        await ProjectLayout.StripExampleRegionsAsync(_webPath, keepExamples: false);
 
         Assert.Equal(plain, await File.ReadAllTextAsync(unmarked, TestContext.Current.CancellationToken));
         Assert.Equal(NavItems, await File.ReadAllTextAsync(dependency, TestContext.Current.CancellationToken));
@@ -111,7 +111,7 @@ public class StripExampleRegionsTests : IDisposable
     {
         await WriteAsync("broken.ts", content);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => CreateProjectGenerator.StripExampleRegionsAsync(_webPath, keepExamples: false));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ProjectLayout.StripExampleRegionsAsync(_webPath, keepExamples: false));
     }
 
     private async Task<string> WriteAsync(string relativePath, string content)

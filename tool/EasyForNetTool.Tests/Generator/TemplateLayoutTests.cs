@@ -28,7 +28,7 @@ public class TemplateLayoutTests
             await File.WriteAllTextAsync(Path.Combine(target, "docker", "Caddyfile"), "shared", TestContext.Current.CancellationToken);
             await File.WriteAllTextAsync(Path.Combine(target, "kept.txt"), "kept", TestContext.Current.CancellationToken);
 
-            CreateProjectGenerator.ApplyOverlay(template, target);
+            ProjectLayout.ApplyOverlay(template, target);
 
             Assert.Equal("overlay", await File.ReadAllTextAsync(Path.Combine(target, "docker", "Caddyfile"), TestContext.Current.CancellationToken));
             Assert.Equal("added", await File.ReadAllTextAsync(Path.Combine(target, "extra.txt"), TestContext.Current.CancellationToken));
@@ -49,7 +49,7 @@ public class TemplateLayoutTests
         var dir = CreateTempDir();
         try
         {
-            CreateProjectGenerator.ApplyOverlay(Path.Combine(dir, "template"), dir);
+            ProjectLayout.ApplyOverlay(Path.Combine(dir, "template"), dir);
 
             Assert.Empty(Directory.GetFileSystemEntries(dir));
         }
@@ -74,7 +74,7 @@ public class TemplateLayoutTests
             var path = Path.Combine(dir, "agentic.config.json");
             File.Copy(CustomizeAppSettingsTests.FindTemplateFile("agentic.config.json"), path);
 
-            await CreateProjectGenerator.WriteAppsAsync(path, ProjectTemplate.Find(templateName));
+            await ProjectLayout.WriteAppsAsync(path, ProjectTemplate.Find(templateName));
 
             var text = await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken);
             using var doc = JsonDocument.Parse(text);
@@ -109,7 +109,7 @@ public class TemplateLayoutTests
             config["audit"]!["accepted"] = new JsonArray(new JsonObject { ["id"] = "GHSA-aaaa-bbbb-cccc", ["reason"] = "ours", ["expires"] = "2099-01-01" });
             await File.WriteAllTextAsync(path, config.ToJsonString(), TestContext.Current.CancellationToken);
 
-            await CreateProjectGenerator.WriteAppsAsync(path, ProjectTemplate.Find(templateName));
+            await ProjectLayout.WriteAppsAsync(path, ProjectTemplate.Find(templateName));
 
             using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
             Assert.Equal(0, doc.RootElement.GetProperty("audit").GetProperty("accepted").GetArrayLength());
@@ -130,7 +130,7 @@ public class TemplateLayoutTests
     public void Embedded_Files_Exist_For_Every_Template(string templateName)
     {
         var template = ProjectTemplate.Find(templateName);
-        var assembly = typeof(CreateProjectGenerator).Assembly;
+        var assembly = typeof(ProjectLayout).Assembly;
         var names = assembly.GetManifestResourceNames();
 
         Assert.Contains($"EasyForNetTool.{template.AgentsResource}", names);
