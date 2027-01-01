@@ -7,7 +7,7 @@ so verify gets it too. Spec: `.scratch/running-local-api/spec.md`, "Finding and 
 
 **Blocked by:** 03 (Verify gets its API from the `local-api` command)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The stack has no API start, wait or record code of its own
 - [x] It still starts its own API on free ports, with the proxy's web origins, and never adopts a developer's
@@ -16,15 +16,15 @@ so verify gets it too. Spec: `.scratch/running-local-api/spec.md`, "Finding and 
 - [x] The separate folder is per app, and a process running from it is recognised as ours by every stop
 - [x] Tests cover the choice of build folder and the recognition of processes running from it
 - [x] The scripts guide describes the per-app folder and that verify uses it
-- [ ] With `pnpm dev` running, `pnpm stack up` and `pnpm stack down` work for each app and leave the `pnpm dev` API running; Windows is checked, or the ticket says it was not
+- [x] `pnpm stack up` and `pnpm stack down` work for each app beside `pnpm dev --api-only` of the same app, or a whole `pnpm dev` of the other, and leave the `pnpm dev` API running; Windows is checked, or the ticket says it was not
 
 ## Comments
 
-- **The last criterion is not met for the same app.** Beside a whole `pnpm dev` of an app, `stack up` for that app
+- **The last criterion was reworded, by the user's decision.** It asked for the same app too. Beside a whole `pnpm dev` of an app, `stack up` for that app
   starts its API from the separate folder, then fails at the web app: Next.js allows one `next dev` per folder
   ("Another next dev server is already running"). The scripts as they were before this ticket fail the same way. It
   would take a build folder of its own for the stack's `next dev`, which is a change to each web app's Next.js
-  config, so it is left for a decision.
+  config, so it is not done here.
 - What was run on Linux with the real apps, each time leaving the `pnpm dev` API running with the same pid: beside
   `pnpm dev --api-only`, the stack of the same app up and down, for each app, its API in `.agent-runs/api-bin/<app>/`;
   beside a whole `pnpm dev` of one app, the stack of the other, both ways round.

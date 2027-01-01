@@ -6,7 +6,8 @@
  * - `startApi` and `waitForApi` are its two halves, for a caller that starts other processes in
  *   between, keeps its own ports, or started the API itself.
  * - `stopApi` stops the API recorded for an app; `stopRecorded` stops any recorded process by the
- *   same rules, the stack's web app and proxy included.
+ *   same rules, the stack's web app and proxy included. `stopTrees` is the stop itself, for a caller
+ *   that already knows the processes are its own.
  *
  * `/health` proves the checkout an API runs from, and the record in `.agent-runs/api-<port>.json`
  * proves its app, its process and the source it was started on (lib/api-freshness.mjs).
@@ -392,14 +393,7 @@ export async function stopRecorded(recorded, { waitSeconds = STOP_SECONDS } = {}
     else outcomes.set(r, ["reused", `${r.name} (pid ${r.pid}) now belongs to something else; leaving it alone.`]);
   }
 
-  for (const r of trees.keys()) killTree(r.pid);
-  const all = [...trees.values()].flat();
-  const politeSeconds = Math.min(POLITE_SECONDS, waitSeconds / 2);
-  let left = await waitForExit(all, politeSeconds);
-  if (left.length > 0) {
-    force(left, processes);
-    left = await waitForExit(left, waitSeconds - politeSeconds);
-  }
+  const left = await stopTrees([...trees.keys()].map((r) => r.pid), { processes, waitSeconds });
   for (const [r, tree] of trees) {
     const survivors = tree.filter((pid) => left.includes(pid));
     if (survivors.length === 0) {
@@ -420,6 +414,55 @@ export async function stopRecorded(recorded, { waitSeconds = STOP_SECONDS } = {}
     if (ok) r.dropRecord?.();
     return { ...r, outcome, ok, message };
   });
+}
+
+/**
+ * Stop these processes, each with everything below it, and wait until they have gone: told to stop, then
+ * forced after POLITE_SECONDS. The caller has proven that they are its own, by starting them or by finding
+ * them in `processes`. Without a listing only the processes named are told and waited for, and none is forced.
+ *
+ * @param {number[]} pids
+ * @param {{ processes?: ReturnType<typeof listProcesses>, waitSeconds?: number }} [options] `processes`: the
+ *   listing that proved them; taken now when left out
+ * @returns {Promise<number[]>} the pids still running after `waitSeconds`
+ */
+export async function stopTrees(pids, { processes = listOrNone(), waitSeconds = STOP_SECONDS } = {}) {
+  const all = new Set();
+  const told = new Set();
+  for (const root of pids) {
+    for (const pid of treeOf(root, processes)) if (pid !== process.pid) all.add(pid);
+  }
+  for (const root of pids) {
+    if (told.has(root)) continue;
+    killTree(root);
+    for (const p of processes) if (p.pid === root || p.pgid === root) told.add(p.pid);
+  }
+  // `killTree` reaches the group a process leads. One that leads none is told alone, and `dotnet watch` does
+  // not pass it on, so its API would only ever be forced. Windows has told the whole tree already.
+  if (!IS_WINDOWS) for (const pid of all) if (!told.has(pid)) tell(pid);
+
+  const politeSeconds = Math.min(POLITE_SECONDS, waitSeconds / 2);
+  const left = await waitForExit([...all], politeSeconds);
+  if (left.length === 0) return left;
+  force(left, processes);
+  return waitForExit(left, waitSeconds - politeSeconds);
+}
+
+/** Every process, or none when they cannot be listed. */
+function listOrNone() {
+  try {
+    return listProcesses();
+  } catch {
+    return [];
+  }
+}
+
+function tell(pid) {
+  try {
+    process.kill(pid, "SIGTERM");
+  } catch {
+    // Gone already.
+  }
 }
 
 const isPid = (pid) => Number.isInteger(pid) && pid > 0;

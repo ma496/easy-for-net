@@ -17,15 +17,16 @@
  * survived being stopped, since the build that follows would fail on the same lock.
  */
 import { apiBinDir, apiSourceDir, dropDeadApiRecords, listProcesses, matchApiProcesses, matchWatchHosts } from "./lib/api-process.mjs";
-import { isAlive, killTree, sleepSync } from "./lib/proc.mjs";
+import { stopTrees } from "./lib/local-api.mjs";
 import { APPS, REPO_ROOT } from "./lib/project-config.mjs";
 
 const LIST_ONLY = process.argv.includes("--list") || process.argv.includes("--help");
 
 let found;
+let processes;
 try {
   // Every app's API: a build compiles the whole solution, so any of them can hold the lock.
-  const processes = listProcesses();
+  processes = listProcesses();
   // The watch hosts first, so none of them restarts the API it supervises once that is stopped.
   const hosts = APPS.flatMap((app) => matchWatchHosts(processes, apiSourceDir(REPO_ROOT, app)));
   const apis = APPS.flatMap((app) => matchApiProcesses(processes, apiBinDir(REPO_ROOT, app)));
@@ -46,19 +47,13 @@ for (const p of found) {
 }
 if (LIST_ONLY) process.exit(0);
 
-for (const p of found) killTree(p.pid);
-
-// taskkill and SIGTERM return before the process is gone, and the file handles go with it.
-let survivors = found;
-for (let i = 0; i < 20 && survivors.length; i++) {
-  sleepSync(250);
-  survivors = survivors.filter((p) => isAlive(p.pid));
-}
+// What ignores being told to stop, as `dotnet watch` does on Linux, is forced after 5 seconds.
+const survivors = await stopTrees(found.map((p) => p.pid), { processes });
 
 dropDeadApiRecords(REPO_ROOT);
 
 if (survivors.length) {
-  console.log(`stop-api: still running: ${survivors.map((p) => p.pid).join(", ")}. Stop it by hand before building.`);
+  console.log(`stop-api: still running: ${survivors.join(", ")}. Stop it by hand before building.`);
   process.exit(1);
 }
 console.log(`stop-api: stopped ${found.length} process(es).`);

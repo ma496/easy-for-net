@@ -148,7 +148,8 @@ Fault 1 is fixed first, in the existing scripts, as its own ticket.
 
 - The stack uses the module to start, wait for and stop its API. It keeps its own ports, lock, age limit, logs,
   failure file and web origins. It still starts its own API and never adopts a developer's.
-- `pnpm dev` uses only the shared wait. Its services, port refusal, foreground output and shutdown stay its own.
+- `pnpm dev` uses only the shared wait. Its services, port refusal and foreground output stay its own;
+  what it started is stopped by the module's rule (ticket 06).
 
 ### Shipping
 
@@ -186,7 +187,8 @@ Fault 1 is fixed first, in the existing scripts, as its own ticket.
 - Reporting the app in `/health`. Two APIs of one checkout racing for the same port remain a small gap.
 - Checking two apps at the same time.
 - What the smoke check asks of an API.
-- `pnpm dev`'s handling of Docker, ports, output and shutdown.
+- `pnpm dev`'s handling of Docker, ports and output. Its shutdown was added later, as ticket 06.
+- `pnpm stack up` beside a whole `pnpm dev` of the same app: Next.js allows one `next dev` per web folder.
 - How `pnpm stop` and `pnpm stop:api` find processes.
 - Stopping an API that verify started when verify itself is interrupted.
 

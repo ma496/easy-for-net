@@ -70,7 +70,7 @@ setTimeout(() => process.exit(1), 120_000);
  * `dotnet` for the real launcher: `build` and `run` compile \`Program.cs\` to an API that serves that source and says
  * which file it runs from, and a dll is run as it stands. \`build-fails\` makes the build fail. \`watch\` runs
  * the API as \`run\` does, but ignores SIGTERM and lives on without it, as the real one does on Linux; its pid is in
- * \`watch.pid\`.
+ * \`watch.pid\`. Asked for \`/needs-restart\`, an API says that an edit takes effect only at startup.
  */
 const STUB_DOTNET = `#!/usr/bin/env node
 const { spawn } = require("node:child_process");
@@ -91,8 +91,15 @@ function build(source, out) {
 function api() {
   const port = Number(new URL(process.argv[process.argv.indexOf("--urls") + 1]).port);
   require("node:fs").appendFileSync(root + ${JSON.stringify(`/${STUB_LOG}`)}, JSON.stringify({ app: process.env.EFN_APP, port, pid: process.pid }) + "\\n");
+  if (require("node:fs").existsSync(root + "/no-answer")) {
+    console.log("starting, and will not answer");
+    return setTimeout(() => process.exit(1), 120_000);
+  }
   const body = { status: "ok", repoRoot: root, app: process.env.EFN_APP, source, from: __filename, cwd: process.cwd(), domain: process.env.Web__DefaultDomain };
-  require("node:http").createServer((_, res) => res.end(JSON.stringify(body))).listen(port, "localhost", () => console.log("listening"));
+  require("node:http").createServer((req, res) => {
+    if (req.url === "/needs-restart") console.log("EFN_HOT_RELOAD_RESTART: a stub edit");
+    res.end(JSON.stringify(body));
+  }).listen(port, "localhost", () => console.log("listening"));
   setTimeout(() => process.exit(1), 120_000);
 }
 if (verb === "build") build(dirname(rest[0]), after("-o"));

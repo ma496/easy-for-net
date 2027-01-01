@@ -38,16 +38,18 @@
  *    told to call the API as `/api` from the browser and as API_INTERNAL_URL (the API on loopback)
  *    from its own server — with each line prefixed by where it came from. When something else answers
  *    on the API's port instead (another checkout's API, another app's), it says what, stops everything
- *    and exits 1. Ctrl+C, or any one process exiting, stops them all. The containers are left running;
+ *    and exits 1. Ctrl+C, or any one process exiting, stops them all, and forces after 5 seconds what
+ *    ignores it, as `dotnet watch` does on Linux. The containers are left running;
  *    `docker compose down` stops them.
  */
 import { once } from "node:events";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeApiRecord } from "./lib/api-freshness.mjs";
 import { DEV_PORTS, describePortHolder, isPortFree, knownHolderHint, nextFreePort, readDevPorts, readWebSettings, webOriginOverrides } from "./lib/dev-ports.mjs";
 import { DEV_RUN_DIR, devRunRecordName, webEnv } from "./lib/dev-stack.mjs";
-import { waitForApi } from "./lib/local-api.mjs";
-import { hasExecutable, killTree, IS_WINDOWS, runSync, sleepSync, spawnPortable, scriptArgs } from "./lib/proc.mjs";
+import { stopTrees, waitForApi } from "./lib/local-api.mjs";
+import { hasExecutable, IS_WINDOWS, runSync, sleepSync, spawnPortable, scriptArgs } from "./lib/proc.mjs";
 import { REPO_ROOT, appArg, positiveInt, selectApp } from "./lib/project-config.mjs";
 import { linkSkills } from "./link-skills.mjs";
 
@@ -134,7 +136,8 @@ writeFileSync(RUN_RECORD, JSON.stringify({ pid: process.pid, repoRoot: REPO_ROOT
 process.on("exit", () => rmSync(RUN_RECORD, { force: true }));
 
 const children = [];
-let stopping = false;
+/** The stop in progress, once one is; it ends in this process exiting, so it never resolves. */
+let stopping = null;
 for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => stopAll(0));
 if (!WEB_ONLY) {
   children.push(
@@ -214,10 +217,17 @@ async function ensurePortsFree() {
 }
 
 function stopAll(code) {
-  if (stopping) return;
-  stopping = true;
-  for (const child of children) if (child.exitCode === null) killTree(child.pid);
-  process.exit(code);
+  stopping ??= stopChildrenAndExit(code);
+  return stopping;
+}
+
+async function stopChildrenAndExit(code) {
+  const left = await stopTrees(children.filter((c) => c.exitCode === null && c.signalCode === null).map((c) => c.pid));
+  // A launcher that was forced could not remove its own record.
+  const api = children[0];
+  if (api && !left.includes(api.pid)) removeApiRecord(REPO_ROOT, PORTS.api, api.pid);
+  if (left.length > 0) console.error(`dev: still running: ${left.join(", ")}. Stop it by hand.`);
+  process.exit(left.length > 0 ? code || 1 : code);
 }
 
 /**
@@ -228,6 +238,8 @@ function stopAll(code) {
 async function apiAnswers(api) {
   console.log(`dev: waiting for the API at http://localhost:${API_PORT}/health before starting the web app…`);
   const { outcome, reason } = await waitForApi(REPO_ROOT, { app: APP, port: PORTS.api, pid: api.pid, waitSeconds: API_WAIT_SECONDS });
+  // Ctrl+C during the wait: whatever came of it, the web app must not start.
+  if (stopping) await stopping;
   switch (outcome) {
     case "up":
       console.log("dev: the API is up; starting the web app.");
@@ -237,11 +249,12 @@ async function apiAnswers(api) {
       return;
     case "other":
       console.error(`dev: ${reason}. Stopping: stop that process, or set DEV_API_PORT to a free port in the root .env (or the environment).`);
-      stopAll(1);
+      await stopAll(1);
       return;
     case "exited":
       // start() stops everything on its exit. Windows can show a process gone before that event arrives.
       if (api.exitCode === null && api.signalCode === null) await once(api, "exit");
+      await stopAll(api.exitCode ?? 1);
   }
 }
 

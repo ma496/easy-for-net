@@ -41,7 +41,8 @@ import { readdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { backendFingerprint, removeApiRecord, writeApiRecord } from "./lib/api-freshness.mjs";
 import { devApiPort } from "./lib/dev-ports.mjs";
-import { isAlive, killTree, spawnPortable, scriptArgs, sleepSync } from "./lib/proc.mjs";
+import { stopTrees } from "./lib/local-api.mjs";
+import { spawnPortable, scriptArgs } from "./lib/proc.mjs";
 import { REPO_ROOT, appArg, selectApp } from "./lib/project-config.mjs";
 import { restartReason, watchLineEvent } from "./lib/watch-output.mjs";
 
@@ -135,15 +136,17 @@ function onLine(line) {
   }
 }
 
-/** Stop dotnet watch with the API under it, and start it again: the edit needs a fresh host. */
-function restart(reason) {
+/**
+ * Stop dotnet watch with the API under it, and start it again: the edit needs a fresh host. Both must have
+ * gone first, for the new one needs the port and the bin/ they hold.
+ */
+async function restart(reason) {
   if (restarting) return;
   restarting = true;
   console.log(`serve-api: restarting the API — hot reload applied an edit that takes effect only at startup${reason ? `: ${reason}` : ""}.`);
-  const old = child;
-  killTree(old.pid);
-  // Its port and its bin/ go with it; the new host needs both.
-  for (let i = 0; i < 40 && isAlive(old.pid); i++) sleepSync(250);
+  const left = await stopTrees([child.pid]);
+  if (stopping) process.exit(0);
+  if (left.length > 0) console.error(`serve-api: still running: ${left.join(", ")}. The API may not start beside it; stop it by hand.`);
   restarting = false;
   pending = null;
   start();

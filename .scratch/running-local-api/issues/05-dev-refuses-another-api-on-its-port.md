@@ -6,7 +6,7 @@ Spec: `.scratch/running-local-api/spec.md`, "Waiting" and "The stack and `pnpm d
 
 **Blocked by:** 03 (Verify gets its API from the `local-api` command)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] `pnpm dev` has no wait loop of its own
 - [x] When another checkout's or another app's API answers on its port, it stops everything it started, says what answered, and exits 1
@@ -15,11 +15,11 @@ Spec: `.scratch/running-local-api/spec.md`, "Waiting" and "The stack and `pnpm d
 - [x] Its services, port refusal, `dotnet watch`, `--api-only`, `--web-only` and shutdown are unchanged
 - [x] Tests cover the wait's outcomes as `pnpm dev` uses them, with a short timeout
 - [x] The scripts guide describes the refusal
-- [ ] `pnpm dev` starts each app, and Ctrl+C leaves nothing running
+- [x] `pnpm dev` starts each app, and Ctrl+C leaves nothing running
 
 ## Comments
 
-- **Not met: Ctrl+C leaves one process.** Both apps start, and Ctrl+C stops the API, the proxy and the web app, but
+- **Ctrl+C left one process; ticket 06 fixed it.** As this ticket left it: Both apps start, and Ctrl+C stops the API, the proxy and the web app, but
   `dotnet-watch.dll` (SDK 11.0.101, Linux) stays, idle and holding no port. It ignores SIGTERM, which is what
   `killTree` sends, whoever sends it; only SIGKILL ended it. It was there before this ticket: the `dev.mjs` of
   b5dcee62 left it in 3 runs of 3. `--no-watch` leaves nothing. Shutdown is out of the spec's scope and this ticket
