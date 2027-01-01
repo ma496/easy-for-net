@@ -8,12 +8,12 @@ Read `../spec.md` first: it holds the interface, the decisions and what is out o
 
 **Status:** ready-for-agent
 
-- [ ] The guard's decision and its tests live in a `screen-access` module among the shared utilities, with the same name, inputs and destinations, and no copy is left behind.
-- [ ] The three menus use the module's `canOpenScreen`, and none of them assembles the lookup itself.
-- [ ] An account without `Admin.Access` is offered no admin screen, including those no registry entry names, such as notifications. A test covers this.
-- [ ] With nobody signed in, the menus offer nothing.
-- [ ] The existing guard test cases pass with only their import changed.
-- [ ] For an account with `Admin.Access`, the sidebar, search and breadcrumbs look the same as before, checked in the browser.
-- [ ] An agreement test fails when a search entry or registered screen is missing from the menu entries, or when a menu entry is neither registered nor listed as needing no permission of its own.
-- [ ] The user-facing overlay's skills and architecture document name the module. The template-maintenance skill names any new marked example region; ticket 01 may edit the same sentence.
-- [ ] `pnpm verify --autostart` and the generator's tests pass.
+- [x] The guard's decision and its tests live in a `screen-access` module among the shared utilities, with the same name, inputs and destinations, and no copy is left behind.
+- [x] The three menus use the module's `canOpenScreen`, and none of them assembles the lookup itself.
+- [x] An account without `Admin.Access` is offered no admin screen, including those no registry entry names, such as notifications. A test covers this.
+- [x] With nobody signed in, the menus offer nothing.
+- [x] The existing guard test cases pass with only their import changed.
+- [x] For an account with `Admin.Access`, the sidebar, search and breadcrumbs look the same as before, checked in the browser.
+- [x] An agreement test fails when a search entry or registered screen is missing from the menu entries, or when a menu entry is neither registered nor listed as needing no permission of its own.
+- [x] The user-facing overlay's skills and architecture document name the module. The template-maintenance skill names any new marked example region; ticket 01 may edit the same sentence.
+- [x] `pnpm verify --autostart` and the generator's tests pass.
