@@ -121,6 +121,7 @@ abstract `<Area>TestsBase` on top of the closest of these.
 | `SwitchTenantAsync(tenantId)` | re-mints the signed-in caller's session in another tenant it belongs to |
 | `MarkAsPlatformAccountAsync(userId)` | sets `User.IsPlatform` on an account the test created |
 | `ClearAuthToken()` | test the unauthenticated path |
+| `WaitUntilBlockedByThisTestAsync(request)` | overlap two changes: open a transaction on `DbContext`, take the lock, start the request, wait here until it is held up, make the competing change, commit, then await the request |
 | `CreateAdminUserAsync(username, password)` | a fresh administrator of the default tenant (throws if it already exists) |
 
 A token holds only the account and `sid`; roles, permissions and the tenant live in the session the

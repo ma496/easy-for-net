@@ -207,6 +207,37 @@ public abstract class AppTestsBase(App app) : TestBase
     }
 
     /// <summary>
+    /// Waits until <paramref name="request"/> is held up in the database by the transaction this test has open
+    /// on <see cref="DbContext"/>, so what the test commits next lands after everything the request has read.
+    /// </summary>
+    /// <param name="request">The request expected to wait; finishing first fails the test.</param>
+    /// <remarks>
+    /// The wait is looked for from a connection of its own with no transaction open, because PostgreSQL's
+    /// activity view can stay fixed inside one. Only this test's own transaction is asked about, so tests
+    /// running beside it are never mistaken for the request.
+    /// </remarks>
+    protected async Task WaitUntilBlockedByThisTestAsync(Task request)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        DbContext.Database.CurrentTransaction.Should().NotBeNull("only an open transaction holds a lock");
+        var holder = await DbContext.Database
+            .SqlQuery<int>($"""SELECT pg_backend_pid() AS "Value" """)
+            .SingleAsync(cancellationToken);
+
+        await using var scope = App.Services.CreateAsyncScope();
+        var observer = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database;
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (!await observer
+                   .SqlQuery<bool>($"""SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND {holder} = ANY (pg_blocking_pids(pid))) AS "Value" """)
+                   .SingleAsync(cancellationToken))
+        {
+            request.IsCompleted.Should().BeFalse("the request has to wait for the lock this test holds");
+            DateTime.UtcNow.Should().BeBefore(deadline, "the request should have reached the lock by now");
+            await Task.Delay(TimeSpan.FromMilliseconds(20), cancellationToken);
+        }
+    }
+
+    /// <summary>
     /// Creates a new admin user with the specified credentials, assigning the Admin role.
     /// </summary>
     /// <exception cref="Exception">Thrown when the admin role does not exist or the user already exists.</exception>

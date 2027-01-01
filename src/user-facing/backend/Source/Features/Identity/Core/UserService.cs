@@ -26,6 +26,13 @@ public interface IUserService
     /// <returns>The created account.</returns>
     Task<User> CreateAsync(User user, string password);
 
+    /// <summary>
+    /// Saves what was changed on a loaded account, and nothing else: a column the caller left alone is not
+    /// written, so a change somebody else made to it since the account was read survives. The lockout columns
+    /// are never written from here.
+    /// </summary>
+    /// <param name="user">The account, as loaded by this unit of work and then changed.</param>
+    /// <exception cref="InvalidOperationException">The account was not loaded by this unit of work, so what changed on it is unknown.</exception>
     Task UpdateAsync(User user);
     Task DeleteAsync(Guid id);
     Task DeleteAsync(User user);
@@ -79,11 +86,16 @@ public class UserService(AppDbContext dbContext,
 
     public async Task UpdateAsync(User user)
     {
-        var entry = dbContext.Users.Update(user);
+        // Never Users.Update(user): it marks every column modified, which writes back what the row held when it
+        // was read and so undoes a password change made meanwhile. The change tracker knows what changed.
+        var entry = dbContext.Entry(user);
+        if (entry.State == EntityState.Detached)
+        {
+            throw new InvalidOperationException("An account is updated through the context it was loaded by.");
+        }
 
-        // Update marks every column modified, and the lockout columns change under a loaded row whenever
-        // the account signs in: writing them back from here could restore a count or lift a lockout. They
-        // are written in SQL alone (IAccountLockoutService), never through this method.
+        // The lockout columns are written in SQL alone (IAccountLockoutService), so that concurrent sign-ins
+        // all count: a value set on the loaded row is not saved.
         entry.Property(u => u.AccessFailedCount).IsModified = false;
         entry.Property(u => u.LockoutEnd).IsModified = false;
         entry.Property(u => u.ConsecutiveLockouts).IsModified = false;
