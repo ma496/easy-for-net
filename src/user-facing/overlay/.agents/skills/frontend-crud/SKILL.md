@@ -318,8 +318,9 @@ The **update** form additionally loads the row and guards the render order:
 `t('error.server.userNotFound') || 'User not found'` (each centred, in `FormState` where the form uses `form-layout`),
 and only then the form, with `initialValues` taken from the
 fetched row. A lazy select there takes `selectedItemIds={userData.roles}` so the already-chosen
-options are fetched and labelled. The id travels in the path, so the payload is
-`{ ...values, id: userId }` and read-only fields shown in the form are stripped before sending.
+options are fetched and labelled. When only some options fit (active users, say), either lazy select takes
+the endpoint's extra fields as `filters={{ isActive: true }}`, inline; it sets paging and
+search itself. The id travels in the path, so the payload is `{ ...values, id: userId }` and read-only fields shown in the form are stripped before sending.
 
 ## Don't forget
 
