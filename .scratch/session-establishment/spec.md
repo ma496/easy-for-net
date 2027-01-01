@@ -150,7 +150,7 @@ Nothing else changes for clients except the three oddities, which are fixed, and
 
 ## Further Notes
 
-- Suggested tickets, in order: the fault; the multi-tenant issuer and its callers; the user-facing template.
+- The work is split into four tickets in `issues/`. 01 (the fault) and 02 (sign-in and tickets) can start at once; 03 needs both; 04 (user-facing) needs 03.
 - **Dependency:** the tenant membership thread is likely to touch the same contract the reissue sits on, and the same question of whether an account may act in a tenant, which renewal and the issuer's final check both ask. Whichever lands second should rebase on the first. Neither needs the other to start.
 - The case against this work was that callers differ in proof, refusal codes, stamp source and audit entries. The design answers it by leaving all four with the callers; the stamp is the one that reaches the issuer, as a value.
 - The product has no production data as of December 2026, so refresh rows need no migration. There is no schema change.
