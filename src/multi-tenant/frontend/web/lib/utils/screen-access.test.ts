@@ -119,12 +119,12 @@ const withoutPermissionRows: Row[] = [
   ['/profile', STAY, STAY, STAY, STAY, STAY],
 ]
 
-/** Each account's answer for a path, in the order of a row's columns. */
-const destinations = (accounts: typeof administrators, path: string) =>
-  [accounts.platform, accounts.platformInside, accounts.member, accounts.noTenant, accounts.lostTenant].map((state) => screenRedirect(state, path))
+/** The accounts in the order of a row's columns. */
+const columns = ({ platform, platformInside, member, noTenant, lostTenant }: typeof administrators) => [platform, platformInside, member, noTenant, lostTenant]
 
-const openings = (accounts: typeof administrators, path: string) =>
-  [accounts.platform, accounts.platformInside, accounts.member, accounts.noTenant, accounts.lostTenant].map((state) => canOpenScreen(state, path))
+const destinations = (accounts: typeof administrators, path: string) => columns(accounts).map((state) => screenRedirect(state, path))
+
+const openings = (accounts: typeof administrators, path: string) => columns(accounts).map((state) => canOpenScreen(state, path))
 
 describe('screenRedirect', () => {
   it.each(administratorRows)('sends each kind of administrator from %s to the right place', (path, ...expected) => {
