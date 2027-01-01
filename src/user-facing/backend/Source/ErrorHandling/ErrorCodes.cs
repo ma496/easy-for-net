@@ -14,6 +14,7 @@ public static class ErrorCodes
     public static readonly ErrorCode ReferencedRecordNotFound = new("referencedRecordNotFound");
     public static readonly ErrorCode InvalidValueProvided = new("invalidValueProvided");
     public static readonly ErrorCode DatabaseError = new("databaseError");
+    public static readonly ErrorCode ConcurrentModification = new("concurrentModification");
     public static readonly ErrorCode AuthenticationRequired = new("authenticationRequired");
     public static readonly ErrorCode PermissionDenied = new("permissionDenied");
     public static readonly ErrorCode InvalidCurrentPassword = new("invalidCurrentPassword");

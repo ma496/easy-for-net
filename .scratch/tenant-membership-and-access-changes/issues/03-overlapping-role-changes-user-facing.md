@@ -4,17 +4,17 @@
 
 **Blocked by:** 01 (An account save no longer undoes a password change)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Two overlapping saves of one account's roles never store a mixture: the later is refused, stores nothing (name and active state included) and ends no session. The test fails before the fix.
-- [ ] The same holds when the other change removed a role this save keeps or also removes, or added a role this save also adds.
-- [ ] The roles are compared, and the difference worked out, under a lock on the account's row.
-- [ ] The error code exists and is answered in the caller's language; the text already ships in every language.
-- [ ] Any optimistic concurrency failure reaching the global exception handling answers 400 `concurrentModification`. Updating an account deleted meanwhile does not answer 500.
-- [ ] The user endpoints still require at least one role.
-- [ ] The unused operation that removes one role from an account is gone.
-- [ ] No migration is added.
-- [ ] `pnpm verify --autostart` passes.
+- [x] Two overlapping saves of one account's roles never store a mixture: the later is refused, stores nothing (name and active state included) and ends no session. The test fails before the fix.
+- [x] The same holds when the other change removed a role this save keeps or also removes, or added a role this save also adds.
+- [x] The roles are compared, and the difference worked out, under a lock on the account's row.
+- [x] The error code exists and is answered in the caller's language; the text already ships in every language.
+- [x] Any optimistic concurrency failure reaching the global exception handling answers 400 `concurrentModification`. Updating an account deleted meanwhile does not answer 500.
+- [x] The user endpoints still require at least one role.
+- [x] The unused operation that removes one role from an account is gone.
+- [x] No migration is added.
+- [x] `pnpm verify --autostart` passes.
 
 ## Notes
 

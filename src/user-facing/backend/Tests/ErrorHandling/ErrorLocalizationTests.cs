@@ -1,4 +1,6 @@
 using System.Net.Http.Headers;
+using Backend.Features.Identity.Core;
+using Backend.Features.Identity.Core.Entities;
 using Backend.Features.Identity.Endpoints.Users;
 using Backend.Features.Localization.Core;
 using Backend.Tests.Features.Localization;
@@ -54,6 +56,37 @@ public class ErrorLocalizationTests(App app) : LocalizationTestsBase(app)
         error.Reason.Should().Be(ResourceStore.GetResources("ar")!["error.server.usernameAlreadyExists"],
             "the request named Arabic, and the code has a resource key for it");
         refusal.Detail.Should().Be(error.Reason, "a single-error response mirrors its own error in `detail`");
+    }
+
+    /// <remarks>
+    /// Two deletions of one account overlap: this test's holds the account's row, so the request reads the
+    /// account, waits, and then finds nothing left to delete. Nothing in the endpoint expects that, so the
+    /// answer is the one <c>ExceptionProcessor</c> gives every optimistic concurrency failure.
+    /// </remarks>
+    [Fact]
+    public async Task An_Unhandled_Concurrency_Failure_Is_Refused_As_A_Concurrent_Modification_In_The_Requested_Culture()
+    {
+        // A project generated with -m false ships English only: the refusal itself is still worth checking there.
+        var culture = ResourceStore.ShippedCultures.Contains("ar", StringComparer.OrdinalIgnoreCase) ? "ar" : "en";
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await SetAuthTokenAsync();
+        Client.DefaultRequestHeaders.AcceptLanguage.Add(new StringWithQualityHeaderValue(culture));
+        var username = $"u{Guid.NewGuid():N}";
+        var userService = Service<IUserService>();
+        var account = await userService.CreateAsync(
+            new User { Username = username, Email = $"{username}@example.com" }, TestUsers.DefaultPassword);
+
+        await using var transaction = await DbContext.Database.BeginTransactionAsync(cancellationToken);
+        await userService.DeleteAsync(account);
+        var deletion = Client.DELETEAsync<UserDeleteEndpoint, UserDeleteRequest, ProblemDetails>(new() { Id = account.Id });
+        await WaitUntilBlockedByThisTestAsync(deletion);
+        await transaction.CommitAsync(cancellationToken);
+        var (response, refusal) = await deletion;
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var error = refusal.Errors.Should().ContainSingle().Which;
+        error.Code.Should().Be(ErrorCodes.ConcurrentModification.Value);
+        error.Reason.Should().Be(ResourceStore.GetResources(culture)!["error.server.concurrentModification"]);
     }
 
     [Fact]

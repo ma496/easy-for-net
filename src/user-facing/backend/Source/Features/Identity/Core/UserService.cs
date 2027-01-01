@@ -34,12 +34,22 @@ public interface IUserService
     /// <param name="user">The account, as loaded by this unit of work and then changed.</param>
     /// <exception cref="InvalidOperationException">The account was not loaded by this unit of work, so what changed on it is unknown.</exception>
     Task UpdateAsync(User user);
+
+    /// <summary>
+    /// Locks the account's row until the transaction in progress ends, so that changes decided by reading the
+    /// account's roles and then writing them happen one at a time. What was read before the lock may have
+    /// changed while waiting for it: read again what the decision rests on.
+    /// </summary>
+    /// <param name="id">The account to lock.</param>
+    /// <param name="cancellationToken">Token used to cancel the statement.</param>
+    /// <returns><see langword="false"/> when the account does not exist, or no longer does.</returns>
+    /// <exception cref="InvalidOperationException">No transaction is open, so the lock would protect nothing.</exception>
+    Task<bool> LockAsync(Guid id, CancellationToken cancellationToken = default);
     Task DeleteAsync(Guid id);
     Task DeleteAsync(User user);
     Task<bool> ValidatePasswordAsync(User user, string password);
 
     Task AssignRoleAsync(Guid userId, Guid roleId);
-    Task RemoveRoleAsync(Guid userId, Guid roleId);
     Task<bool> IsInRoleAsync(Guid userId, Guid roleId);
     Task<User> UpdatePasswordAsync(User user, string password);
     Task UpdateLastSigninAsync(Guid userId);
@@ -102,6 +112,21 @@ public class UserService(AppDbContext dbContext,
         await dbContext.SaveChangesAsync();
     }
 
+    /// <inheritdoc />
+    public async Task<bool> LockAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        // Outside a transaction the lock would end with the statement and protect nothing.
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("An account is locked inside a transaction.");
+        }
+
+        var locked = await dbContext.Database
+            .SqlQuery<Guid>($"""SELECT "Id" FROM identity."Users" WHERE "Id" = {id} FOR UPDATE""")
+            .ToListAsync(cancellationToken);
+        return locked.Count == 1;
+    }
+
     public async Task DeleteAsync(Guid id)
     {
         var user = await GetByIdAsync(id);
@@ -155,17 +180,6 @@ public class UserService(AppDbContext dbContext,
         var userRole = new UserRole { UserId = userId, RoleId = roleId };
         dbContext.UserRoles.Add(userRole);
         await dbContext.SaveChangesAsync();
-    }
-
-    public async Task RemoveRoleAsync(Guid userId, Guid roleId)
-    {
-        var userRole = await dbContext.UserRoles
-            .FirstOrDefaultAsync(ur => ur.UserId == userId && ur.RoleId == roleId);
-        if (userRole != null)
-        {
-            dbContext.UserRoles.Remove(userRole);
-            await dbContext.SaveChangesAsync();
-        }
     }
 
     public async Task<bool> IsInRoleAsync(Guid userId, Guid roleId)
