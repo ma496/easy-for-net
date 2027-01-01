@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Only this module clones and checks out, and the command gets the template repository through it
 - [x] Nothing after this module deletes a cached version

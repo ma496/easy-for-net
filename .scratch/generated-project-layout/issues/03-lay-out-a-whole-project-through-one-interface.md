@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 (Recover from an interrupted or failed download): both restructure the same method.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 Before changing anything, generate a default project from each template and keep both for the comparison below.
 

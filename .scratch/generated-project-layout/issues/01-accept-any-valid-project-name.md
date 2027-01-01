@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The JSON updater writes `true`, `null`, `nan`, `infinity` and digits as strings, each covered by a test
 - [x] The updater still leaves a missing property missing and untouched values as written

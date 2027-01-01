@@ -1,6 +1,6 @@
 # Separate laying out a generated project from fetching the template
 
-Status: ready-for-agent
+Status: resolved
 
 Terms (**template**, **template repository**, **generated project**, **layout**) are defined in `GLOSSARY.md`.
 

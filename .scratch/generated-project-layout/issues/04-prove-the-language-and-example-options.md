@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 (Accept any valid project name), 03 (Lay out a whole project through one interface).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] A single-language project keeps only the English resource file; the generator holds no list of other locales
 - [x] A test with a locale the generator has never heard of shows that it is removed
