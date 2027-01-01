@@ -32,14 +32,14 @@ lib/utils/upload-limit.test.ts             lib/utils/api-error-helpers.test.ts
 lib/seo/metadata.test.ts                   lib/seo/sitemap-robots.test.ts
 lib/revalidate-rule.test.ts                lib/server/api-fetch.test.ts
 lib/notifications/hub-reconnect.test.ts    components/ui/data-table/card-layout.test.ts
-components/layouts/guard-redirect.test.ts  store/slices/authSlice.test.ts
+lib/utils/screen-access.test.ts            store/slices/authSlice.test.ts
 store/middlewares/rtk-error-middleware.test.ts
 store/api/settings/settings/settings-mappers.test.ts
 styles/tokens.test.ts                      i18n/locales.test.ts
 i18n/default-texts.test.ts                 i18n/dictionary-fetch.test.ts
 i18n/resolve-locale.test.ts                i18n/locale-guard.test.ts
 i18n/translate.test.ts                     i18n/locale-routing-loop.test.ts
-allow.test.ts  auth-urls.test.ts  proxy.test.ts
+allow.test.ts  auth-urls.test.ts  proxy.test.ts  screen-declarations.test.ts
 app/[lang]/admin/seo/_components/seo-page-form-values.test.ts
 ```
 
@@ -91,10 +91,12 @@ browser:
   (`resolveSigninLanding`: the admin dashboard only for an account holding `Admin.Access`),
   `isAllowed`, `getMatchedAuthUrl` (including the "two entries match the same path" error and the
   `Admin.Access` fallback for an unlisted admin path), `isAuthRequired`/`isAnonymousUrl`,
-  `decideGuardRedirect` (no session → sign in, missing permission → `/unauthorized`), and
+  `decideGuardRedirect` (no session → sign in, missing permission → `/unauthorized`), `canOpenScreen`, and
   `proxy.test.ts` (public pages open with no cookie, `/admin` and `/account` redirect to sign-in).
   A new admin screen gets its `auth-urls.test.ts` case naming `Admin.Access` plus its own
   permission; a new area of the site gets its `proxy.test.ts` case.
+- **Agreement of the declarations**: `screen-declarations.test.ts` holds `auth-urls.ts`, `nav-items.ts` and
+  `searchable-items.ts` together; a screen needing no permission of its own is listed there.
 - **Public-cache rules**: `decideRevalidation` in `lib/revalidate-rule.ts` (an unknown tag is a bad
   request, a tag the caller lacks the permission for is forbidden) — a new revalidatable tag gets its
   cases there; `i18n/dictionary-fetch.test.ts` pins that the anonymous dictionary is cached under the
