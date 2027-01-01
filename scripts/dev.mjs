@@ -33,18 +33,22 @@
  * 3. Installs the web app's packages when node_modules is missing.
  * 4. Starts the API (serve-api.mjs --watch, Development: under `dotnet watch`, which applies an edit
  *    it can hot-apply and rebuilds and restarts the API by itself on one it cannot; `--no-watch`
- *    runs the plain `dotnet run` instead) and the proxy, waits for the API's /health to
- *    answer, then starts `next dev` on DEV_WEB_PORT — told to call the API as `/api` from the browser and
- *    as API_INTERNAL_URL (the API on loopback) from its own server — with each line prefixed by
- *    where it came from. Ctrl+C, or any one process exiting, stops them all. The containers are
- *    left running; `docker compose down` stops them.
+ *    runs the plain `dotnet run` instead) and the proxy, waits until /health proves that the API
+ *    answering is this one (lib/local-api.mjs `waitForApi`), then starts `next dev` on DEV_WEB_PORT —
+ *    told to call the API as `/api` from the browser and as API_INTERNAL_URL (the API on loopback)
+ *    from its own server — with each line prefixed by where it came from. When something else answers
+ *    on the API's port instead (another checkout's API, another app's), it says what, stops everything
+ *    and exits 1. Ctrl+C, or any one process exiting, stops them all. The containers are left running;
+ *    `docker compose down` stops them.
  */
+import { once } from "node:events";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEV_PORTS, describePortHolder, isPortFree, knownHolderHint, nextFreePort, readDevPorts, readWebSettings, webOriginOverrides } from "./lib/dev-ports.mjs";
 import { DEV_RUN_DIR, devRunRecordName, webEnv } from "./lib/dev-stack.mjs";
+import { waitForApi } from "./lib/local-api.mjs";
 import { hasExecutable, killTree, IS_WINDOWS, runSync, sleepSync, spawnPortable, scriptArgs } from "./lib/proc.mjs";
-import { REPO_ROOT, appArg, selectApp } from "./lib/project-config.mjs";
+import { REPO_ROOT, appArg, positiveInt, selectApp } from "./lib/project-config.mjs";
 import { linkSkills } from "./link-skills.mjs";
 
 const args = scriptArgs();
@@ -72,8 +76,12 @@ const PORTS = (() => {
 const API_PORT = String(PORTS.api);
 const PROXY_PORT = String(PORTS.proxy);
 const WEB_PORT = String(PORTS.web);
-/** How long the web app waits for the API to answer before starting regardless. */
-const API_WAIT_SECONDS = 600;
+/**
+ * How long the web app waits for the API to answer before starting regardless. Longer than other
+ * callers wait: a first run builds the API and migrates the database, and a build that fails is
+ * fixed while this waits. LOCAL_API_WAIT_SECONDS shortens it, for the tests.
+ */
+const API_WAIT_SECONDS = positiveInt(process.env.LOCAL_API_WAIT_SECONDS, 600, "LOCAL_API_WAIT_SECONDS");
 /**
  * The two services, each with the probe that reads its address from the connection string, the
  * Compose service and container port that serve it, and the .env variable that moves its host port.
@@ -153,7 +161,7 @@ if (!API_ONLY) {
 }
 // The web app renders its pages from the API (translations, session), so a page opened while the
 // API is still building answers "service unavailable". Start it only once the API answers.
-if (!WEB_ONLY && !API_ONLY) await waitForApi();
+if (!WEB_ONLY && !API_ONLY) await apiAnswers(children[0]);
 if (!API_ONLY) {
   children.push(
     start("web", "pnpm", ["dev"], {
@@ -213,27 +221,28 @@ function stopAll(code) {
 }
 
 /**
- * Wait until the API's /health answers, for as long as the API process lives (its exit stops
- * everything through start()). A first run builds the API and migrates the database, which can
- * take minutes, so the wait is long; past it the web app is started anyway with a warning.
+ * Wait until the API answers, and return when the web app may start: it is up, or it took longer than
+ * the wait and a warning says so. Anything else ends this run. `api` is the launcher, which lives on
+ * while `dotnet watch` rebuilds, restarts the API or waits for a failed build to be fixed.
  */
-async function waitForApi() {
-  const url = `http://localhost:${API_PORT}/health`;
-  const deadline = Date.now() + API_WAIT_SECONDS * 1000;
-  console.log(`dev: waiting for the API at ${url} before starting the web app…`);
-  while (Date.now() < deadline) {
-    try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(2000) });
-      if (res.ok) {
-        console.log("dev: the API is up; starting the web app.");
-        return;
-      }
-    } catch {
-      // Not listening yet.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+async function apiAnswers(api) {
+  console.log(`dev: waiting for the API at http://localhost:${API_PORT}/health before starting the web app…`);
+  const { outcome, reason } = await waitForApi(REPO_ROOT, { app: APP, port: PORTS.api, pid: api.pid, waitSeconds: API_WAIT_SECONDS });
+  switch (outcome) {
+    case "up":
+      console.log("dev: the API is up; starting the web app.");
+      return;
+    case "timeout":
+      console.log(`dev: warning: the API did not come up: ${reason}; starting the web app anyway.`);
+      return;
+    case "other":
+      console.error(`dev: ${reason}. Stopping: stop that process, or set DEV_API_PORT to a free port in the root .env (or the environment).`);
+      stopAll(1);
+      return;
+    case "exited":
+      // start() stops everything on its exit. Windows can show a process gone before that event arrives.
+      if (api.exitCode === null && api.signalCode === null) await once(api, "exit");
   }
-  console.log(`dev: warning: the API did not answer within ${API_WAIT_SECONDS} seconds; starting the web app anyway.`);
 }
 
 /** Start one process, prefixing every line it writes, and stop everything when it exits. */
