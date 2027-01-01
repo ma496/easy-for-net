@@ -4,16 +4,16 @@
 
 **Blocked by:** 02 (Overlapping role changes are refused whole, multi-tenant)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Two overlapping creations never share the last seat: one succeeds and the other is refused with `featureLimitExceeded`.
-- [ ] A refused creation leaves no account, membership or role behind, and its username and email address can be used again.
-- [ ] The operation opens the transaction, locks the tenant, checks the seat, runs the account creation the caller passes in, writes the membership and commits. No account type of the identity feature is named in the tenancy feature.
-- [ ] Reserving a seat is no longer on the module's interface.
-- [ ] Creating an account never writes a membership by itself, whatever scope is active.
-- [ ] An account created in platform scope joins no tenant and takes no seat.
-- [ ] Sign-up, creating a tenant and the seeder behave as before.
-- [ ] `pnpm verify --autostart` passes.
+- [x] Two overlapping creations never share the last seat: one succeeds and the other is refused with `featureLimitExceeded`.
+- [x] A refused creation leaves no account, membership or role behind, and its username and email address can be used again.
+- [x] The operation opens the transaction, locks the tenant, checks the seat, runs the account creation the caller passes in, writes the membership and commits. No account type of the identity feature is named in the tenancy feature.
+- [x] Reserving a seat is no longer on the module's interface.
+- [x] Creating an account never writes a membership by itself, whatever scope is active.
+- [x] An account created in platform scope joins no tenant and takes no seat.
+- [x] Sign-up, creating a tenant and the seeder behave as before.
+- [x] `pnpm verify --autostart` passes.
 
 ## Notes
 
