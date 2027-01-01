@@ -7,20 +7,23 @@
  * does, with no build. Nothing here depends on the host project's paths.
  */
 import { spawn, spawnSync } from "node:child_process";
+import { randomInt } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import net from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { isAlive } from "../lib/proc.mjs";
+import { listProcesses } from "../lib/api-process.mjs";
+import { isPortFree } from "../lib/dev-ports.mjs";
+import { STACK_RECORD } from "../lib/dev-stack.mjs";
+import { IS_WINDOWS, isAlive } from "../lib/proc.mjs";
 import { REPO_ROOT, config } from "../lib/project-config.mjs";
 
-/** Every stub that started, one JSON line each: what the clean-up stops and `running()` reads. */
+/** Every stub API that started, one JSON line each: what the clean-up stops and `running()` reads. */
 const STUB_LOG = ".agent-runs/stubs.jsonl";
 
 /** `/health` also names the app, which the real API does not do, so a check can say which one it reached. */
 const STUB_LAUNCHER = `
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { backendFingerprint, removeApiRecord, writeApiRecord } from "./lib/api-freshness.mjs";
 import { scriptArgs } from "./lib/proc.mjs";
@@ -35,11 +38,12 @@ writeApiRecord(REPO_ROOT, {
   fingerprint: backendFingerprint(REPO_ROOT, app), startedAt: new Date().toISOString(),
 });
 process.on("exit", () => removeApiRecord(REPO_ROOT, port, process.pid));
-for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => process.exit(0));
+// \`slow-exit\` makes it hold its port for a while after it is told to stop, as an API finishing its work does.
+for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => setTimeout(() => process.exit(0), existsSync("slow-exit") ? 1500 : 0));
 createServer((_, res) => {
   res.setHeader("content-type", "application/json");
   res.end(JSON.stringify({ status: "ok", repoRoot: REPO_ROOT, app: app.name }));
-}).listen(port, "localhost");
+}).listen(port, "localhost", () => console.log("listening"));
 // Never outlives a test run that was itself killed.
 setTimeout(() => process.exit(1), 120_000);
 `;
@@ -52,6 +56,16 @@ console.log("live check reached " + app);
 process.exit(existsSync("fail-" + app) ? 1 : 0);
 `;
 
+/** `next dev`: answers every page. */
+const STUB_NEXT = `
+const server = require("node:http").createServer((_, res) => res.end("page"));
+server.listen(Number(process.env.PORT), "localhost", () => console.log("listening"));
+setTimeout(() => process.exit(1), 120_000);
+`;
+
+/** Where a stub `next` goes, below the folder whose `node_modules` holds it. */
+const NEXT_BIN = "node_modules/next/dist/bin/next";
+
 /** A dependency that is always up, and says whose settings it was asked with. */
 const PROBE = `
 import { appendFileSync } from "node:fs";
@@ -60,17 +74,36 @@ appendFileSync(".agent-runs/probes.log", selectApp().name + "\\n");
 console.log("ready");
 `;
 
-/** A port nothing holds right now. */
-export function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
-  });
+/**
+ * Whether a process is running. One the tests started keeps its pid after it has ended, until this
+ * process has read its exit, so a pid that exists is not enough; the process listing leaves it out.
+ */
+export const isRunning = (pid) => isAlive(pid) && (IS_WINDOWS || listProcesses().some((p) => p.pid === pid));
+
+/** End a process the tests started, with its group when it leads one. */
+function killHard(pid) {
+  for (const target of IS_WINDOWS ? [pid] : [-pid, pid]) {
+    try {
+      process.kill(target, "SIGKILL");
+    } catch {
+      // Gone already, or no group of its own.
+    }
+  }
 }
+
+/**
+ * A port nothing holds right now. Below the range systems hand out to whoever asks for any port, and
+ * picked at random, so that neither a connection nor another test takes it before its user binds it.
+ */
+export async function freePort() {
+  for (;;) {
+    const port = randomInt(10_000, 32_000);
+    if (handedOut.has(port)) continue;
+    handedOut.add(port);
+    if (await isPortFree(port)) return port;
+  }
+}
+const handedOut = new Set();
 
 /** An `apps` entry of the checkout. */
 export const appEntry = (name) => ({ name, backend: `apps/${name}/backend`, web: `apps/${name}/web` });
@@ -114,13 +147,22 @@ export async function scriptCheckout(t, { apps = ["alpha", "beta"], checks } = {
       ? readFileSync(join(root, STUB_LOG), "utf8").trim().split("\n").map((line) => JSON.parse(line))
       : [];
   /** The stub APIs alive now, as `{ app, port, pid }`. */
-  const running = () => started().filter((s) => isAlive(s.pid));
+  const running = () => started().filter((s) => isRunning(s.pid));
+
+  /** Every process the tests or a stack started directly; each leads a group of its own. */
+  const spawned = new Set();
+  /** What `.agent-runs/stack.json` says now, or null. */
+  const stackRecord = () => {
+    const path = join(root, STACK_RECORD);
+    return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
+  };
+  const noteStack = () => Object.values(stackRecord()?.pids ?? {}).forEach((pid) => spawned.add(pid));
 
   const children = new Set();
-  /** Run a command from the checkout to its end. */
-  const run = (...args) =>
+  /** Run a command from the checkout to its end, with `extraEnv` on top of the clean environment. */
+  const runWith = (extraEnv, ...args) =>
     new Promise((resolve, reject) => {
-      const child = spawn(process.execPath, args, { cwd: root, env });
+      const child = spawn(process.execPath, args, { cwd: root, env: { ...env, ...extraEnv } });
       children.add(child);
       let output = "";
       for (const stream of [child.stdout, child.stderr]) stream.on("data", (d) => (output += d));
@@ -130,10 +172,17 @@ export async function scriptCheckout(t, { apps = ["alpha", "beta"], checks } = {
         resolve({ code, output });
       });
     });
+  const run = (...args) => runWith({}, ...args);
+
+  // A stack looks for ports from these up, so two tests at once do not look in the same place.
+  const stackEnv = { DEV_PROXY_PORT: String(await freePort()), DEV_WEB_PORT: String(await freePort()), DEV_API_PORT: String(await freePort()) };
 
   t.after(async () => {
     for (const child of children) child.kill("SIGKILL");
     for (const { pid } of running()) process.kill(pid, "SIGKILL");
+    // Only what was seen in this checkout's own record or spawned here; a test that records a foreign pid spawned it.
+    noteStack();
+    for (const pid of spawned) if (isRunning(pid)) killHard(pid);
     for (let i = 0; i < 50 && running().length > 0; i++) await sleep(100);
     rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
@@ -170,11 +219,43 @@ export async function scriptCheckout(t, { apps = ["alpha", "beta"], checks } = {
     write,
     git,
     run,
+    runWith,
     started,
     running,
     /** Change an app's API source, so a diff reaches it and an API started earlier is stale. */
     edit: (app) => write(sourceOf(app), `// edited ${process.hrtime.bigint()}\n`),
     verify: (...args) => run("scripts/verify.mjs", "--port", String(port), ...args),
+    /** Put a stub `next` in the `node_modules` below `dir`. */
+    addNext: (dir) => write(`${dir}/${NEXT_BIN}`, STUB_NEXT),
+    stackRecord,
+    /** Record these pids as the running stack, as `stack up` would. */
+    recordStack: (app, pids, ports = {}) =>
+      write(STACK_RECORD, JSON.stringify({ app, repoRoot: root, ports, pids, urls: [], logs: {}, startedAt: new Date().toISOString() })),
+    /** Run `stack <args>`; every process it records is stopped when the test ends. */
+    async stack(args, extraEnv = {}) {
+      noteStack();
+      const result = await runWith({ ...stackEnv, ...extraEnv }, "scripts/stack.mjs", ...args);
+      noteStack();
+      return result;
+    },
+    /** Start a node process in a group of its own, as a stack does, and wait until it prints, which a server does once it listens. */
+    async spawnNode(args, { cwd = ".", extraEnv = {} } = {}) {
+      const child = spawn(process.execPath, args, {
+        cwd: join(root, cwd),
+        env: { ...env, ...extraEnv },
+        detached: true,
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+      spawned.add(child.pid);
+      let printed = false;
+      child.stdout.on("data", () => (printed = true));
+      for (let i = 0; i < 100 && child.exitCode === null; i++) {
+        if (printed) return child.pid;
+        await sleep(100);
+      }
+      throw new Error(`node ${args.join(" ")} did not start`);
+    },
     /** The apps whose settings the dependency was probed with, in order. */
     probed: () => (existsSync(join(root, ".agent-runs/probes.log")) ? readFileSync(join(root, ".agent-runs/probes.log"), "utf8").trim().split("\n") : []),
     /** Start an app's API as a developer would, and wait until it answers. */

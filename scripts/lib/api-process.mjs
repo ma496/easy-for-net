@@ -120,7 +120,11 @@ export function recordedApiAlive(repoRoot) {
   };
 }
 
-/** Every process on the machine, as `{ pid, exe, commandLine }`. */
+/**
+ * Every running process on the machine, as `{ pid, ppid, pgid, exe, commandLine }`. Windows has no
+ * process groups, so no `pgid`. One that has exited and waits only for its parent to read its status
+ * is not running, and is left out.
+ */
 export function listProcesses() {
   if (IS_WINDOWS) {
     const res = spawnSync(
@@ -129,7 +133,7 @@ export function listProcesses() {
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        "Get-CimInstance Win32_Process | Select-Object ProcessId,ExecutablePath,CommandLine | ConvertTo-Json -Compress",
+        "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine | ConvertTo-Json -Compress",
       ],
       { encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024 },
     );
@@ -137,17 +141,18 @@ export function listProcesses() {
     const parsed = JSON.parse(res.stdout || "[]");
     return (Array.isArray(parsed) ? parsed : [parsed]).map((p) => ({
       pid: p.ProcessId,
+      ppid: p.ParentProcessId,
       exe: p.ExecutablePath ?? "",
       commandLine: p.CommandLine ?? "",
     }));
   }
-  const res = spawnSync("ps", ["-eo", "pid=,args="], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  if (res.status !== 0) throw new Error(`could not list processes: ${res.stderr || res.error?.message}`);
+  const res = spawnSync("ps", ["-ww", "-eo", "pid=,ppid=,pgid=,stat=,args="], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (res.status !== 0) throw new Error(`could not list processes: ${res.stderr || res.error?.message || `ps exited ${res.status}`}`);
   return res.stdout
     .split("\n")
-    .map((line) => line.trim().match(/^(\d+)\s+(.*)$/))
-    .filter(Boolean)
-    .map(([, pid, args]) => ({ pid: Number(pid), exe: "", commandLine: args }));
+    .map((line) => line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s*(.*)$/))
+    .filter((row) => row && !row[4].startsWith("Z"))
+    .map(([, pid, ppid, pgid, , args]) => ({ pid: Number(pid), ppid: Number(ppid), pgid: Number(pgid), exe: "", commandLine: args }));
 }
 
 /**

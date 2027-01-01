@@ -20,7 +20,8 @@
  *
  * Prints `stop-app: stopped N process(es).` when anything was stopped, and exits 1 when something
  * survived being stopped (`stop-app: still running: <pids>`), since a surviving API's bin/ lock
- * fails the next build and it keeps serving the old code.
+ * fails the next build and it keeps serving the old code. It exits 1 too when `stack down` does,
+ * and passes on what that left running.
  */
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -58,7 +59,7 @@ try {
     if (!targets.has(p.pid)) targets.set(p.pid, (p.commandLine || p.exe).slice(0, 200));
   }
 } catch (err) {
-  console.log(`stop-app: ${err.message}; only the browser-check stack can be stopped.`);
+  console.log(`stop-app: ${err.message}; so nothing can be proven to be this checkout's.`);
 }
 
 for (const [pid, what] of targets) console.log(`stop-app: ${LIST_ONLY ? "would stop" : "stopping"} pid ${pid} — ${what}`);
@@ -69,6 +70,7 @@ if (LIST_ONLY) {
 }
 
 let stopped = 0;
+let stackFailed = false;
 for (const pid of targets.keys()) {
   if (isAlive(pid)) killTree(pid);
 }
@@ -85,6 +87,11 @@ if (stackRecorded) {
   for (const [, pid] of `${stack.stdout ?? ""}`.matchAll(/stopped \S+ \(pid (\d+)\)/g)) {
     if (!targets.has(Number(pid))) stopped++;
   }
+  stackFailed = stack.status !== 0;
+  // What it says of a process it left running is the user's to act on.
+  for (const line of `${stack.stdout ?? ""}${stack.stderr ?? ""}`.split(/\r?\n/)) {
+    if (line && !/^stack: (?:stopped \S+ \(pid \d+\)|.* was no longer running)\.$/.test(line)) console.log(line);
+  }
 }
 
 // A launcher killed outright never removes its own record; nor does one whose pid was reused.
@@ -94,6 +101,10 @@ dropDeadServiceRecords(REPO_ROOT);
 if (stopped) console.log(`stop-app: stopped ${stopped} process(es).`);
 if (survivors.length) {
   console.log(`stop-app: still running: ${survivors.join(", ")}. Stop it by hand (\`pnpm stop\`) before building.`);
+  process.exit(1);
+}
+if (stackFailed) {
+  console.log("stop-app: the browser-check stack was not fully stopped.");
   process.exit(1);
 }
 if (!stopped) console.log("stop-app: nothing of this checkout was running.");

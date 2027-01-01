@@ -5,7 +5,7 @@
  *
  *   pnpm stack up [--app <name>]      # start it (or hand back the one already running) and print its URLs
  *   pnpm stack status                 # what is recorded, and whether it still answers
- *   pnpm stack down                   # stop every process it started
+ *   pnpm stack down                   # stop every process it started, and wait until they have gone
  *
  * `pnpm dev` is a developer's foreground session on fixed ports. This is the same app for a review
  * during a session, where nothing may be left running and nothing may collide with the developer's
@@ -22,6 +22,10 @@
  * - **Ready means usable.** `up` returns only once the API's /health reports this checkout (the
  *   identity check verify uses) and the proxy serves a page from next dev, so the first browser call
  *   does not meet a 502. A first `next dev` compile is slow; the wait is up to 300 s.
+ * - **Only what it started is stopped.** A recorded pid is stopped only while its command line still
+ *   shows the process recorded (lib/local-api.mjs); one that now belongs to something else is named
+ *   and left alone. `down` exits 1, and keeps the record, when a process is still running after
+ *   AGENT_STACK_STOP_SECONDS (30) or when processes cannot be listed.
  * - **A failure is written down.** When `up` cannot bring the app up it says why, exits 1, and writes
  *   `.agent-runs/stack-failure.json`, which `down` leaves in place, so a review read from code can
  *   name why there was no app to open.
@@ -37,7 +41,7 @@ import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSyn
 import http from "node:http";
 import { join } from "node:path";
 import { apiBinDir, listProcesses, matchApiProcesses, recordedApiAlive } from "./lib/api-process.mjs";
-import { backendFingerprint, freshnessVerdict, readApiRecord, removeApiRecord, writeApiRecord } from "./lib/api-freshness.mjs";
+import { backendFingerprint, freshnessVerdict, readApiRecord, writeApiRecord } from "./lib/api-freshness.mjs";
 import { apiAdoptionVerdict } from "./lib/api-identity.mjs";
 import { ensureDependencies, taskDependencies } from "./lib/dependencies.mjs";
 import { DEV_PORTS, isPortFree, nextFreePort, readDevPorts, readWebSettings, webOriginOverrides } from "./lib/dev-ports.mjs";
@@ -45,7 +49,10 @@ import {
   DEFAULT_STACK_MAX_MINUTES,
   STACK_FAILURE,
   STACK_LOCK,
+  STACK_PROCESSES,
   STACK_RECORD,
+  isStackProxy,
+  isStackWeb,
   lockVerdict,
   logTail,
   stackReuseVerdict,
@@ -53,9 +60,10 @@ import {
   webAnswered,
   webEnv,
 } from "./lib/dev-stack.mjs";
+import { STOP_SECONDS, recordedApi, stopRecorded } from "./lib/local-api.mjs";
 import { screenshotDir } from "./lib/mcp-connections.mjs";
-import { isAlive, killTree, runSync, scriptArgs, spawnPortable } from "./lib/proc.mjs";
-import { REPO_ROOT, appArg, config, positiveInt, selectApp } from "./lib/project-config.mjs";
+import { isAlive, runSync, scriptArgs, spawnPortable } from "./lib/proc.mjs";
+import { APPS, REPO_ROOT, appArg, config, positiveInt, selectApp } from "./lib/project-config.mjs";
 
 const args = scriptArgs();
 const command = args.find((a) => !a.startsWith("--") && a !== appArg(args)) ?? "status";
@@ -65,6 +73,7 @@ const RUNS = join(REPO_ROOT, ".agent-runs");
 const API_WAIT_SECONDS = 300;
 const WEB_WAIT_SECONDS = 300;
 const MAX_MINUTES = positiveInt(process.env.AGENT_STACK_MAX_MINUTES, DEFAULT_STACK_MAX_MINUTES, "AGENT_STACK_MAX_MINUTES");
+const MAX_STOP_SECONDS = positiveInt(process.env.AGENT_STACK_STOP_SECONDS, STOP_SECONDS, "AGENT_STACK_STOP_SECONDS");
 
 // A reader that stops early (`pnpm stack up | head`) closes the pipe; that is not a reason to
 // abandon a half-started stack.
@@ -76,7 +85,7 @@ switch (command) {
     await up();
     break;
   case "down":
-    down();
+    if (!(await down())) process.exitCode = 1;
     break;
   case "status":
     await status();
@@ -141,7 +150,8 @@ async function upLocked() {
   }
   if (recorded) {
     say(`replacing the recorded stack: ${fresh ? `its API is ${fresh.verdict} — ${fresh.reason}` : verdict.reason}.`);
-    down({ quiet: true });
+    // Its record is the only way to reach what would not stop, so no second stack is written over it.
+    if (!(await down({ quiet: true }))) failUp("the recorded stack could not be stopped.");
   }
   rmSync(FAILURE, { force: true });
 
@@ -153,8 +163,8 @@ async function upLocked() {
     );
   }
 
-  // A stack replaced for serving old code comes back where it was, so an address already handed out still works.
-  const ports = await pickPorts(fresh ? recorded.ports : undefined);
+  // A replaced stack comes back where it was, so an address already handed out still works.
+  const ports = await pickPorts(recorded?.ports);
   const urls = stackUrls(app.devHosts, ports.proxy);
   mkdirSync(RUNS, { recursive: true });
   const record = { app: app.name, repoRoot, ports, pids: {}, urls, logs: {}, startedAt: new Date().toISOString() };
@@ -177,7 +187,7 @@ async function upLocked() {
   };
   if (binLocked) {
     say("an API of this checkout is already running, so this stack's API is built into a folder of its own.");
-    startSeparateApi(record, app, apiEnv);
+    await startSeparateApi(record, app, apiEnv);
   } else {
     start(record, "api", "node", [join(REPO_ROOT, "scripts", "serve-api.mjs"), "--app", app.name], { cwd: REPO_ROOT, env: apiEnv });
   }
@@ -188,10 +198,10 @@ async function upLocked() {
 
   say(`waiting for the API on :${ports.api}…`);
   const api = await waitForApi(ports.api, repoRoot, () => isAlive(record.pids.api));
-  if (!api.ok) failStarted(record, `the API did not come up: ${api.reason}`, "api");
+  if (!api.ok) await failStarted(record, `the API did not come up: ${api.reason}`, "api");
 
   if (!existsSync(join(REPO_ROOT, app.web, "node_modules"))) {
-    failStarted(record, `the web app's packages are not installed — run \`pnpm install\` in ${app.web}.`);
+    await failStarted(record, `the web app's packages are not installed — run \`pnpm install\` in ${app.web}.`);
   }
   // next's own entry, started with node directly, for the reason `start` gives; `pnpm dev` only
   // when the package layout is not the one expected.
@@ -206,7 +216,7 @@ async function upLocked() {
   say(`waiting for next dev behind the proxy on :${ports.proxy}…`);
   const host = new URL(urls[0]).host;
   const web = await waitForWeb(ports.proxy, host, { web: () => isAlive(record.pids.web), proxy: () => isAlive(record.pids.proxy) });
-  if (!web.ok) failStarted(record, `the web app did not come up: ${web.reason}`, web.log ?? "web");
+  if (!web.ok) await failStarted(record, `the web app did not come up: ${web.reason}`, web.log ?? "web");
 
   say("the app is up.");
   printUrls(record);
@@ -268,7 +278,7 @@ function start(record, name, cmd, cmdArgs, { cwd, env = {} }) {
  * does not lock) and writes its output elsewhere; the host runs with the project folder as its
  * working directory, so its content root, settings and uploads are the ones `dotnet run` uses.
  */
-function startSeparateApi(record, app, env) {
+async function startSeparateApi(record, app, env) {
   const source = join(REPO_ROOT, app.backend, "Source");
   const project = readdirSync(source).find((f) => f.endsWith(".csproj"));
   if (!project) failUp(`no project file in ${source}.`);
@@ -284,7 +294,7 @@ function startSeparateApi(record, app, env) {
   });
   writeFileSync(logPath, `${build.stdout ?? ""}${build.stderr ?? ""}`);
   record.logs.api = logPath;
-  if (build.status !== 0) failStarted(record, "the API did not build", "api");
+  if (build.status !== 0) await failStarted(record, "the API did not build", "api");
   const log = openSync(logPath, "a");
   // dotnet is a real executable everywhere, so it is started directly and its pid is the host's.
   const child = spawn("dotnet", [join(out, project.replace(/\.csproj$/, ".dll")), "--urls", `http://localhost:${env.PORT}`], {
@@ -375,20 +385,38 @@ function printUrls(record) {
   console.log("Close the browser (browser_close) when the check is done, then run `pnpm stack down`.");
 }
 
-/** Stop every process the record names, and remove the record. */
-function down({ quiet = false } = {}) {
+/**
+ * Stop the recorded stack, and drop the record with every process that has gone. Returns whether it
+ * all did; what is left running stays recorded, so `down` can be run again. `quiet` keeps to what the
+ * user has to know: a process left running.
+ */
+async function down({ quiet = false } = {}) {
   const record = readJson(RECORD);
   if (!record) {
     if (!quiet) say("no stack is running.");
-    return;
+    return true;
   }
-  for (const [name, pid] of Object.entries(record.pids ?? {})) {
-    if (isAlive(pid)) killTree(pid);
-    if (!quiet) say(`stopped ${name} (pid ${pid}).`);
+  const pids = record.pids ?? {};
+  const ports = record.ports ?? {};
+  // The folder of the web app recorded; an app since taken out of the config proves nothing.
+  const webDir = APPS.find((a) => a.name === record.app)?.web;
+  const recognise = {
+    proxy: (p) => isStackProxy(p, { root: REPO_ROOT, port: ports.proxy }),
+    web: (p, processes) => Boolean(webDir) && isStackWeb(p, { root: REPO_ROOT, webDir, processes }),
+  };
+  const results = await stopRecorded(
+    STACK_PROCESSES.filter((name) => name in pids).map((name) =>
+      name === "api" ? recordedApi(REPO_ROOT, { port: ports.api, pid: pids.api }) : { name, pid: pids[name], isOurs: recognise[name] },
+    ),
+    { waitSeconds: MAX_STOP_SECONDS },
+  );
+  for (const { outcome, message } of results) {
+    if (!quiet || !["stopped", "gone"].includes(outcome)) say(message);
   }
-  // A process killed outright never removes its own API record.
-  if (Number.isInteger(record.ports?.api)) removeApiRecord(REPO_ROOT, record.ports.api, record.pids?.api);
-  rmSync(RECORD, { force: true });
+  const left = results.filter((r) => !r.ok);
+  if (left.length === 0) rmSync(RECORD, { force: true });
+  else writeFileSync(RECORD, `${JSON.stringify({ ...record, pids: Object.fromEntries(left.map((r) => [r.name, r.pid])) }, null, 2)}\n`);
+  return left.length === 0;
 }
 
 async function status() {
@@ -414,7 +442,7 @@ function failUp(reason) {
 }
 
 /** `up` failed after starting processes: say why, with the log that knows, then stop them. */
-function failStarted(record, reason, logName) {
+async function failStarted(record, reason, logName) {
   let tail = "";
   if (logName && record.logs?.[logName]) {
     try {
@@ -424,7 +452,7 @@ function failStarted(record, reason, logName) {
     }
   }
   writeFileSync(RECORD, `${JSON.stringify(record, null, 2)}\n`);
-  down({ quiet: true });
+  await down({ quiet: true });
   writeFailure(reason);
   console.error(`stack: cannot start: ${reason}`);
   if (tail) console.error(`\nThe last lines of ${record.logs[logName]}:\n${tail}`);

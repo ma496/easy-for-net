@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 
-import { isAppProcessOf, lockVerdict, logTail, stackReuseVerdict, stackUrls, webAnswered, webEnv } from "../lib/dev-stack.mjs";
+import { isAppProcessOf, isStackProxy, isStackWeb, lockVerdict, logTail, stackReuseVerdict, stackUrls, webAnswered, webEnv } from "../lib/dev-stack.mjs";
 
 const NOW = Date.parse("2026-11-23T10:00:00Z");
 const record = (overrides = {}) => ({
@@ -39,6 +39,8 @@ test("a stack is replaced when anything about it no longer holds", () => {
   assert.match(stackReuseVerdict(record({ app: "user-facing" }), opts).reason, /runs user-facing/);
   assert.match(stackReuseVerdict(record(), { ...opts, isAlive: (pid) => pid !== 12 }).reason, /no longer running/);
   assert.match(stackReuseVerdict(record({ pids: {} }), opts).reason, /no longer running/);
+  // What a `down` leaves recorded when one process would not stop.
+  assert.match(stackReuseVerdict(record({ pids: { api: 10 } }), opts).reason, /no longer running/);
   assert.match(stackReuseVerdict(record({ startedAt: "2026-11-23T09:00:00Z" }), opts).reason, /older than 30 minutes/);
   assert.match(stackReuseVerdict(record({ startedAt: "soon" }), opts).reason, /no start time/);
 });
@@ -83,4 +85,41 @@ test("isAppProcessOf matches this checkout's dev launcher, proxy, API launcher a
   // POSIX paths are case-sensitive.
   assert.equal(isAppProcessOf({ pid: 1, commandLine: "node /repo/scripts/dev-proxy.mjs" }, { root: "/repo", windows: false }), true);
   assert.equal(isAppProcessOf({ pid: 1, commandLine: "node /Repo/scripts/dev-proxy.mjs" }, { root: "/repo", windows: false }), false);
+});
+
+test("isStackProxy matches the proxy of this checkout on the recorded port only", () => {
+  const is = (commandLine, port = 3002) => isStackProxy({ pid: 1, commandLine }, { root: "/repo", port, windows: false });
+  assert.equal(is("/usr/bin/node /repo/scripts/dev-proxy.mjs --port 3002 --api 5001 --web 3003"), true);
+  // The developer's own proxy, another checkout's, a path that merely ends the same way.
+  assert.equal(is("/usr/bin/node /repo/scripts/dev-proxy.mjs --port 30020 --api 5001 --web 3003"), false);
+  assert.equal(is("/usr/bin/node /repo/scripts/dev-proxy.mjs --port 3000 --api 3002 --web 3001"), false);
+  assert.equal(is("/usr/bin/node /other/scripts/dev-proxy.mjs --port 3002 --api 5001 --web 3003"), false);
+  assert.equal(is("/usr/bin/node /backup/repo/scripts/dev-proxy.mjs --port 3002 --api 5001 --web 3003"), false);
+  assert.equal(is("vim notes.txt"), false);
+  assert.equal(isStackProxy(undefined, { root: "/repo", port: 3002 }), false);
+  const quoted = String.raw`"C:\Program Files\nodejs\node.exe" "D:\My Repo\scripts\dev-proxy.mjs" --port 3002 --api 5001 --web 3003`;
+  assert.equal(isStackProxy({ pid: 1, commandLine: quoted }, { root: String.raw`d:\my repo`, port: 3002, windows: true }), true);
+});
+
+test("isStackWeb matches next dev of the app recorded, and the pnpm dev that runs it", () => {
+  const next = "node /repo/apps/a/web/node_modules/next/dist/bin/next dev";
+  const is = (commandLine, below = []) => {
+    const p = { pid: 1, ppid: 0, commandLine };
+    return isStackWeb(p, { root: "/repo", webDir: "apps/a/web", processes: [p, ...below], windows: false });
+  };
+  assert.equal(is(next), true);
+  assert.equal(is("node /repo/node_modules/next/dist/bin/next dev"), true, "hoisted to the checkout's root");
+  assert.equal(is("node /repo/apps/b/web/node_modules/next/dist/bin/next dev"), false);
+  assert.equal(is("node /repo/apps/a/web/node_modules/next/dist/bin/next build"), false);
+  assert.equal(is("node /backup/repo/apps/a/web/node_modules/next/dist/bin/next dev"), false);
+
+  const shell = { pid: 2, ppid: 1, commandLine: "sh -c next dev" };
+  assert.equal(is("node /usr/lib/node_modules/pnpm/bin/pnpm.cjs dev", [shell, { pid: 3, ppid: 2, commandLine: next }]), true);
+  assert.equal(is("pnpm dev", [shell, { pid: 3, ppid: 2, commandLine: next.replace("/repo/", "/other/") }]), false);
+  assert.equal(is("pnpm dev", [{ pid: 3, ppid: 9, commandLine: next }]), false, "a next dev that is not below it");
+  assert.equal(is("bash", [{ pid: 3, ppid: 1, commandLine: next }]), false, "another parent of a next dev");
+
+  const cmd = { pid: 1, ppid: 0, commandLine: String.raw`C:\WINDOWS\system32\cmd.exe /d /s /c "pnpm dev"` };
+  const below = { pid: 3, ppid: 1, commandLine: String.raw`"node" "D:\Repo\apps\a\web\node_modules\.bin\..\next\dist\bin\next" dev` };
+  assert.equal(isStackWeb(cmd, { root: String.raw`d:\repo`, webDir: "apps/a/web", processes: [cmd, below], windows: true }), true);
 });
