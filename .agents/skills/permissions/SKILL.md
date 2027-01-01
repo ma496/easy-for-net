@@ -214,11 +214,12 @@ session store on every request and projected onto the request's principal as `pe
 (`ClaimConstants.Permission`) by `SessionClaims.Project`, which is what `Permissions(Allow.X)` checks.
 A grant change ends the affected sessions at once, through
 `Backend.Features.Identity.Core.Sessions.ISessionRevocationService` after the change commits:
-`ChangePermissionsEndpoint` and `RoleDeleteEndpoint` end the role holders' sessions in the role's scope,
-and `UserUpdateEndpoint` ends a user's sessions in the acting scope when their roles change. The old
-access token answers 401 and its refresh is refused. A new endpoint that changes what a role grants or
-who holds it must revoke the same way, through `RevokeNowOrLaterAsync`, which stores a job when the
-session store cannot be reached. `DataSeeder`'s startup reconciliation revokes nothing, so a
+`ChangePermissionsEndpoint` and `RoleDeleteEndpoint` end the role holders' sessions in the role's scope
+(`RevokeRoleHoldersAsync`, which looks the holders up itself), and `UserUpdateEndpoint` ends a user's
+sessions in the acting scope when their roles change. The old access token answers
+401 and its refresh is refused. A new endpoint that changes what a role grants or who holds it must
+revoke the same way, through `RevokeNowOrLaterAsync`, which stores a job when the session store cannot
+be reached. `DataSeeder`'s startup reconciliation revokes nothing, so a
 permission it adds or strips reaches a session only when that session is next replaced. The web app
 reads permissions from `/account/get-info` as `roles[].permissions[]` — the session's own — which is
 what `isAllowed` checks.

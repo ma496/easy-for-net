@@ -98,11 +98,24 @@ public interface ISessionRevocationService
     /// <param name="cancellationToken">Token used to cancel the reads and the deletes.</param>
     Task RevokeTenantsAsync(IReadOnlyCollection<Guid> tenantIds, CancellationToken cancellationToken = default);
 
-    /// <summary>Ends the sessions of several accounts in one scope - the holders of a role, say.</summary>
+    /// <summary>Ends the sessions of several accounts in one scope, leaving their sessions elsewhere alone.</summary>
     /// <param name="userIds">The accounts whose sessions are ended.</param>
     /// <param name="tenantId">The tenant, or <see langword="null"/> for platform scope.</param>
     /// <param name="cancellationToken">Token used to cancel the reads and the deletes.</param>
     Task RevokeUsersInScopeAsync(IReadOnlyCollection<Guid> userIds, Guid? tenantId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Ends the sessions of everybody who holds a role, in the role's own scope: its tenant, or platform scope for
+    /// a role of the platform. A holder's sessions elsewhere are left alone. Changing what a role grants, or
+    /// deleting it, ends sessions through this.
+    /// </summary>
+    /// <param name="roleId">The role, live or deleted: a deleted role keeps its assignments, so its holders are found.</param>
+    /// <param name="cancellationToken">Token used to cancel the reads and the deletes.</param>
+    /// <remarks>
+    /// The holders are read when this runs, so an account given the role while the change was being made is among
+    /// them, and a stored job ends the sessions of whoever holds the role by then.
+    /// </remarks>
+    Task RevokeRoleHoldersAsync(Guid roleId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Ends every session of one account except one - the session a caller changing its own password is
@@ -275,6 +288,33 @@ public sealed class SessionRevocationService(AppDbContext dbContext,
             EndLater(revokedSessionIds);
             throw;
         }
+    }
+
+    /// <inheritdoc />
+    public async Task RevokeRoleHoldersAsync(Guid roleId, CancellationToken cancellationToken = default)
+    {
+        EnsureNoOpenTransaction();
+
+        // Every filter is lifted: the role may be deleted by now, or belong to a tenant this is not acting in.
+        var role = await dbContext.Roles
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(role => role.Id == roleId)
+            .Select(role => new { role.TenantId })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (role is null)
+        {
+            return;
+        }
+
+        // Asked of the assignments alone, never through the role, whose filters would hide a deleted one's.
+        var holderIds = await dbContext.UserRoles
+            .AsNoTracking()
+            .Where(userRole => userRole.RoleId == roleId)
+            .Select(userRole => userRole.UserId)
+            .ToListAsync(cancellationToken);
+
+        await RevokeUsersInScopeAsync(holderIds, role.TenantId, cancellationToken);
     }
 
     /// <inheritdoc />

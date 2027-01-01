@@ -229,9 +229,10 @@ await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeUs
 most changes cannot be repeated to end what the outage left. Its arguments are stored with the job: pass a plain
 `List<Guid>`, and never the request's own token.
 
-`RevokeUsersAsync(holderIds, ...)` ends every holder of a role (`ChangePermissionsEndpoint`,
-`RoleDeleteEndpoint`); `RevokeUserExceptAsync(userId, currentSessionId, ...)` keeps the caller's own
-session (`ChangePasswordEndpoint`). It refuses to run inside an open transaction, so commit first.
+`RevokeRoleHoldersAsync(roleId, ...)` looks up a role's holders and ends the sessions of each
+(`ChangePermissionsEndpoint`, `RoleDeleteEndpoint`); `RevokeUserExceptAsync(userId, currentSessionId, ...)`
+keeps the caller's own session (`ChangePasswordEndpoint`). Each refuses to run
+inside an open transaction, so commit first.
 Profile fields (username, email, names) revoke nothing.
 
 ## Errors and status codes

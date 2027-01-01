@@ -137,9 +137,9 @@ public interface ITenantMembershipService
     /// another change to the member overtook it.
     /// </returns>
     /// <remarks>
-    /// The change reaches the member's live sessions on their next request, because what a session may
-    /// do is recomputed from the assignments each time rather than read from the session itself; the
-    /// member is neither signed out nor asked for credentials.
+    /// This ends no session, and a session keeps the grants it was created with. Once the change has committed,
+    /// the caller ends the member's sessions in this tenant through
+    /// <see cref="Identity.Core.Sessions.ISessionRevocationService"/>.
     /// <para>
     /// The membership row is written along with the assignments, so of two callers replacing the same
     /// member's roles at once the later one is refused instead of silently overwriting a set it never saw.
@@ -160,7 +160,8 @@ public interface ITenantMembershipService
     /// <exception cref="InvalidOperationException">No transaction is open.</exception>
     /// <remarks>
     /// When it changes the roles it saves the context, whatever else the caller has changed on it included. It
-    /// writes the membership row then, so a <see cref="ReplaceRolesAsync"/> that overlapped it is refused.
+    /// writes the membership row then, so a <see cref="ReplaceRolesAsync"/> that overlapped it is refused. It ends
+    /// no session either: the caller does, once its own change has committed.
     /// </remarks>
     Task<RoleReplacementOutcome> ReplaceRolesWithinChangeAsync(Guid tenantId, Guid userId, IReadOnlyCollection<Guid> roleIds, IReadOnlyCollection<Guid> seenRoleIds, CancellationToken cancellationToken = default);
 
@@ -180,11 +181,10 @@ public interface ITenantMembershipService
     /// removal was refused and nothing was written.
     /// </returns>
     /// <remarks>
-    /// The removed member's existing sessions lose access to this tenant on their next request, and
-    /// only to this tenant: no password is changed, no session is ended, and a session acting in
-    /// another tenant the account still belongs to is unaffected. Nothing has to be pushed to those
-    /// sessions for that to happen - what a session may do is recomputed from the membership and the
-    /// assignments on every request, and this removes both.
+    /// This ends no session, and a session keeps the tenant and the grants it was created with. Once the removal
+    /// has committed, the caller ends the member's sessions in this tenant through
+    /// <see cref="Identity.Core.Sessions.ISessionRevocationService"/>; the ones in the account's other tenants
+    /// go on working.
     /// </remarks>
     Task<TenantMembershipChangeOutcome> RemoveAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken = default);
 }

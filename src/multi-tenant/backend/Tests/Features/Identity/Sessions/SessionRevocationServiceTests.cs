@@ -1,5 +1,6 @@
 using Backend.Exceptions;
 using Backend.Features.Identity.Core;
+using Backend.Features.Identity.Core.Entities;
 using Backend.Features.Identity.Core.Sessions;
 using Backend.Tests.Fakes;
 using Hangfire;
@@ -24,7 +25,8 @@ public class SessionRevocationServiceTests(App app) : SessionRevocationTestsBase
     public async Task An_Open_Transaction_Is_Refused_And_Nothing_Is_Revoked()
     {
         var tenant = await CreateTenantAsync();
-        var account = await CreateTenantUserAsync(tenant.Id);
+        var roleId = await CreateTenantRoleAsync(tenant.Id, Allow.Role_View);
+        var account = await CreateTenantUserAsync(tenant.Id, roleId);
         var session = await SessionForAsync(account.Username, tenant.Id);
         var cancellationToken = TestContext.Current.CancellationToken;
 
@@ -38,6 +40,7 @@ public class SessionRevocationServiceTests(App app) : SessionRevocationTestsBase
                 () => Revocation.RevokeTenantAsync(tenant.Id, cancellationToken),
                 () => Revocation.RevokeUsersInScopeAsync([account.Id], tenant.Id, cancellationToken),
                 () => Revocation.RevokeUserExceptAsync(account.Id, "another-session", cancellationToken),
+                () => Revocation.RevokeRoleHoldersAsync(roleId, cancellationToken),
                 () => Revocation.RevokeTenantsAsync([tenant.Id], cancellationToken),
                 () => Revocation.RevokeNowOrLaterAsync(service => service.RevokeUserAsync(account.Id, CancellationToken.None)),
             ];
@@ -177,6 +180,87 @@ public class SessionRevocationServiceTests(App app) : SessionRevocationTestsBase
     }
 
     /// <summary>
+    /// Verifies revoking a role's holders ends their sessions in the role's tenant, whether the role is live or
+    /// deleted, and leaves a holder's session in another tenant and an account of another role working.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RevokeRoleHolders_Ends_The_Holders_Sessions_In_The_Roles_Tenant(bool deleted)
+    {
+        var tenant = await CreateTenantAsync();
+        var otherTenant = await CreateTenantAsync();
+        var roleId = await CreateTenantRoleAsync(tenant.Id, Allow.Role_View);
+        var holder = await CreateTenantUserAsync(tenant.Id, roleId);
+        var dual = await CreateDualTenantMemberAsync(tenant.Id, otherTenant.Id);
+        await TenantAuthorizationService.ReplaceTenantRoleAssignmentsAsync(tenant.Id, dual.Id, [roleId], TestContext.Current.CancellationToken);
+        var otherRoleUser = await CreateTenantUserAsync(tenant.Id, await CreateTenantRoleAsync(tenant.Id, Allow.User_View));
+        var holderSession = await SessionForAsync(holder.Username, tenant.Id);
+        var dualHere = await SessionForAsync(dual.Username, tenant.Id);
+        var dualThere = await SessionForAsync(dual.Username, otherTenant.Id);
+        var bystander = await SessionForAsync(otherRoleUser.Username, tenant.Id);
+        if (deleted)
+        {
+            await DeleteRoleAsync(roleId);
+        }
+
+        await Revocation.RevokeRoleHoldersAsync(roleId, TestContext.Current.CancellationToken);
+
+        await AssertEndedAsync(holderSession);
+        await AssertEndedAsync(dualHere);
+        await AssertAliveAsync(dualThere);
+        await AssertAliveAsync(bystander);
+    }
+
+    /// <summary>
+    /// Verifies revoking the holders of a platform role ends their sessions acting in no tenant and leaves the ones
+    /// they hold inside a tenant.
+    /// </summary>
+    [Fact]
+    public async Task RevokeRoleHolders_Of_A_Platform_Role_Ends_Only_The_Platform_Scope_Sessions()
+    {
+        var tenant = await CreateTenantAsync();
+        var account = await CreateTenantUserAsync(tenant.Id);
+        await MarkAsPlatformAccountAsync(account.Id);
+        var roleId = await CreatePlatformRoleAsync();
+        await AssignRoleAsync(account.Id, roleId);
+        var platformSession = await SessionForAsync(account.Username);
+        var tenantSession = await SessionForAsync(account.Username, tenant.Id);
+
+        await Revocation.RevokeRoleHoldersAsync(roleId, TestContext.Current.CancellationToken);
+
+        await AssertEndedAsync(platformSession);
+        await AssertAliveAsync(tenantSession);
+    }
+
+    /// <summary>
+    /// Verifies the holders are read when the operation runs: the job an outage stored also ends the session of an
+    /// account given the role after the job was stored.
+    /// </summary>
+    [Fact]
+    public async Task RevokeRoleHolders_Stored_By_An_Outage_Reads_The_Holders_When_It_Runs()
+    {
+        var tenant = await CreateTenantAsync();
+        var roleId = await CreateTenantRoleAsync(tenant.Id, Allow.Role_View);
+        var holder = await CreateTenantUserAsync(tenant.Id, roleId);
+        var later = await CreateTenantUserAsync(tenant.Id);
+        var holderSession = await SessionForAsync(holder.Username, tenant.Id);
+        var laterSession = await SessionForAsync(later.Username, tenant.Id);
+        var faults = Service<SessionStoreFaults>();
+        faults.MakeUnrevocable(holder.Id);
+
+        await Revocation.RevokeNowOrLaterAsync(service => service.RevokeRoleHoldersAsync(roleId, CancellationToken.None));
+
+        var job = StoredRevocationJobs(roleId.ToString()).Should().ContainSingle().Subject;
+        await AssignRoleAsync(later.Id, roleId);
+        faults.MakeRevocable(holder.Id);
+        await AccountMailJobs.RunAsync(App.Services, job);
+
+        await AssertEndedAsync(holderSession);
+        await AssertEndedAsync(laterSession);
+    }
+
+    /// <summary>
     /// Verifies revoking all but one session ends the account's other sessions and keeps the named one.
     /// </summary>
     [Fact]
@@ -288,5 +372,21 @@ public class SessionRevocationServiceTests(App app) : SessionRevocationTestsBase
 
         await AssertEndedAsync(platformSession);
         await AssertAliveAsync(tenantSession);
+    }
+
+    /// <summary>Deletes a role as the role screen does, which ends no session by itself.</summary>
+    private async Task DeleteRoleAsync(Guid roleId)
+    {
+        // As a request of its own, which has loaded no assignment: EF would delete the ones it tracks with the role.
+        DbContext.ChangeTracker.Clear();
+        DbContext.Roles.Remove(await DbContext.Roles.AcrossAllTenants().SingleAsync(role => role.Id == roleId, TestContext.Current.CancellationToken));
+        await DbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Gives an account a role beside the ones it holds, which ends no session by itself.</summary>
+    private async Task AssignRoleAsync(Guid userId, Guid roleId)
+    {
+        DbContext.UserRoles.Add(new UserRole { UserId = userId, RoleId = roleId });
+        await DbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 }

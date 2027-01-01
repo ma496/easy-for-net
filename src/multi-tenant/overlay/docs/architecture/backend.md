@@ -155,7 +155,7 @@ through `SettingsTestsBase`, which removes every platform row after each test.
 | A user's email change confirmed (`ConfirmEmailChangeEndpoint`) | every session of that user |
 | A caller changing their own password | every session of that user but the current one |
 | A user's roles changed (`UserUpdateEndpoint`) | that user's sessions in the scope acted in |
-| A role's permissions replaced, or the role deleted | its holders' sessions in the role's scope |
+| A role's permissions replaced, or the role deleted | its holders' sessions in the role's scope (`RevokeRoleHoldersAsync`) |
 | A member removed from a tenant, or their tenant roles replaced | that user's sessions in that tenant |
 | A tenant suspended or deleted, its edition changed, or its feature values changed | every session in that tenant |
 | A tenant's identifier changed (`TenantUpdateEndpoint`; an unchanged identifier revokes nothing) | every session in that tenant |
