@@ -14,7 +14,6 @@ namespace Backend.Features.Identity.Endpoints.Roles;
 /// </remarks>
 sealed class ChangePermissionsEndpoint(
     IRoleService roleService,
-    AppDbContext dbContext,
     ISessionRevocationService sessionRevocationService)
     : Endpoint<ChangePermissionsRequest, ChangePermissionsResponse>
 {
@@ -58,12 +57,7 @@ sealed class ChangePermissionsEndpoint(
         if (permissionsToAssign.Count > 0 || permissionsToRemove.Count > 0)
         {
             // Not cancellable: the change has committed, so the caller going away must not leave it unapplied.
-            var holderIds = await dbContext.UserRoles
-                .AsNoTracking()
-                .Where(userRole => userRole.RoleId == entity.Id)
-                .Select(userRole => userRole.UserId)
-                .ToListAsync(CancellationToken.None);
-            await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeUsersAsync(holderIds, CancellationToken.None));
+            await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeRoleHoldersAsync(entity.Id, CancellationToken.None));
         }
         await Send.ResponseAsync(
             new()

@@ -9,10 +9,10 @@ namespace Backend.Features.Identity.Core;
 /// <remarks>
 /// <para>
 /// The change is made in a transaction of its own that holds the tenants' rows locked, so two changes cannot
-/// each count on the administrator the other is taking away. A refused change is rolled back and leaves this
-/// scope's <see cref="AppDbContext"/> tracking nothing; the caller refuses the request with
-/// <see cref="ErrorCodes.LastTenantAdministrator"/>. Sessions are ended after this returns, once the
-/// change has committed.
+/// each count on the administrator the other is taking away. A refused change, or one that throws, is rolled
+/// back and leaves this scope's <see cref="AppDbContext"/> tracking nothing. For a refused one the caller
+/// refuses the request with <see cref="ErrorCodes.LastTenantAdministrator"/>. Sessions are ended after this
+/// returns, once the change has committed.
 /// </para>
 /// <para>
 /// A tenant that has no administrator already is not held to having one, a suspended tenant is held to it and a
@@ -109,26 +109,18 @@ public class TenantAdministrationGuard(AppDbContext dbContext, ITenantLock tenan
         return kept;
     }
 
-    private async Task<bool> TryChangeAsync(List<Guid> tenantIds, Func<Task> change, CancellationToken cancellationToken)
-    {
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        var before = await LockAndReadAdministratorsAsync(tenantIds, cancellationToken);
-
-        await change();
-
-        // Read back rather than worked out from the change, so what a change does to administration is known in
-        // no second place.
-        var after = await ReadAdministratorsAsync([.. before.Keys], cancellationToken);
-        if (before.Keys.Any(tenantId => !after.ContainsKey(tenantId)))
+    private Task<bool> TryChangeAsync(List<Guid> tenantIds, Func<Task> change, CancellationToken cancellationToken)
+        => dbContext.TryInTransactionAsync(async () =>
         {
-            await transaction.RollbackAsync(cancellationToken);
-            dbContext.ChangeTracker.Clear();
-            return false;
-        }
+            var before = await LockAndReadAdministratorsAsync(tenantIds, cancellationToken);
 
-        await transaction.CommitAsync(cancellationToken);
-        return true;
-    }
+            await change();
+
+            // Read back rather than worked out from the change, so what a change does to administration is known in
+            // no second place.
+            var after = await ReadAdministratorsAsync([.. before.Keys], cancellationToken);
+            return before.Keys.All(after.ContainsKey);
+        }, cancellationToken);
 
     /// <summary>
     /// The tenants the accounts are members of, not only the ones they administer: one may be made an

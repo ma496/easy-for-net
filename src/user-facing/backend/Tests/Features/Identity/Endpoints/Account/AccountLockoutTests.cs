@@ -181,9 +181,12 @@ public class AccountLockoutTests(RateLimitedApp app) : RateLimitedAppTestsBase(a
         var locked = await LockoutStateAsync(account.Id);
 
         stale.FirstName = "Renamed";
+        stale.AccessFailedCount = 2;
+        stale.LockoutEnd = null;
+        stale.ConsecutiveLockouts = 7;
         await UserService.UpdateAsync(stale);
 
-        (await LockoutStateAsync(account.Id)).Should().Be(locked, "an account update never writes the lockout columns back from the row it loaded");
+        (await LockoutStateAsync(account.Id)).Should().Be(locked, "an account update never writes the lockout columns, whatever the loaded row holds");
     }
 
     [Theory]

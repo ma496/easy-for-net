@@ -18,7 +18,6 @@ namespace Backend.Features.Identity.Endpoints.Roles;
 /// in the role's own scope, since each carries the permissions the role granted when it was minted.
 /// </remarks>
 sealed class RoleDeleteEndpoint(IRoleService roleService,
-                                AppDbContext dbContext,
                                 ITenantAdministrationGuard tenantAdministrationGuard,
                                 ISessionRevocationService sessionRevocationService) : Endpoint<RoleDeleteRequest, RoleDeleteResponse>
 {
@@ -49,14 +48,8 @@ sealed class RoleDeleteEndpoint(IRoleService roleService,
             this.ThrowError(ErrorCodes.LastTenantAdministrator);
         }
 
-        // Read once the deletion has committed, so that an account given the role meanwhile is among them; the
-        // assignments outlive the role. Not cancellable, because the change is already made.
-        var holderIds = await dbContext.UserRoles
-            .AsNoTracking()
-            .Where(userRole => userRole.RoleId == entity.Id)
-            .Select(userRole => userRole.UserId)
-            .ToListAsync(CancellationToken.None);
-        await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeUsersInScopeAsync(holderIds, entity.TenantId, CancellationToken.None));
+        // Not cancellable: the deletion has committed, so the caller going away must not leave it unapplied.
+        await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeRoleHoldersAsync(entity.Id, CancellationToken.None));
         await Send.ResponseAsync(new() { Success = true }, cancellation: cancellationToken);
     }
 }

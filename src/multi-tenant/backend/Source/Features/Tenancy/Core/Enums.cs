@@ -42,5 +42,17 @@ public enum TenantMembershipChangeOutcome
     /// refused; nothing was persisted. The caller reports it with
     /// <see cref="ErrorCodes.LastTenantAdministrator"/>.
     /// </summary>
-    LastTenantAdministrator
+    LastTenantAdministrator,
+
+    /// <summary>
+    /// A role named does not belong to the tenant, or no longer does, and nothing was persisted. The caller
+    /// reports it with <see cref="ErrorCodes.ReferencedRecordNotFound"/>.
+    /// </summary>
+    RoleNotFound,
+
+    /// <summary>
+    /// Another change to the member overtook this one, and nothing was persisted. The caller reports it with
+    /// <see cref="ErrorCodes.ConcurrentModification"/>.
+    /// </summary>
+    ChangedMeanwhile
 }

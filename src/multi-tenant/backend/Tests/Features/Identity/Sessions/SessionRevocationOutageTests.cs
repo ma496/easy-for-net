@@ -103,7 +103,7 @@ public class SessionRevocationOutageTests(App app) : SessionRevocationTestsBase(
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         (await RefreshStatusAsync(session)).Should().Be(HttpStatusCode.Unauthorized);
-        var jobs = StoredRevocationJobs([sessionId, .. owners.Select(id => id.ToString())]);
+        var jobs = StoredRevocationJobs([sessionId, roleId.ToString(), .. owners.Select(id => id.ToString())]);
         jobs.Should().NotBeEmpty();
         foreach (var job in jobs)
         {

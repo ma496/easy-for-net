@@ -13,7 +13,6 @@ namespace Backend.Features.Identity.Endpoints.Roles;
 /// account that held the role end, since each carries the permissions the role granted when it was minted.
 /// </remarks>
 sealed class RoleDeleteEndpoint(IRoleService roleService,
-                                AppDbContext dbContext,
                                 ISessionRevocationService sessionRevocationService) : Endpoint<RoleDeleteRequest, RoleDeleteResponse>
 {
     public override void Configure()
@@ -38,14 +37,8 @@ sealed class RoleDeleteEndpoint(IRoleService roleService,
         // role's name under the uniqueness constraint.
         await roleService.DeleteAsync(entity);
 
-        // Read once the deletion has committed, so that an account given the role meanwhile is among them; the
-        // assignments outlive the role. Not cancellable, because the change is already made.
-        var holderIds = await dbContext.UserRoles
-            .AsNoTracking()
-            .Where(userRole => userRole.RoleId == entity.Id)
-            .Select(userRole => userRole.UserId)
-            .ToListAsync(CancellationToken.None);
-        await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeUsersAsync(holderIds, CancellationToken.None));
+        // Not cancellable: the deletion has committed, so the caller going away must not leave it unapplied.
+        await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeRoleHoldersAsync(entity.Id, CancellationToken.None));
         await Send.ResponseAsync(new() { Success = true }, cancellation: cancellationToken);
     }
 }

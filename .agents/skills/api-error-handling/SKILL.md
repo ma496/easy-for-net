@@ -61,6 +61,7 @@ Refusals that are answered for you — do not re-implement them:
 | `featureChecker.CheckEnabledAsync(...)` → `FeatureDisabledException` | 403 `featureDisabled` (error `name` = the feature) |
 | `throw new FeatureLimitExceededException(featureName, limit)` | 403 `featureLimitExceeded` |
 | `DbUpdateException` from PostgreSQL | 400 `duplicateValue` / `duplicatePropertyValue` / `requiredFieldMissing` / `requiredPropertyFieldMissing` / `referencedRecordNotFound` / `invalidValueProvided` / `databaseError` |
+| `DbUpdateConcurrencyException` (a row changed or deleted since it was read) | 400 `concurrentModification` |
 | Body over `Payload:MaximumSize` (`ToLargePayloadProcessor`) | 413 `payloadTooLarge` |
 | A rate limit exceeded (the limiter's `OnRejected`, `Middleware/RateLimitRejection.cs`) | 429 `tooManyRequests`, with `Retry-After` in whole seconds (rounded up, at least 1) when the limiter knows the wait — the reason is the shipped text for the request's culture (no overrides, no database work per refusal) and names no number; the client counts `Retry-After` down itself |
 | Wrong content type (`UnsupportedMediaTypeResponseProcessor`) | 415, no code |

@@ -214,6 +214,22 @@ var maxFileSizeMb = await featureChecker.GetAsync(FeatureNames.FileManagement_Ma
 `IFeatureChecker` needs a tenant scope; `ExceptionProcessor` answers a disabled feature with 403
 `featureDisabled` and an exceeded limit with 403 `featureLimitExceeded`. See the `feature-management` skill.
 
+## Access changes revoke sessions
+
+An endpoint that makes an access change ends the affected sessions **after** the change has committed. The table in
+`docs/architecture/backend.md` ("An access change revokes the affected sessions at once") lists every such change and
+whose sessions it ends; read it before changing an account, a role, a membership or a tenant. The call goes through
+`ISessionRevocationService` (`Backend.Features.Identity.Core.Sessions`):
+
+```csharp
+await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeRoleHoldersAsync(entity.Id, CancellationToken.None));
+```
+
+Use the member that names whose sessions end: `RevokeUserAsync` everywhere, `RevokeUserInScopeAsync` in one tenant,
+`RevokeRoleHoldersAsync` for everybody holding a role, `RevokeTenantAsync` for a whole tenant. The arguments are
+stored with a job when the session store cannot be reached, so pass a plain `List<Guid>` and never the request's
+token. `Tests/Architect/AccessChangeRevocationTests` fails on a file that makes such a change and does not revoke.
+
 ## Errors and status codes
 
 - Business rule violations: `this.ThrowError(ErrorCodes.UsernameAlreadyExists);` or the

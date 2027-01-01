@@ -13,10 +13,17 @@ namespace Backend.Features.Identity.Endpoints.Users;
 /// invalidates are ended: deactivating the account ends every session it holds, and changing its roles
 /// ends its sessions in the scope those roles belong to - the tenant being acted in, or platform scope.
 /// A change that would leave a tenant with no tenant administrator is refused.
+/// <para>
+/// The profile, the active state and the roles are one change: when another change to the account's roles or
+/// active state overtook this one, all of it is refused with <see cref="ErrorCodes.ConcurrentModification"/>. One
+/// to its profile is kept instead, unless this request changes the same field, and the answer reports it.
+/// </para>
 /// </remarks>
 sealed class UserUpdateEndpoint(IUserService userService,
                                 AppDbContext dbContext,
                                 IUserChangeRules userChangeRules,
+                                ITenantMembershipService tenantMembershipService,
+                                ITenantAuthorizationService tenantAuthorizationService,
                                 ITenantContext tenantContext,
                                 ITenantAdministrationGuard tenantAdministrationGuard,
                                 ISessionRevocationService sessionRevocationService)
@@ -35,7 +42,6 @@ sealed class UserUpdateEndpoint(IUserService userService,
         // the tenant being acted in answers exactly as an account that does not exist does, and nothing
         // below runs against it. A platform administrator administers every account.
         var entity = await userService.TenantUsers()
-            .Include(x => x.UserRoles)
             .FirstOrDefaultAsync(x => x.Id == request.Id, cancellationToken);
         if (entity == null)
         {
@@ -50,67 +56,89 @@ sealed class UserUpdateEndpoint(IUserService userService,
             this.ThrowError(refusal);
         }
 
-        // The roles this endpoint may hand out and take away are the roles of the tenant being acted in
-        // and no others, so they are read straight through the tenant query filter rather than through
-        // IRoleService.Roles(), which widens for a platform administrator: were the two sets read from
-        // different authorities, a role could be assignable and yet impossible to unassign, and the
-        // response would report a removal that never happened. One query answers both halves, over the
-        // roles named by the request and the roles the account already holds.
+        // The roles this endpoint may hand out and take away are the ones of the scope being acted in and no
+        // others.
+        var scopeTenantId = tenantContext.CurrentTenantId;
+        var seenRoleIds = scopeTenantId is { } seenTenantId
+            ? await tenantAuthorizationService.GetTenantRoleIdsAsync(seenTenantId, entity.Id, cancellationToken)
+            : await userService.GetPlatformRoleIdsAsync(entity.Id, cancellationToken);
+        var seenIsActive = entity.IsActive;
         var requestedRoleIds = request.Roles.Distinct().ToList();
-        var assignedRoleIds = entity.UserRoles.Select(userRole => userRole.RoleId).ToList();
-        var tenantRoleIds = await dbContext.Roles
-            .AsNoTracking()
-            .Where(role => requestedRoleIds.Contains(role.Id) || assignedRoleIds.Contains(role.Id))
-            .Select(role => role.Id)
-            .ToListAsync(cancellationToken);
-
-        // A role belonging to another tenant is not found here, exactly as a role that does not exist
-        // is not, and both are refused the same way.
-        if (requestedRoleIds.Any(roleId => !tenantRoleIds.Contains(roleId)))
-        {
-            this.ThrowError(x => x.Roles, ErrorCodes.ReferencedRecordNotFound);
-        }
+        var changesRoles = !requestedRoleIds.ToHashSet().SetEquals(seenRoleIds);
 
         var requestMapper = new UserUpdateRequestMapper();
         requestMapper.Update(request, entity);
-        // update user roles based on request and already assigned roles
-        var rolesToAssign = requestedRoleIds.Where(x => entity.UserRoles.All(ur => ur.RoleId != x)).ToList();
-        foreach (var role in rolesToAssign)
-        {
-            entity.UserRoles.Add(new UserRole { RoleId = role });
-        }
-        // An assignment to a role of another tenant is left alone: administering an account from inside
-        // one tenant never strips what it holds in another.
-        var rolesToRemove = entity.UserRoles
-            .Where(x => tenantRoleIds.Contains(x.RoleId) && !requestedRoleIds.Contains(x.RoleId))
-            .ToList();
-        foreach (var role in rolesToRemove)
-        {
-            entity.UserRoles.Remove(role);
-        }
 
         // A new stamp on deactivation, so a refresh racing the revocation below is withdrawn by the stamp re-check in SessionIssuer.
-        if (!entity.IsActive)
+        if (seenIsActive && !entity.IsActive)
         {
             entity.SecurityStamp = Guid.NewGuid();
         }
 
-        // save entity to db
-        if (!await tenantAdministrationGuard.TryChangeAccountAsync(entity.Id, () => userService.UpdateAsync(entity), cancellationToken))
+        if (changesRoles)
+        {
+            userService.MarkUpdated(entity);
+        }
+
+        // The active state and the roles are compared with the ones read above only now, under the locks, so a
+        // change made in between is seen. The account is locked as well as its tenants, because activating one
+        // locks no tenant. The save that stores the roles stores the profile with them, as one audit entry.
+        var outcome = RoleReplacementOutcome.Applied;
+        var allowed = await tenantAdministrationGuard.TryChangeAccountAsync(entity.Id, async () =>
+        {
+            outcome = await userService.LockAndReadActiveStateAsync(entity.Id, cancellationToken) switch
+            {
+                null => RoleReplacementOutcome.AccountNotFound,
+                { } isActive when isActive != seenIsActive => RoleReplacementOutcome.ChangedMeanwhile,
+                _ => scopeTenantId is { } tenantId
+                    ? await tenantMembershipService.ReplaceRolesWithinChangeAsync(tenantId, entity.Id, requestedRoleIds, seenRoleIds, cancellationToken)
+                    : await userService.ReplacePlatformRolesAsync(entity.Id, requestedRoleIds, seenRoleIds, cancellationToken)
+            };
+            if (outcome == RoleReplacementOutcome.Applied)
+            {
+                await userService.UpdateAsync(entity);
+
+                // What somebody else changed meanwhile was kept, so the answer is read rather than assumed.
+                await dbContext.Entry(entity).ReloadAsync(cancellationToken);
+            }
+            else
+            {
+                // Nothing was written, and the edits above are dropped so that no later save stores them.
+                dbContext.ChangeTracker.Clear();
+            }
+        }, cancellationToken);
+
+        if (outcome == RoleReplacementOutcome.AccountNotFound)
+        {
+            await Send.NotFoundAsync(cancellationToken);
+            return;
+        }
+
+        // A role belonging to another tenant is not found, exactly as a role that does not exist, or no longer
+        // does, is not, and all are refused the same way.
+        if (outcome == RoleReplacementOutcome.RoleNotFound)
+        {
+            this.ThrowError(x => x.Roles, ErrorCodes.ReferencedRecordNotFound);
+        }
+
+        if (outcome == RoleReplacementOutcome.ChangedMeanwhile)
+        {
+            this.ThrowError(ErrorCodes.ConcurrentModification);
+        }
+
+        if (!allowed)
         {
             this.ThrowError(ErrorCodes.LastTenantAdministrator);
         }
 
         // Only after the change is saved, so a refused or failed update revokes nothing. The roles just
-        // replaced are the tenant query filter's own - the scope being acted in - so that is the scope
-        // whose sessions carry the stale grants.
+        // replaced are the ones of the scope being acted in, so its sessions carry the stale grants.
         if (!entity.IsActive)
         {
             await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeUserAsync(entity.Id, CancellationToken.None));
         }
-        else if (rolesToAssign.Count > 0 || rolesToRemove.Count > 0)
+        else if (changesRoles)
         {
-            var scopeTenantId = tenantContext.CurrentTenantId;
             await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeUserInScopeAsync(entity.Id, scopeTenantId, CancellationToken.None));
         }
 

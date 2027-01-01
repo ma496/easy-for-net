@@ -14,10 +14,10 @@ style and naming are in the `coding-conventions` skill.
 - **Queries read only what they use.** A read-only query is `AsNoTracking()` and projects with `Select`. Every
   `Skip`/`Take` follows an `OrderBy` ending on a unique column. Sortable fields are whitelisted in the validator.
 - **Errors** are `this.ThrowError(ErrorCodes.X)`: the code only, never an English message.
-- **Sessions are revoked when access changes.** An endpoint that changes what a session may do (activity,
-  credentials, roles, permissions) calls
-  `ISessionRevocationService.RevokeNowOrLaterAsync` after the change commits. A new session goes through
-  `ISessionIssuer`.
+- **Sessions are revoked when access changes.** An endpoint that makes an access change, as the table in
+  `docs/architecture/backend.md` lists them, calls `ISessionRevocationService.RevokeNowOrLaterAsync` after the
+  change commits; for a role's holders, with `RevokeRoleHoldersAsync`. `AccessChangeRevocationTests` fails on a file
+  that does not, unless it is listed there with its reason. A new session goes through `ISessionIssuer`.
 - **A resolved setting holds its secrets in plaintext**: never return, log or throw one, or pass it to a job. A
   setting naming a server to connect to is validated against internal addresses.
 - **Tests** run in parallel against one database, so a test never depends on state it did not create.
