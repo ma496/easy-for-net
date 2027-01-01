@@ -3,7 +3,6 @@ using Backend.Features.Tenancy.Core;
 using Backend.Features.Tenancy.Core.Hosting;
 using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Sessions;
-using Backend.Features.Settings.Core;
 using Microsoft.Net.Http.Headers;
 using Backend.Middleware;
 
@@ -30,7 +29,6 @@ sealed class SignInTicketRedeemEndpoint(IUserService userService,
                                         ITenantHostResolver tenantHostResolver,
                                         ISignInTicketStore signInTicketStore,
                                         ISessionIssuer sessionIssuer,
-                                        ISettingProvider settingProvider,
                                         IAuditRecorder auditRecorder) : Endpoint<SignInTicketRedeemRequest, TokenResponse>
 {
     public override void Configure()
@@ -108,33 +106,14 @@ sealed class SignInTicketRedeemEndpoint(IUserService userService,
         if (tenant.Status == TenantStatus.Suspended)
             this.ThrowError(ErrorCodes.TenantSuspended);
 
-        var generalSettings = await settingProvider.GetAsync<GeneralSettings>(tenant.Id, c);
-        if (generalSettings.IsEmailVerificationRequired && !user.IsEmailVerified)
-            this.ThrowError(ErrorCodes.EmailNotVerified);
-
-        TokenService.RecordSessionTenant(HttpContext, tenant.Id);
-
-        var session = await sessionIssuer.IssueAsync(user, tenant.Id, tenant.IdentifierNormalized, c);
-        TokenService.RecordSession(HttpContext, session, user.SecurityStamp);
-
-        var claims = SessionClaims.ForToken(user.Id, session.SessionId);
-
-        await CookieAuth.SignInAsync(u =>
-        {
-            u.Claims.AddRange(claims);
-        });
-
-        // The issuer persists the pair with the recorded tenant and session, and writes the refreshToken cookie.
-        Response = await CreateTokenWith<TokenService>(user.Id.ToString(), u =>
-        {
-            u.Claims.AddRange(claims);
-        });
+        var issued = await sessionIssuer.IssueAsync(user, new SessionScope(tenant.Id, tenant.IdentifierNormalized), cancellationToken: c);
+        Response = issued.Tokens.ToResponse();
 
         await auditRecorder.RecordAsync(AuditEvent.InSession(
             AuditAction.SignInTicketRedeemed,
             new AuditAccount(user.Id, user.Username, user.IsPlatform),
             tenant.Id,
-            SessionAuditFields.Entered(session)));
+            SessionAuditFields.Entered(issued.Session)));
     }
 
     /// <summary>

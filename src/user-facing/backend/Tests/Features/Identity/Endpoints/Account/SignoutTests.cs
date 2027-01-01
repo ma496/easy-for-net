@@ -35,4 +35,24 @@ public class SignoutTests(App app) : UsersTestsBase(app)
         stayingResponse.StatusCode.Should().Be(HttpStatusCode.OK, "signing out of one session leaves the account's others alone");
     }
 
+    /// <summary>
+    /// Verifies signing out reaches a pair whose row names no session through the refresh-token cookie, whether
+    /// or not the cookie names the account.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Signout_Revokes_The_Pair_The_Cookie_Presents(bool namesAccount)
+    {
+        var session = await SessionForAsync((await CreateUserAsync()).Username);
+        var rows = DbContext.AuthTokens.Where(token => token.UserId == session.UserId);
+        await rows.ExecuteUpdateAsync(set => set.SetProperty(token => token.SessionId, (string?)null), TestContext.Current.CancellationToken);
+        var cookie = namesAccount ? $"{session.UserId}:{session.RefreshToken}" : session.RefreshToken;
+        session.Client.DefaultRequestHeaders.Add("Cookie", $"refreshToken={Uri.EscapeDataString(cookie)}");
+
+        var (response, _) = await session.Client.POSTAsync<SignoutEndpoint, EmptyResponse>();
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await rows.AnyAsync(TestContext.Current.CancellationToken)).Should().BeFalse("the presented refresh token can renew nothing");
+    }
 }

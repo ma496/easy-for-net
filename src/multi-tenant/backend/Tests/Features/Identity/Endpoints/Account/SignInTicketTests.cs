@@ -106,6 +106,34 @@ public class SignInTicketTests(App app) : TenancyTestsBase(app)
     }
 
     /// <summary>
+    /// A redemption withdrawn because the account's access changed while its session was issued answers 401 and
+    /// sets no cookie: an auth cookie would name a session already withdrawn.
+    /// </summary>
+    [Fact]
+    public async Task A_Withdrawn_Redemption_Sets_No_Cookie()
+    {
+        var (tenant, member) = await PlatformMemberAsync();
+        var ticket = await IssueAsync(tenant, member);
+        using var tenantClient = HostClient(TenantHostingOverride.TenantHost(tenant.Identifier));
+        string? issuedSessionId = null;
+        Service<SessionStoreFaults>().AfterNextCreate(member.Id, session =>
+        {
+            issuedSessionId = session.SessionId;
+            return DbContext.Users
+                .Where(user => user.Id == member.Id)
+                .ExecuteUpdateAsync(set => set.SetProperty(user => user.SecurityStamp, Guid.NewGuid()), TestContext.Current.CancellationToken);
+        });
+
+        var (response, problem) = await tenantClient.POSTAsync<SignInTicketRedeemEndpoint, SignInTicketRedeemRequest, ProblemDetails>(new() { Ticket = ticket });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        problem.Errors.Should().ContainSingle().Which.Code.Should().Be(ErrorCodes.SessionAccessChanged.Value);
+        issuedSessionId.Should().NotBeNull("the redemption got as far as storing a session");
+        (await SessionStore.GetAsync(issuedSessionId!, TestContext.Current.CancellationToken)).Should().BeNull("it is withdrawn");
+        response.Headers.Contains("Set-Cookie").Should().BeFalse("no session stands for a cookie to name");
+    }
+
+    /// <summary>
     /// A session that outlived a credential change cannot mint a session under the new stamp: its ticket
     /// carries the stamp the session was created under, which the redemption no longer accepts.
     /// </summary>

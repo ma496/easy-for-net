@@ -35,11 +35,10 @@ sealed class SignoutEndpoint(ICurrentUserService currentUserService,
         // A pair stored before rows named their session is reached through the refresh token the browser
         // presents instead.
         if (userId.HasValue
-            && HttpContext.Request.Cookies.TryGetValue(TokenService.RefreshTokenCookieName, out var cookieValue)
+            && HttpContext.Request.Cookies.TryGetValue(RefreshTokenCookie.Name, out var cookieValue)
             && !string.IsNullOrWhiteSpace(cookieValue))
         {
-            var separatorIndex = cookieValue.IndexOf(':');
-            await authTokenService.RevokeRefreshTokenAsync(userId.Value, cookieValue[(separatorIndex + 1)..], CancellationToken.None);
+            await authTokenService.RevokeRefreshTokenAsync(userId.Value, RefreshTokenCookie.Parse(cookieValue).RefreshToken, CancellationToken.None);
         }
 
         // The session the caller is signing out of is deleted too, not only its refresh tokens: the access
@@ -51,7 +50,7 @@ sealed class SignoutEndpoint(ICurrentUserService currentUserService,
         }
 
         await CookieAuth.SignOutAsync();
-        HttpContext.Response.Cookies.Delete("refreshToken");
+        HttpContext.Response.Cookies.Delete(RefreshTokenCookie.Name);
 
         if (userId.HasValue)
         {

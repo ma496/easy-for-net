@@ -15,7 +15,7 @@ namespace Backend.Tests;
 /// </remarks>
 public abstract class UsersTestsBase(App app) : AppTestsBase(app)
 {
-    /// <summary>The route the refresh-token service registers.</summary>
+    /// <summary>The renewal endpoint's route.</summary>
     private const string RefreshRoute = "api/account/refresh-token";
 
     protected IUserService UserService => Service<IUserService>();

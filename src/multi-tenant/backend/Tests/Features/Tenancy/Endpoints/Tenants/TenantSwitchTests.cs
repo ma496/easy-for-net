@@ -92,13 +92,10 @@ public class TenantSwitchTests(App app) : SessionRevocationTestsBase(app)
             .AsNoTracking()
             .AcrossAllTenants()
             .Where(row => row.UserId == user.Id)
-            .OrderByDescending(row => row.CreatedAt)
             .ToListAsync(TestContext.Current.CancellationToken);
 
-        sessions.Should().NotBeEmpty("every session established for the account is recorded");
-        sessions[0].TenantId.Should().Be(tenantB.Id, "the newest row is the session the switch established, and the row a later refresh reads is what carries the selection forward");
-        sessions.Should().Contain(row => row.TenantId == tenantA.Id,
-            "while the session it replaced is still recorded against the tenant it was established for - this client carries no cookie, so it presents no refresh token for the switch to revoke; the client that does is covered below");
+        sessions.Should().ContainSingle("the switch revoked the pair it replaced, though this client carries no cookie")
+            .Which.TenantId.Should().Be(tenantB.Id, "the row a later refresh reads is what carries the selection forward");
     }
 
     /// <summary>
@@ -869,9 +866,9 @@ public class TenantSwitchTests(App app) : SessionRevocationTestsBase(app)
     /// do not accumulate one per switch.
     /// </summary>
     /// <remarks>
-    /// The client here carries cookies, which is what a browser does and what
-    /// <see cref="TenancyTestsBase.ClientForAsync"/> deliberately does not: the refresh token travels
-    /// in a cookie, so only a client that sends it can have the pair it names revoked.
+    /// The client here carries cookies, as a browser does and as <see cref="TenancyTestsBase.ClientForAsync"/>
+    /// deliberately does not. The pair is found by the caller's session id, so a client without cookies is
+    /// held to the same rule; the tests below cover it.
     /// </remarks>
     [Fact]
     public async Task Switching_Revokes_The_Replaced_Sessions_Stored_Pair()
@@ -916,6 +913,86 @@ public class TenantSwitchTests(App app) : SessionRevocationTestsBase(app)
 
         stored.Should().ContainSingle().Which.TenantId.Should().Be(tenantA.Id,
             "and the session that survives is the one the switch established");
+    }
+
+    /// <summary>
+    /// Verifies that a switch ends the session it replaces for a client that handles no cookies, as it does
+    /// for a browser: neither the old access token nor the old refresh token reaches the tenant left.
+    /// </summary>
+    [Fact]
+    public async Task Switching_Without_Cookies_Ends_The_Replaced_Session()
+    {
+        var (tenantA, _) = await PrepareTenantAsync();
+        var (tenantB, _) = await PrepareTenantAsync();
+        var user = await CreateDualTenantMemberAsync(tenantA.Id, tenantB.Id);
+
+        var replaced = await SessionForAsync(user.Username, tenantA.Id);
+
+        var (response, _) = await replaced.Client
+            .POSTAsync<TenantSwitchEndpoint, TenantSwitchRequest, TenantSwitchResponse>(new() { TenantId = tenantB.Id });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        await AssertEndedAsync(replaced);
+    }
+
+    /// <summary>
+    /// Verifies that leaving a tenant for platform scope ends the session it replaces for a client that
+    /// handles no cookies, its refresh token included.
+    /// </summary>
+    [Fact]
+    public async Task Exiting_Without_Cookies_Ends_The_Replaced_Session()
+    {
+        var (tenant, _) = await PrepareTenantAsync();
+        var account = await CreatePlatformAccountAsync();
+        await JoinAsync(tenant.Id, account.Id);
+
+        var replaced = await SessionForAsync(account.Username, tenant.Id);
+
+        var (response, _) = await replaced.Client.POSTAsync<TenantExitEndpoint, TenantExitResponse>();
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        await AssertEndedAsync(replaced);
+    }
+
+    /// <summary>
+    /// Verifies that a switch ends only the session it replaces: the account's session on another device
+    /// still works and still renews.
+    /// </summary>
+    [Fact]
+    public async Task Switching_Leaves_The_Accounts_Other_Sessions_Alone()
+    {
+        var (tenantA, _) = await PrepareTenantAsync();
+        var (tenantB, _) = await PrepareTenantAsync();
+        var user = await CreateDualTenantMemberAsync(tenantA.Id, tenantB.Id);
+
+        var otherDevice = await SessionForAsync(user.Username, tenantA.Id);
+        var switching = await SessionForAsync(user.Username, tenantA.Id);
+
+        var (response, _) = await switching.Client
+            .POSTAsync<TenantSwitchEndpoint, TenantSwitchRequest, TenantSwitchResponse>(new() { TenantId = tenantB.Id });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        await AssertAliveAsync(otherDevice);
+    }
+
+    /// <summary>
+    /// Verifies that leaving a tenant ends only the session it replaces: the account's session on another
+    /// device still works and still renews.
+    /// </summary>
+    [Fact]
+    public async Task Exiting_Leaves_The_Accounts_Other_Sessions_Alone()
+    {
+        var (tenant, _) = await PrepareTenantAsync();
+        var account = await CreatePlatformAccountAsync();
+        await JoinAsync(tenant.Id, account.Id);
+
+        var otherDevice = await SessionForAsync(account.Username, tenant.Id);
+        var leaving = await SessionForAsync(account.Username, tenant.Id);
+
+        var (response, _) = await leaving.Client.POSTAsync<TenantExitEndpoint, TenantExitResponse>();
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        await AssertAliveAsync(otherDevice);
     }
 
     /// <summary>

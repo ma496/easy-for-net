@@ -1,3 +1,4 @@
+using Backend.Features.Identity.Core.Sessions;
 using Backend.Features.Identity.Endpoints.Account;
 using Backend.Features.Tenancy.Core;
 using Backend.Features.Tenancy.Endpoints.Tenants;
@@ -207,7 +208,7 @@ public class TenantHostingTests(App app) : SessionRevocationTestsBase(app)
         using var signInClient = HostClient(TenantHostingOverride.TenantHost(tenant.Identifier));
         var (signInResponse, signedIn) = await SignInAsync(signInClient, member.Username);
         var cookies = signInResponse.Headers.GetValues("Set-Cookie").Select(header => header.Split(';')[0]).ToList();
-        var authCookie = cookies.Single(cookie => !cookie.StartsWith($"{TokenService.RefreshTokenCookieName}="));
+        var authCookie = cookies.Single(cookie => !cookie.StartsWith($"{RefreshTokenCookie.Name}="));
 
         // The bearer token belongs on the first tenant's host; on the second, sign-in still answers.
         using var bearerElsewhere = HostClient(otherHost);
@@ -223,7 +224,7 @@ public class TenantHostingTests(App app) : SessionRevocationTestsBase(app)
         refused.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         var cleared = refused.Headers.GetValues("Set-Cookie").Select(header => header.Split(';')[0]).ToList();
         cleared.Should().Contain($"{authCookie.Split('=')[0]}=", "the auth cookie is deleted so the browser's next request is anonymous");
-        cleared.Should().Contain($"{TokenService.RefreshTokenCookieName}=");
+        cleared.Should().Contain($"{RefreshTokenCookie.Name}=");
     }
 
     /// <summary>

@@ -89,7 +89,7 @@ sealed class UserUpdateEndpoint(IUserService userService,
             entity.UserRoles.Remove(role);
         }
 
-        // A new stamp on deactivation, so a refresh racing the revocation below is withdrawn by the stamp re-check in TokenService.
+        // A new stamp on deactivation, so a refresh racing the revocation below is withdrawn by the stamp re-check in SessionIssuer.
         if (!entity.IsActive)
         {
             entity.SecurityStamp = Guid.NewGuid();

@@ -302,7 +302,7 @@ public abstract class TenancyTestsBase(App app) : AppTestsBase(app)
     }
 
     /// <summary>
-    /// The route the refresh-token service registers. A renewal is taken with the refresh token as its
+    /// The renewal endpoint's route. A renewal is taken with the refresh token as its
     /// own credential rather than through a signed-in client, so it is addressed directly.
     /// </summary>
     private const string RefreshRoute = "api/account/refresh-token";

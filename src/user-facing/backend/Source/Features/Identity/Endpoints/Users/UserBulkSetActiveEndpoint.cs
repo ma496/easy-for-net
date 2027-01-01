@@ -38,7 +38,7 @@ sealed class UserBulkSetActiveEndpoint(AppDbContext dbContext,
         {
             user.IsActive = isActive;
 
-            // A new stamp on deactivation, so a refresh racing the revocation below is withdrawn by the stamp re-check in TokenService.
+            // A new stamp on deactivation, so a refresh racing the revocation below is withdrawn by the stamp re-check in SessionIssuer.
             if (!isActive)
             {
                 user.SecurityStamp = Guid.NewGuid();
