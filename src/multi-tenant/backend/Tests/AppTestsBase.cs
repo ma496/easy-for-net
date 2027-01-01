@@ -334,6 +334,8 @@ public abstract class AppTestsBase(App app) : TestBase
                 Username = username,
                 Email = $"{username}@example.com"
             }, password);
+            DbContext.TenantMemberships.Add(new() { UserId = user.Id });
+            await DbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
             user.NormalizeProperties();
             // Assign admin role to the user
             var adminRole = await roleService.GetByNameAsync("Admin");

@@ -147,11 +147,10 @@ tenant it acts for explicitly with
 **Limits on a count** — accounts, projects, anything a tenant accumulates — are a read followed by a
 write, so two concurrent requests can both see room for one more. Check the limit while holding a lock
 on the tenant, inside the transaction that writes the new row. `Identity.MaxUserCount` shows how:
-`TenantMembershipService.AddAsync` checks it under the tenant lock, and a write path outside that
-service calls `ITenantMembershipService.ReserveSeatAsync` inside its own transaction
-(`UserCreateEndpoint`). If the web app should show the limit before the user hits it, have one method
-compute both the count and the limit, as `ITenantMembershipService.GetSeatsAsync` does (`TenantSeats`
-with `Used`, `Limit`, `IsFull`), and use it in the guard and in the endpoint the web app reads
+`TenantMembershipService` checks it under the tenant lock, for an account that exists (`AddAsync`) and for
+a new one (`AddNewAccountAsync`, which `UserCreateEndpoint` calls). If the web app should show the limit before the user hits it, have one
+method compute both the count and the limit, as `ITenantMembershipService.GetSeatsAsync` does
+(`TenantSeats` with `Used`, `Limit`, `IsFull`), and use it in the guard and in the endpoint the web app reads
 (`GET /users/seats`, `GET /tenants/{tenantId}/members/seats`), so the UI and the API cannot disagree.
 
 **On the web app**, `useFeature(FeatureNames.X)` (`hooks/use-feature.ts`) reports
