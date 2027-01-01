@@ -202,11 +202,12 @@ names out of them — they address the solution by globbing the root `*.slnx` an
 
 ## Locale filtering
 
-Translations ship as the API's resource files, so without multi-language the generator deletes
-`{ur,zh,ar,hi,es,fr,ru}.json` from the generated `src/backend/Source/Features/Localization/Core/Resources` and
-regex-rewrites one literal to English only: `locales: [...]` in `i18n/config.ts`. Changing the shape
-of that literal makes the regex miss silently (and `i18n/locales.test.ts` then fails in the generated
-project); adding or removing a shipped language means updating the generator's list too.
+Translations ship as the API's resource files, so without multi-language the generator
+(`KeepOnlyEnglishAsync`) deletes every `.json` but `en.json` from the generated
+`src/backend/Source/Features/Localization/Core/Resources`, and rewrites `locales: [...]` in the web app's
+`i18n/config.ts` to English only. It holds no list of the others, so adding or removing a shipped language
+needs no change there. When that literal is not found, because the file moved or its shape changed, generation
+fails with a message naming the file: change `_webLocales` in `ProjectLayout.cs` with it.
 `LanguageCatalog` is left whole — an entry with no resource file is harmless.
 
 `-m`/`--multilanguage` takes a value: `-m true` keeps every language, `-m false` (the default) is
@@ -290,12 +291,17 @@ The tool tests cover argument parsing, the string helpers, and the generator at 
 
 - **`ProjectLayoutTests`** lays out a whole project from each real template and checks rules every project
   keeps: the files it has and must not have, no template name or example marker left, the same locales in the
-  API and the web app, no example page or key, the same ports everywhere, both projects in the solution file,
-  and the project's own agent-setup, guard and conventions tests (skipped without Node). `LaidOutProjects` makes
-  each layout once and shares it: to test another combination of options or ports, add an entry to its `Layouts`
-  and every rule runs over it. The source is this working tree as Git lists it (`WorkingTree`), so uncommitted
+  API and the web app, the example pages, entries and keys exactly when asked for, the same ports everywhere,
+  both projects in the solution file, and the project's own agent-setup, guard and conventions tests (skipped
+  without Node). Each template is laid out with the default options, and with `-m true -e true` on ports that
+  are not the defaults; the user-facing one of those is named `true`, a name JSON could take for a boolean.
+  `LaidOutProjects` makes each layout once and shares it: to test another combination, add an entry to its
+  `Layouts` and every rule runs over it, but each costs seconds, so change an existing one where that proves
+  as much. The source is this working tree as Git lists it (`WorkingTree`), so uncommitted
   template edits are tested and ignored files, which hold secrets, are never read. A name that must stay
   goes in `NameExceptions`, with the exact text allowed.
+- **`SingleLanguageLayoutTests`** lays out a changed copy of a template, without most of its C# to be quick: a
+  locale the generator has never heard of is removed, and a missing web locale list fails.
 - **`TemplateCacheTests`** runs the cache against a small local git repository, without the network.
 
 The tests of single rewrites (`CustomizeAppSettingsAsync`, `WriteDockerEnvAsync`, `StripExampleRegionsAsync`,
@@ -314,7 +320,9 @@ the cache for 0.0.0 from the commit under test, runs the command with the defaul
 project's first commit, builds it from the solution file layout wrote, adds the `Initial` migration, runs the backend tests against the
 PostgreSQL of the project's own `docker-compose.yml`, and type-checks and builds the web app. A new
 template joins its matrix (`TemplateWorkflowTests` fails until it does). It does not lint, run the web or
-engine tests, start the apps, or try `-m` or `-e`: check those by hand when a change reaches them.
+engine tests, or start the apps: check those by hand when a change reaches them. It does not try `-m` or `-e`
+either: the tool tests check the files those options produce, but nothing builds such a project, so build one by
+hand when a change reaches the example pages or the locales.
 
 ### Testing the generator locally
 

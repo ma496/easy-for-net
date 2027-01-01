@@ -430,6 +430,8 @@ static class ProjectLayout
         await ReplaceInFile(Path.Combine(targetPath, "README.md"), @"\{\{name\}\}", kebabCaseProjectName);
         await RewriteAgentDocsAsync(targetPath, backendProjectRootNamespace, pascalCaseProjectName);
 
+        var resourcesPath = Path.Combine(backendProjectTargetPath, "Features", "Localization", "Core", "Resources");
+
         // The component example pages (ProjectTemplate.ExamplePagesPath) ship only on request; the code that exists for
         // them elsewhere - their nav and search entries, their platform route prefix - sits between
         // efn:examples markers, and their translation keys follow a naming convention.
@@ -440,37 +442,41 @@ static class ProjectLayout
             var examplePagesPath = Path.Combine([webTargetPath, .. template.ExamplePagesPath]);
             if (Directory.Exists(examplePagesPath))
                 Directory.Delete(examplePagesPath, true);
-            await RemoveExampleResourceKeysAsync(Path.Combine(backendProjectTargetPath, "Features", "Localization", "Core", "Resources"));
+            await RemoveExampleResourceKeysAsync(resourcesPath);
         }
 
-        // Cleanup localization files when multiLanguage is false: the API's shipped resource files
-        // decide which cultures exist, and the web's routing locale set must name the same ones.
         if (!options.MultiLanguage)
         {
             Console.WriteLine("Cleaning up localization files...");
-
-            // 1. Delete non-English shipped locale resources, so the single-language project embeds
-            // only what it routes for.
-            var localesPath = Path.Combine(backendProjectTargetPath, "Features", "Localization", "Core", "Resources");
-            foreach (var locale in new[] { "ur", "zh", "ar", "hi", "es", "fr", "ru" })
-            {
-                var filePath = Path.Combine(localesPath, $"{locale}.json");
-                if (File.Exists(filePath))
-                    File.Delete(filePath);
-            }
-
-            // 2. Update config.ts - set locales to only ['en']
-            var configTsPath = Path.Combine(webTargetPath, "i18n", "config.ts");
-            if (File.Exists(configTsPath))
-            {
-                var content = await File.ReadAllTextAsync(configTsPath);
-                content = Regex.Replace(content, @"locales: \[[^\]]+\]", "locales: ['en']");
-                await File.WriteAllTextAsync(configTsPath, content);
-            }
+            await KeepOnlyEnglishAsync(targetPath, resourcesPath);
         }
 
         Console.WriteLine("Creating solution file...");
         await WriteSolutionAsync(targetPath, pascalCaseProjectName);
+    }
+
+    /// <summary>Matches the locales the web app routes, in <c>i18n/config.ts</c>.</summary>
+    private static readonly Regex _webLocales = new(@"locales: \[[^\]]+\]");
+
+    /// <summary>
+    /// Makes the project single-language: deletes every shipped resource file but English, whatever the others are,
+    /// and has the web app route English alone. The API's resource files decide which languages exist, so the
+    /// two must name the same ones.
+    /// </summary>
+    /// <param name="targetPath">The generated project's root.</param>
+    /// <param name="resourcesPath">The API's <c>Features/Localization/Core/Resources</c> directory.</param>
+    /// <exception cref="UserFriendlyException">The web app's list of locales cannot be found.</exception>
+    private static async Task KeepOnlyEnglishAsync(string targetPath, string resourcesPath)
+    {
+        foreach (var file in Directory.EnumerateFiles(resourcesPath, "*.json").Where(file => Path.GetFileName(file) != "en.json").ToList())
+            File.Delete(file);
+
+        const string config = "src/frontend/web/i18n/config.ts";
+        var configPath = Path.Combine(targetPath, config);
+        var content = File.Exists(configPath) ? await File.ReadAllTextAsync(configPath) : "";
+        if (!_webLocales.IsMatch(content))
+            throw new UserFriendlyException($"The list of locales, 'locales: [...]', was not found in '{config}', so the project cannot be made single-language.");
+        await File.WriteAllTextAsync(configPath, _webLocales.Replace(content, "locales: ['en']"));
     }
 
     /// <summary>

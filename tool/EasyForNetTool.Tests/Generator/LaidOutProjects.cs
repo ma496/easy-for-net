@@ -4,15 +4,24 @@ using EasyForNetTool.Parsing;
 namespace EasyForNetTool.Tests.Generator;
 
 /// <summary>
+/// How a project's name is written, spelled out for each project rather than worked out as layout does.
+/// </summary>
+/// <param name="Pascal">In namespaces and file names.</param>
+/// <param name="Kebab">In packages and the tooling.</param>
+/// <param name="Title">In what a person reads.</param>
+sealed record ProjectNames(string Pascal, string Kebab, string Title);
+
+/// <summary>
 /// A project laid out from a real template, for tests that only read it.
 /// </summary>
 /// <param name="Path">The project's root.</param>
+/// <param name="Names">How its name is written in it.</param>
 /// <param name="Options">The options it was laid out with.</param>
 /// <param name="Ports">The ports it was laid out with.</param>
 /// <param name="Files">
 /// Every file layout produced, relative to the root with forward slashes, listed before any test could add one.
 /// </param>
-sealed record LaidOutProject(string Path, CreateProjectArgument Options, DevPorts Ports, IReadOnlyList<string> Files)
+sealed record LaidOutProject(string Path, ProjectNames Names, CreateProjectArgument Options, DevPorts Ports, IReadOnlyList<string> Files)
 {
     /// <summary>The template the project was laid out from.</summary>
     internal ProjectTemplate Template => Options.SelectedTemplate;
@@ -31,14 +40,22 @@ sealed record LaidOutProject(string Path, CreateProjectArgument Options, DevPort
 /// </summary>
 public sealed class LaidOutProjects : IAsyncDisposable
 {
+    private static readonly ProjectNames _demoApp = new("DemoApp", "demo-app", "Demo App");
+
+    /// <summary>Ports that are all different from the defaults, so that a default left behind is seen.</summary>
+    private static readonly DevPorts _otherPorts = new(5439, 6389, 3010, 3021, 5030);
+
     /// <summary>
     /// What is laid out: the options and ports of each project, by the name its tests show. Add an entry to run
-    /// every test over another combination.
+    /// every test over another combination. Each costs seconds, so one covers as much as it can: the project
+    /// named <c>true</c>, a name JSON could take for a boolean, is also the one with every option on.
     /// </summary>
-    private static readonly Dictionary<string, (CreateProjectArgument Options, DevPorts Ports)> Layouts = new()
+    private static readonly Dictionary<string, (CreateProjectArgument Options, ProjectNames Names, DevPorts Ports)> Layouts = new()
     {
-        ["multi-tenant"] = (new() { Name = "demo-app", Template = "multi-tenant" }, DevPorts.Default),
-        ["user-facing"] = (new() { Name = "demo-app", Template = "user-facing" }, DevPorts.Default),
+        ["multi-tenant"] = (new() { Name = "demo-app", Template = "multi-tenant" }, _demoApp, DevPorts.Default),
+        ["user-facing"] = (new() { Name = "demo-app", Template = "user-facing" }, _demoApp, DevPorts.Default),
+        ["multi-tenant, every option"] = (new() { Name = "demo-app", Template = "multi-tenant", MultiLanguage = true, IncludeExamples = true }, _demoApp, _otherPorts),
+        ["user-facing, every option, named true"] = (new() { Name = "true", Template = "user-facing", MultiLanguage = true, IncludeExamples = true }, new("True", "true", "True"), _otherPorts),
     };
 
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "efn-layout-" + Guid.NewGuid().ToString("N"));
@@ -53,13 +70,13 @@ public sealed class LaidOutProjects : IAsyncDisposable
         _projects = Layouts.ToDictionary(layout => layout.Key, layout => Task.Run(async () =>
         {
             await copied;
-            var (options, ports) = layout.Value;
+            var (options, names, ports) = layout.Value;
             var target = Path.Combine(_directory, layout.Key);
             await ProjectLayout.CreateAsync(repository, target, options, ports);
             var files = Directory.EnumerateFiles(target, "*", SearchOption.AllDirectories)
                 .Select(file => Path.GetRelativePath(target, file).Replace('\\', '/'))
                 .Order(StringComparer.Ordinal);
-            return new LaidOutProject(target, options, ports, [.. files]);
+            return new LaidOutProject(target, names, options, ports, [.. files]);
         }));
     }
 

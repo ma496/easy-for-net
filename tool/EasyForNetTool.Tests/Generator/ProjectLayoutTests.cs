@@ -33,17 +33,18 @@ public class ProjectLayoutTests(LaidOutProjects projects) : IClassFixture<LaidOu
     {
         var project = await projects.GetAsync(layout);
 
+        var name = project.Names.Pascal;
         string[] expected =
         [
-            "DemoApp.slnx", "AGENTS.md", "CLAUDE.md", "README.md", "CODING_STANDARDS.md", "agentic.config.json", "package.json", "global.json",
+            $"{name}.slnx", "AGENTS.md", "CLAUDE.md", "README.md", "CODING_STANDARDS.md", "agentic.config.json", "package.json", "global.json",
             ".editorconfig", ".gitattributes", ".gitignore", ".envrc", ".mcp.json", "skills-lock.json",
             ".env", ".env.docker.example", "docker-compose.yml", "docker-compose.prod.yml", "docker-compose.coolify.yml", "docker/Caddyfile",
             ".config/dotnet-tools.json", "scripts/verify.mjs",
             ".agents/skills/implement/SKILL.md", ".agents/skills/backend-endpoint/SKILL.md", ".claude/settings.json",
             ".codex/config.toml", ".codex/hooks.json", ".opencode/plugins/guard.js", "opencode.json",
             "docs/agents/issue-tracker.md", "docs/architecture/backend.md", "docs/architecture/frontend.md", "docs/development.md",
-            $"{Api}/DemoApp.csproj", $"{Api}/Program.cs", $"{Api}/appsettings.json", $"{Api}/appsettings.Development.json", $"{Api}/appsettings.Testing.json",
-            "src/backend/Tests/DemoApp.Tests.csproj", $"{Web}/package.json", $"{Web}/pnpm-lock.yaml", $"{Web}/.env.development",
+            $"{Api}/{name}.csproj", $"{Api}/Program.cs", $"{Api}/appsettings.json", $"{Api}/appsettings.Development.json", $"{Api}/appsettings.Testing.json",
+            $"src/backend/Tests/{name}.Tests.csproj", $"{Web}/package.json", $"{Web}/pnpm-lock.yaml", $"{Web}/.env.development",
         ];
         Assert.Empty(expected.Except(project.Files));
         Assert.Equal(
@@ -57,20 +58,22 @@ public class ProjectLayoutTests(LaidOutProjects projects) : IClassFixture<LaidOu
 
     /// <summary>
     /// Tests that the project carries its own name wherever it is named: packages, tooling, documents and the brand visitors see.
+    /// Reading a name as a string fails when it is written as a JSON boolean, which <c>true</c> once was.
     /// </summary>
     [Theory]
     [MemberData(nameof(Layouts))]
     public async Task Should_Name_The_Project(string layout)
     {
         var project = await projects.GetAsync(layout);
+        var name = project.Names.Pascal;
 
-        Assert.Equal("demo-app", (string?)Json(project, "package.json")["name"]);
-        Assert.Equal("demo-app", (string?)Json(project, $"{Web}/package.json")["name"]);
-        Assert.Equal("demo-app", (string?)Json(project, "agentic.config.json")["project"]!["name"]);
-        Assert.Contains("DemoApp.slnx", project.Read("AGENTS.md"));
-        Assert.Contains("DemoApp.csproj", project.Read(".agents/skills/backend-entity/SKILL.md"));
-        Assert.Contains("InternalsVisibleTo(\"DemoApp.Tests\")", project.Read($"{Api}/Meta.cs"));
-        Assert.Contains("Demo App", project.Read($"{Resources}/en.json"));
+        Assert.Equal(project.Names.Kebab, (string?)Json(project, "package.json")["name"]);
+        Assert.Equal(project.Names.Kebab, (string?)Json(project, $"{Web}/package.json")["name"]);
+        Assert.Equal(project.Names.Kebab, (string?)Json(project, "agentic.config.json")["project"]!["name"]);
+        Assert.Contains($"{name}.slnx", project.Read("AGENTS.md"));
+        Assert.Contains($"{name}.csproj", project.Read(".agents/skills/backend-entity/SKILL.md"));
+        Assert.Contains($"InternalsVisibleTo(\"{name}.Tests\")", project.Read($"{Api}/Meta.cs"));
+        Assert.Contains($"\"{project.Names.Title}\"", project.Read($"{Resources}/en.json"));
     }
 
     /// <summary>
@@ -131,8 +134,8 @@ public class ProjectLayoutTests(LaidOutProjects projects) : IClassFixture<LaidOu
     }
 
     /// <summary>
-    /// Tests that the API ships resources for exactly the locales the web app routes: English alone in a
-    /// single-language project.
+    /// Tests that the API ships resources for exactly the locales the web app routes: every one the
+    /// template ships, or English alone in a single-language project.
     /// </summary>
     [Theory]
     [MemberData(nameof(Layouts))]
@@ -147,13 +150,13 @@ public class ProjectLayoutTests(LaidOutProjects projects) : IClassFixture<LaidOu
             .ToList();
 
         Assert.Equal(routes.Order(), resources.Order());
-        if (!project.Options.MultiLanguage)
-            Assert.Equal(["en"], routes);
+        var shipped = Directory.EnumerateFiles(InTemplate(project, "backend/Source/Features/Localization/Core/Resources"), "*.json").Select(file => Path.GetFileNameWithoutExtension(file));
+        Assert.Equal(project.Options.MultiLanguage ? shipped.Order() : ["en"], routes.Order());
     }
 
     /// <summary>
-    /// Tests that the component example pages, the code that leads to them and their translation keys are there
-    /// exactly when they were asked for.
+    /// Tests that the component example pages, the navigation and search entries that lead to them and their
+    /// translation keys are there exactly when they were asked for.
     /// </summary>
     [Theory]
     [MemberData(nameof(Layouts))]
@@ -162,13 +165,20 @@ public class ProjectLayoutTests(LaidOutProjects projects) : IClassFixture<LaidOu
         var project = await projects.GetAsync(layout);
         var included = project.Options.IncludeExamples;
         var pages = $"{Web}/{string.Join('/', project.Template.ExamplePagesPath)}/";
-        var exampleKey = new Regex(@"\b(navigation|search)\.ui[A-Z]|\bnavigation\.components\b|\bpage\.ui\.");
+        var exampleKey = new Regex(@"\b(navigation|search)\.ui[A-Z]\w*|\bnavigation\.components\b|\bpage\.ui\.");
 
-        Assert.Equal(included, project.Files.Any(file => file.StartsWith(pages, StringComparison.Ordinal)));
+        var templatePages = InTemplate(project, $"frontend/web/{string.Join('/', project.Template.ExamplePagesPath)}");
+        var shippedPages = Directory.EnumerateFiles(templatePages, "*", SearchOption.AllDirectories).Select(file => pages + Path.GetRelativePath(templatePages, file).Replace('\\', '/'));
+        Assert.Equal(
+            included ? shippedPages.Order(StringComparer.Ordinal) : [],
+            project.Files.Where(file => file.StartsWith(pages, StringComparison.Ordinal)));
+        var entries = new[] { "nav-items.ts", "searchable-items.ts" }.Select(file => exampleKey.Matches(project.Read($"{Web}/{file}")).Select(match => match.Value).ToList()).ToList();
+        Assert.All(entries, keys => Assert.Equal(included, keys.Count > 0));
         Assert.Equal(included, project.Files.Any(file => file.StartsWith($"{Web}/", StringComparison.Ordinal) && exampleKey.IsMatch(project.Read(file))));
         Assert.All(project.Files.Where(file => file.StartsWith($"{Resources}/", StringComparison.Ordinal)), file =>
         {
             var resources = Json(project, file);
+            Assert.All(entries.SelectMany(keys => keys), key => Assert.NotNull(resources[key.Split('.')[0]]![key.Split('.')[1]]));
             Assert.Equal(included, resources["page"]!.AsObject().ContainsKey("ui"));
             Assert.Equal(included, resources["navigation"]!.AsObject().ContainsKey("components"));
             foreach (var section in new[] { "navigation", "search" })
@@ -233,12 +243,13 @@ public class ProjectLayoutTests(LaidOutProjects projects) : IClassFixture<LaidOu
     {
         var project = await projects.GetAsync(layout);
 
-        var solution = XDocument.Parse(project.Read("DemoApp.slnx")).Root!;
+        var name = project.Names.Pascal;
+        var solution = XDocument.Parse(project.Read($"{name}.slnx")).Root!;
 
         var named = solution.Elements("Folder")
             .SelectMany(folder => folder.Elements("Project").Select(entry => ((string?)folder.Attribute("Name"), (string?)entry.Attribute("Path"))))
             .ToList();
-        Assert.Equal([("/src/backend/Source/", $"{Api}/DemoApp.csproj"), ("/src/backend/Tests/", "src/backend/Tests/DemoApp.Tests.csproj")], named);
+        Assert.Equal([("/src/backend/Source/", $"{Api}/{name}.csproj"), ("/src/backend/Tests/", $"src/backend/Tests/{name}.Tests.csproj")], named);
         Assert.Equal(named.Count, solution.Descendants("Project").Count());
         Assert.All(named, entry => Assert.Contains(entry.Item2!, project.Files));
     }
@@ -316,6 +327,10 @@ public class ProjectLayoutTests(LaidOutProjects projects) : IClassFixture<LaidOu
             Directory.Delete(target, true);
         }
     }
+
+    /// <summary>The full path of a file or folder of the template a project came from, in this working tree.</summary>
+    private static string InTemplate(LaidOutProject project, string path) =>
+        Path.Combine(WorkingTree.TemplateRepository, "src", project.Template.Name, path);
 
     private static JsonNode Json(LaidOutProject project, string file) =>
         JsonNode.Parse(project.Read(file), documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip })!;
