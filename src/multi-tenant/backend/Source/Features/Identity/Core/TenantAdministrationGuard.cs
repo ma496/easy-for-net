@@ -9,10 +9,10 @@ namespace Backend.Features.Identity.Core;
 /// <remarks>
 /// <para>
 /// The change is made in a transaction of its own that holds the tenants' rows locked, so two changes cannot
-/// each count on the administrator the other is taking away. A refused change is rolled back and leaves this
-/// scope's <see cref="AppDbContext"/> tracking nothing; the caller refuses the request with
-/// <see cref="ErrorCodes.LastTenantAdministrator"/>. Sessions are ended after this returns, once the
-/// change has committed.
+/// each count on the administrator the other is taking away. A refused change, or one that throws, is rolled
+/// back and leaves this scope's <see cref="AppDbContext"/> tracking nothing. For a refused one the caller
+/// refuses the request with <see cref="ErrorCodes.LastTenantAdministrator"/>. Sessions are ended after this
+/// returns, once the change has committed.
 /// </para>
 /// <para>
 /// A tenant that has no administrator already is not held to having one, a suspended tenant is held to it and a
@@ -114,7 +114,17 @@ public class TenantAdministrationGuard(AppDbContext dbContext, ITenantLock tenan
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         var before = await LockAndReadAdministratorsAsync(tenantIds, cancellationToken);
 
-        await change();
+        try
+        {
+            await change();
+        }
+        catch
+        {
+            // The transaction is rolled back as it is disposed; what it would have written goes with it, so that
+            // no later save stores it.
+            dbContext.ChangeTracker.Clear();
+            throw;
+        }
 
         // Read back rather than worked out from the change, so what a change does to administration is known in
         // no second place.

@@ -42,5 +42,36 @@ public enum TenantMembershipChangeOutcome
     /// refused; nothing was persisted. The caller reports it with
     /// <see cref="ErrorCodes.LastTenantAdministrator"/>.
     /// </summary>
-    LastTenantAdministrator
+    LastTenantAdministrator,
+
+    /// <summary>
+    /// Another change to the member overtook this one, and nothing was persisted. The caller reports it with
+    /// <see cref="ErrorCodes.ConcurrentModification"/>.
+    /// </summary>
+    ChangedMeanwhile
+}
+
+/// <summary>
+/// What became of replacing an account's roles in one scope inside a change already under way. Only
+/// <see cref="Applied"/> wrote anything.
+/// </summary>
+[AllowOutside]
+public enum RoleReplacementOutcome
+{
+    /// <summary>
+    /// The account holds exactly the roles named.
+    /// </summary>
+    Applied,
+
+    /// <summary>
+    /// The account is not in the scope any more: not a member of the tenant, or deleted. The caller reports it
+    /// as a missing account.
+    /// </summary>
+    AccountNotFound,
+
+    /// <summary>
+    /// The account's roles are not the ones the caller first saw, or a role named is gone. The caller refuses
+    /// its whole change with <see cref="ErrorCodes.ConcurrentModification"/>.
+    /// </summary>
+    ChangedMeanwhile
 }

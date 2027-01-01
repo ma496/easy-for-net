@@ -56,6 +56,15 @@ public interface ITenantAuthorizationService
     Task<Guid> ProvisionTenantAdministratorRoleAsync(Guid tenantId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The roles of one tenant an account is assigned, read from the database as they stand now.
+    /// </summary>
+    /// <param name="tenantId">The tenant whose roles are meant.</param>
+    /// <param name="userId">The account whose assignments are read.</param>
+    /// <param name="cancellationToken">Token used to cancel the read.</param>
+    /// <returns>The identifiers of the roles, deleted ones left out.</returns>
+    Task<List<Guid>> GetTenantRoleIdsAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Replaces a member's role assignments inside one tenant with exactly the roles supplied,
     /// granting the ones they do not hold and revoking the ones that have left the set. Assignments
     /// to another tenant's roles, and to roles that belong to no tenant, lie outside the set being
@@ -295,6 +304,15 @@ public class TenantAuthorizationService(AppDbContext dbContext,
             return administratorRoleId;
         }
     }
+
+    /// <inheritdoc />
+    public Task<List<Guid>> GetTenantRoleIdsAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken = default)
+        => dbContext.Roles
+            .AsNoTracking()
+            .AcrossAllTenants()
+            .Where(role => role.TenantId == tenantId && role.UserRoles.Any(assignment => assignment.UserId == userId))
+            .Select(role => role.Id)
+            .ToListAsync(cancellationToken);
 
     /// <inheritdoc />
     public async Task ReplaceTenantRoleAssignmentsAsync(Guid tenantId, Guid userId, IReadOnlyCollection<Guid> roleIds, CancellationToken cancellationToken = default)

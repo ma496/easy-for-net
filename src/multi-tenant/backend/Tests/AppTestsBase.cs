@@ -274,12 +274,13 @@ public abstract class AppTestsBase(App app) : TestBase
     /// on <see cref="DbContext"/>, so what the test commits next lands after everything the request has read.
     /// </summary>
     /// <param name="request">The request expected to wait; finishing first fails the test.</param>
+    /// <param name="requests">How many requests are to be waiting, for a test that queues several: one held up by another counts too.</param>
     /// <remarks>
     /// The wait is looked for from a connection of its own with no transaction open, because PostgreSQL's
     /// activity view can stay fixed inside one. Only this test's own transaction is asked about, so tests
     /// running beside it are never mistaken for the request.
     /// </remarks>
-    protected async Task WaitUntilBlockedByThisTestAsync(Task request)
+    protected async Task WaitUntilBlockedByThisTestAsync(Task request, int requests = 1)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         DbContext.Database.CurrentTransaction.Should().NotBeNull("only an open transaction holds a lock");
@@ -291,7 +292,15 @@ public abstract class AppTestsBase(App app) : TestBase
         var observer = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database;
         var deadline = DateTime.UtcNow.AddSeconds(30);
         while (!await observer
-                   .SqlQuery<bool>($"""SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND {holder} = ANY (pg_blocking_pids(pid))) AS "Value" """)
+                   .SqlQuery<bool>($"""
+                       WITH RECURSIVE waiting(pid) AS (
+                           SELECT {holder}
+                           UNION
+                           SELECT activity.pid FROM pg_stat_activity activity
+                           JOIN waiting ON waiting.pid = ANY (pg_blocking_pids(activity.pid))
+                           WHERE activity.datname = current_database())
+                       SELECT count(*) > {requests} AS "Value" FROM waiting
+                       """)
                    .SingleAsync(cancellationToken))
         {
             request.IsCompleted.Should().BeFalse("the request has to wait for the lock this test holds");

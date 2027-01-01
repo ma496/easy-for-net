@@ -131,8 +131,9 @@ public interface ITenantMembershipService
     /// <returns>
     /// <see cref="TenantMembershipChangeOutcome.Applied"/> when the replacement was persisted,
     /// <see cref="TenantMembershipChangeOutcome.MembershipNotFound"/> when the account is not a member
-    /// of the tenant, or <see cref="TenantMembershipChangeOutcome.LastTenantAdministrator"/> when the
-    /// change was refused and rolled back.
+    /// of the tenant, <see cref="TenantMembershipChangeOutcome.LastTenantAdministrator"/> when the
+    /// change was refused and rolled back, or <see cref="TenantMembershipChangeOutcome.ChangedMeanwhile"/>
+    /// when another change to the member, or to a role named, overtook it.
     /// </returns>
     /// <remarks>
     /// The change reaches the member's live sessions on their next request, because what a session may
@@ -140,12 +141,27 @@ public interface ITenantMembershipService
     /// member is neither signed out nor asked for credentials.
     /// <para>
     /// The membership row is written along with the assignments, so of two callers replacing the same
-    /// member's roles at once the later one fails with <c>DbUpdateConcurrencyException</c> instead of
-    /// silently overwriting a set it never saw. The caller reports that as
-    /// <see cref="ErrorCodes.ConcurrentModification"/>.
+    /// member's roles at once the later one is refused instead of silently overwriting a set it never saw.
     /// </para>
     /// </remarks>
     Task<TenantMembershipChangeOutcome> ReplaceRolesAsync(Guid tenantId, Guid userId, IReadOnlyCollection<Guid> roleIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Replaces a member's roles inside one tenant as <see cref="ReplaceRolesAsync"/> does, as part of a change
+    /// the caller is already making through <see cref="ITenantAdministrationGuard"/>.
+    /// </summary>
+    /// <param name="tenantId">The tenant whose assignments are being replaced, locked by the change under way.</param>
+    /// <param name="userId">The member whose assignments are being replaced.</param>
+    /// <param name="roleIds">The roles the member is to hold in that tenant, and no others.</param>
+    /// <param name="seenRoleIds">The member's roles in that tenant as the caller read them before the tenant was locked.</param>
+    /// <param name="cancellationToken">Token used to cancel the reads and the writes.</param>
+    /// <returns>What became of it. On anything but <see cref="RoleReplacementOutcome.Applied"/> nothing was written, and the caller abandons its change.</returns>
+    /// <exception cref="InvalidOperationException">No transaction is open.</exception>
+    /// <remarks>
+    /// When it changes the roles it saves the context, whatever else the caller has changed on it included. It
+    /// writes the membership row then, so a <see cref="ReplaceRolesAsync"/> that overlapped it is refused.
+    /// </remarks>
+    Task<RoleReplacementOutcome> ReplaceRolesWithinChangeAsync(Guid tenantId, Guid userId, IReadOnlyCollection<Guid> roleIds, IReadOnlyCollection<Guid> seenRoleIds, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Removes a member from a tenant: the membership is revoked and the roles the member held inside
@@ -284,25 +300,89 @@ public class TenantMembershipService(AppDbContext dbContext,
     /// <inheritdoc />
     public async Task<TenantMembershipChangeOutcome> ReplaceRolesAsync(Guid tenantId, Guid userId, IReadOnlyCollection<Guid> roleIds, CancellationToken cancellationToken = default)
     {
-        var membership = await GetAsync(tenantId, userId, cancellationToken);
-        if (membership is null)
+        // Read before the lock is waited for, so that the row's concurrency token dates from before whatever
+        // change this one waits behind.
+        if (await GetAsync(tenantId, userId, cancellationToken) is null)
         {
             return TenantMembershipChangeOutcome.MembershipNotFound;
         }
 
-        var applied = await tenantAdministrationGuard.TryChangeTenantAsync(tenantId, async () =>
+        try
         {
-            await tenantAuthorizationService.ReplaceTenantRoleAssignmentsAsync(tenantId, userId, roleIds, cancellationToken);
+            var outcome = RoleReplacementOutcome.Applied;
+            var allowed = await tenantAdministrationGuard.TryChangeTenantAsync(tenantId, async () =>
+            {
+                outcome = await ReplaceRolesUnderLockAsync(tenantId, userId, roleIds, cancellationToken);
+            }, cancellationToken);
 
-            // The membership row is written with the assignments rather than left alone: it is what the
-            // concurrency token sits on, so a second caller replacing the same member's roles at the same
-            // moment loses visibly instead of overwriting a set it never saw. The audit stamp it takes is
-            // also how a change is recorded against a membership that carries no state of its own.
-            dbContext.TenantMemberships.Update(membership);
-            await dbContext.SaveChangesAsync(cancellationToken);
-        }, cancellationToken);
+            return outcome switch
+            {
+                RoleReplacementOutcome.AccountNotFound => TenantMembershipChangeOutcome.MembershipNotFound,
+                RoleReplacementOutcome.ChangedMeanwhile => TenantMembershipChangeOutcome.ChangedMeanwhile,
+                _ => allowed ? TenantMembershipChangeOutcome.Applied : TenantMembershipChangeOutcome.LastTenantAdministrator
+            };
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return TenantMembershipChangeOutcome.ChangedMeanwhile;
+        }
+    }
 
-        return applied ? TenantMembershipChangeOutcome.Applied : TenantMembershipChangeOutcome.LastTenantAdministrator;
+    /// <inheritdoc />
+    public async Task<RoleReplacementOutcome> ReplaceRolesWithinChangeAsync(Guid tenantId, Guid userId, IReadOnlyCollection<Guid> roleIds, IReadOnlyCollection<Guid> seenRoleIds, CancellationToken cancellationToken = default)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("A member's roles are replaced within a change only inside its transaction.");
+        }
+
+        if (!await IsMemberAsync(tenantId, userId, cancellationToken))
+        {
+            return RoleReplacementOutcome.AccountNotFound;
+        }
+
+        var heldRoleIds = (await tenantAuthorizationService.GetTenantRoleIdsAsync(tenantId, userId, cancellationToken)).ToHashSet();
+        if (!heldRoleIds.SetEquals(seenRoleIds))
+        {
+            return RoleReplacementOutcome.ChangedMeanwhile;
+        }
+
+        // Nothing to replace, so the membership row is left alone too: writing it would refuse a member-screen
+        // save over a change that never touched the roles.
+        return heldRoleIds.SetEquals(roleIds)
+            ? RoleReplacementOutcome.Applied
+            : await ReplaceRolesUnderLockAsync(tenantId, userId, roleIds, cancellationToken);
+    }
+
+    /// <summary>
+    /// The one place a member's roles are replaced. The tenant is locked by the change under way.
+    /// </summary>
+    private async Task<RoleReplacementOutcome> ReplaceRolesUnderLockAsync(Guid tenantId, Guid userId, IReadOnlyCollection<Guid> roleIds, CancellationToken cancellationToken)
+    {
+        // A membership this unit of work read before the lock keeps the token it was read with, which is what
+        // makes the save below fail when somebody wrote the row in between.
+        var membership = await GetAsync(tenantId, userId, cancellationToken);
+        if (membership is null)
+        {
+            return RoleReplacementOutcome.AccountNotFound;
+        }
+
+        // The caller checked the roles before the lock, and one deleted since would be dropped without a word.
+        if (!await tenantAuthorizationService.AllRolesBelongToTenantAsync(tenantId, roleIds, cancellationToken))
+        {
+            return RoleReplacementOutcome.ChangedMeanwhile;
+        }
+
+        await tenantAuthorizationService.ReplaceTenantRoleAssignmentsAsync(tenantId, userId, roleIds, cancellationToken);
+
+        // The membership row is written with the assignments rather than left alone: it is what the
+        // concurrency token sits on, so a second caller replacing the same member's roles at the same
+        // moment loses visibly instead of overwriting a set it never saw. The audit stamp it takes is
+        // also how a change is recorded against a membership that carries no state of its own.
+        dbContext.TenantMemberships.Update(membership);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return RoleReplacementOutcome.Applied;
     }
 
     /// <inheritdoc />

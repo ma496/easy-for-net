@@ -198,7 +198,8 @@ user lists go through `TenantUsers()`, never `Users()`.
 `ITenantMembershipService` owns membership and names the tenant explicitly on every call (it works from
 platform scope too): `IsMemberAsync`, `AddAsync` (grants the tenant's administrator role to its first
 member and enforces `Identity.MaxUserCount` under a tenant row lock), `ReplaceRolesAsync`,
-`RemoveAsync` (both refuse to remove the last tenant administrator), `GetSeatsAsync` (`TenantSeats`:
+`RemoveAsync` (both refuse to remove the last tenant administrator), `ReplaceRolesWithinChangeAsync` (the
+same replacement inside a change the caller is already making through the guard below), `GetSeatsAsync` (`TenantSeats`:
 `Used`, `Limit`, `IsFull`; platform accounts take no seat). A write path that creates a member itself
 reserves the seat in the same transaction:
 
@@ -219,6 +220,11 @@ if (!await tenantAdministrationGuard.TryChangeAccountAsync(entity.Id, () => user
     this.ThrowError(ErrorCodes.LastTenantAdministrator);
 }
 ```
+
+Of two overlapping changes to one account's roles the later is refused whole with `concurrentModification`.
+`ReplaceRolesWithinChangeAsync` and its platform counterpart `IUserService.ReplacePlatformRolesAsync` take the
+roles the caller read before the lock, and anything but `Applied` means the caller abandons its change. An
+account's own row is locked only after any tenant rows; the opposite order can deadlock.
 
 `TryChangeTenantAsync` is for a change inside one tenant, `WithdrawAccountsAsync` for a bulk deletion or
 deactivation, which skips the last administrators instead of refusing.

@@ -71,7 +71,24 @@ public interface IUserService
     Task<bool> ValidatePasswordAsync(User user, string password);
 
     Task AssignRoleAsync(Guid userId, Guid roleId);
-    Task RemoveRoleAsync(Guid userId, Guid roleId);
+
+    /// <summary>
+    /// Replaces the platform roles an account holds, as part of a change the caller is already making through
+    /// <see cref="ITenantAdministrationGuard"/>. A member's roles in a tenant are replaced by
+    /// <see cref="ITenantMembershipService.ReplaceRolesWithinChangeAsync"/> instead.
+    /// </summary>
+    /// <param name="userId">The account.</param>
+    /// <param name="roleIds">The platform roles it is to hold, and no others.</param>
+    /// <param name="seenRoleIds">The platform roles it held when the caller first read them.</param>
+    /// <param name="cancellationToken">Token used to cancel the reads and the writes.</param>
+    /// <returns>What became of it. On anything but <see cref="RoleReplacementOutcome.Applied"/> nothing was written, and the caller abandons its change.</returns>
+    /// <exception cref="InvalidOperationException">No transaction is open.</exception>
+    /// <remarks>
+    /// It locks the account's row until the transaction ends. Any tenant rows the change needs are locked before
+    /// it is called, never after: the opposite order can deadlock. When it changes the roles it saves the
+    /// context, whatever else the caller has changed on it included.
+    /// </remarks>
+    Task<RoleReplacementOutcome> ReplacePlatformRolesAsync(Guid userId, IReadOnlyCollection<Guid> roleIds, IReadOnlyCollection<Guid> seenRoleIds, CancellationToken cancellationToken = default);
     Task<bool> IsInRoleAsync(Guid userId, Guid roleId);
     Task<User> UpdatePasswordAsync(User user, string password);
     Task UpdateLastSigninAsync(Guid userId);
@@ -240,15 +257,49 @@ public class UserService(AppDbContext dbContext,
         await dbContext.SaveChangesAsync();
     }
 
-    public async Task RemoveRoleAsync(Guid userId, Guid roleId)
+    /// <inheritdoc />
+    public async Task<RoleReplacementOutcome> ReplacePlatformRolesAsync(Guid userId, IReadOnlyCollection<Guid> roleIds, IReadOnlyCollection<Guid> seenRoleIds, CancellationToken cancellationToken = default)
     {
-        var userRole = await dbContext.UserRoles
-            .FirstOrDefaultAsync(ur => ur.UserId == userId && ur.RoleId == roleId);
-        if (userRole != null)
+        // Outside a transaction the lock would end with the statement and protect nothing.
+        if (dbContext.Database.CurrentTransaction is null)
         {
-            dbContext.UserRoles.Remove(userRole);
-            await dbContext.SaveChangesAsync();
+            throw new InvalidOperationException("An account's platform roles are replaced inside a transaction.");
         }
+
+        var locked = await dbContext.Database
+            .SqlQuery<Guid>($"""SELECT "Id" FROM identity."Users" WHERE "Id" = {userId} FOR NO KEY UPDATE""")
+            .ToListAsync(cancellationToken);
+        if (locked.Count == 0)
+        {
+            return RoleReplacementOutcome.AccountNotFound;
+        }
+
+        var requestedRoleIds = roleIds.ToHashSet();
+        var platformRoleIds = await dbContext.Roles
+            .AsNoTracking()
+            .AcrossAllTenants()
+            .Where(role => role.TenantId == null)
+            .Select(role => role.Id)
+            .ToListAsync(cancellationToken);
+        var held = await dbContext.UserRoles
+            .Where(assignment => assignment.UserId == userId && platformRoleIds.Contains(assignment.RoleId))
+            .ToListAsync(cancellationToken);
+        var heldRoleIds = held.Select(assignment => assignment.RoleId).ToHashSet();
+        if (!heldRoleIds.SetEquals(seenRoleIds) || !requestedRoleIds.IsSubsetOf(platformRoleIds))
+        {
+            return RoleReplacementOutcome.ChangedMeanwhile;
+        }
+
+        if (!heldRoleIds.SetEquals(requestedRoleIds))
+        {
+            dbContext.UserRoles.RemoveRange(held.Where(assignment => !requestedRoleIds.Contains(assignment.RoleId)));
+            dbContext.UserRoles.AddRange(requestedRoleIds
+                .Except(heldRoleIds)
+                .Select(roleId => new UserRole { UserId = userId, RoleId = roleId }));
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        return RoleReplacementOutcome.Applied;
     }
 
     public async Task<bool> IsInRoleAsync(Guid userId, Guid roleId)

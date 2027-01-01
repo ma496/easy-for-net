@@ -8,7 +8,9 @@ namespace Backend.Processors;
 /// Global FastEndpoints post-processor that converts unhandled exceptions thrown
 /// during request processing into standardized JSON error responses. Special-cases
 /// <see cref="DbUpdateException"/> to surface PostgreSQL constraint violations as
-/// 400-level errors and treats any other exception as a 500 internal server error.
+/// 400-level errors, answers any <see cref="DbUpdateConcurrencyException"/> as
+/// <see cref="ErrorCodes.ConcurrentModification"/>, and treats any other exception as a 500 internal
+/// server error.
 /// </summary>
 /// <remarks>
 /// The DB-error, feature-disabled, feature-limit-exceeded and generic 500 messages are all put through
@@ -33,7 +35,7 @@ public class ExceptionProcessor(IWebHostEnvironment env, ILogger<ExceptionProces
 
         var localizationService = context.HttpContext.RequestServices.GetRequiredService<IErrorMessageLocalizer>();
 
-        if (context.ExceptionDispatchInfo.SourceException.GetType() == typeof(DbUpdateException))
+        if (context.ExceptionDispatchInfo.SourceException is DbUpdateException)
         {
             context.MarkExceptionAsHandled(); //only if handling the exception here.
 
@@ -41,7 +43,13 @@ public class ExceptionProcessor(IWebHostEnvironment env, ILogger<ExceptionProces
             logger.LogWarning(ex, "Database update failed for {Method} {Path}", context.HttpContext.Request.Method, context.HttpContext.Request.Path);
             context.HttpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
             context.HttpContext.Response.ContentType = "application/json";
-            var error = ex.InnerException is PostgresException pgEx ? GetErrorMessage(pgEx) : (propertyName: null, code: ErrorCodes.DatabaseError);
+            var error = ex switch
+            {
+                // The row was changed or deleted after the request read it: somebody else's change, not a fault.
+                DbUpdateConcurrencyException => (propertyName: null, code: ErrorCodes.ConcurrentModification),
+                { InnerException: PostgresException pgEx } => GetErrorMessage(pgEx),
+                _ => (propertyName: null, code: ErrorCodes.DatabaseError)
+            };
             var fallback = context.HttpContext.ResolveEnglishFallback(error.code);
             var reason = await localizationService.LocalizeErrorAsync(context.HttpContext, error.code.Value, error.propertyName ?? "", fallback, ct);
             var response = new
