@@ -154,7 +154,7 @@ Three layers decide whether a screen opens; register the route with each that ap
    (`{ url: accountPath('/profile') }`) name no permission: a session is enough.
 3. **`AuthGuard`** (`components/layouts/auth-guard.tsx`), rendered only by `admin/layout.tsx` and
    `(account)/account/layout.tsx`, waits for the account info, then applies `decideGuardRedirect`
-   (`components/layouts/guard-redirect.ts`): no session → `/signin?redirect=…`, a missing permission
+   (`lib/utils/screen-access.ts`): no session → `/signin?redirect=…`, a missing permission
    from the matched `auth-urls.ts` entry → `/unauthorized`. The public site never renders it, so its
    pages are never held behind the loader; never wrap a `(site)` page in it.
 
@@ -185,10 +185,13 @@ translator, overrides and adding a language.
   (`{ title, items }`). `title` is an i18n key, `url` is built with `adminPath(...)`, `icon` comes from
   `lucide-react`, and detail routes are listed as children with `show: false` so they highlight the
   parent (and feed the breadcrumbs) without appearing in the menu. There is no permission field: the
-  sidebar drops an item whose `url` exactly matches an `auth-urls.ts` entry the caller fails, and a
-  parent whose children are all dropped.
+  sidebar drops an item whose screen `canOpenScreen` (`lib/utils/screen-access.ts`) refuses, the
+  guard's own rule, and a parent whose children are all dropped.
 - **Admin screen** — `searchable-items.ts` global search entry (`{ title: 'search.seo', url: adminPath('/seo') }`),
   filtered the same way. Routes with an `{id}` segment are not listed.
+- `screen-declarations.test.ts` fails when a search entry or an `auth-urls.ts` entry has no
+  `nav-items.ts` entry, or a menu entry is not in `auth-urls.ts`. List a screen that needs no
+  permission beyond `Admin.Access` in that test instead.
 - **Public page** — `SITE_LINKS` in `app/[lang]/(site)/_components/site-header.tsx` when it belongs in
   the header (and the footer in `site-footer.tsx` when it belongs there), plus its SEO row and sitemap
   listing per the `seo` skill. Public pages are not in `nav-items.ts` or `searchable-items.ts`, which

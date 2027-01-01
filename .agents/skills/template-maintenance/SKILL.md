@@ -197,10 +197,10 @@ exists only for those pages is found in two ways:
 
 - **Code** sits between marker lines: `// efn:examples:start` / `// efn:examples:end` in `.ts`/`.tsx`,
   and `/* efn:examples:start */` / `/* efn:examples:end */` in `.css`. Each marker sits alone on its
-  line. Today they mark, in both templates, the nav group and its icon import (`nav-items.ts`) and the
-  search entries (`searchable-items.ts`), and in the multi-tenant template also the `/ui` platform
-  prefix and its test case (`lib/utils/tenant-routing{,.test}.ts`) and the example screens that need no
-  permission (`screen-declarations.test.ts`).
+  line. Today they mark, in both templates, the nav group and its icon import (`nav-items.ts`), the
+  search entries (`searchable-items.ts`) and the example screens that need no permission of their own
+  (`screen-declarations.test.ts`), and in the multi-tenant template also the `/ui` platform
+  prefix and its test case (`lib/utils/tenant-routing{,.test}.ts`).
 - **Translation keys** follow a naming rule: `page.ui.*`, `navigation.components`, and every
   `navigation.ui<Name>` and `search.ui<Name>` key. `RemoveExampleResourceKeysAsync` removes them from
   every resource file, so the cultures keep one key set.

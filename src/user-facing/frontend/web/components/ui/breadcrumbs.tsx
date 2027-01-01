@@ -1,12 +1,11 @@
 'use client'
 
 import { NavItem, NavItemGroup, navItems } from '@/nav-items'
-import { authUrls } from '@/auth-urls'
 import { LocalizedLink as Link } from './localized-link'
 import { usePathname } from 'next/navigation'
 import { humanizeKey, useTranslation, withoutLocale } from '@/i18n'
 import { useAppSelector } from '@/store/hooks'
-import { AuthState, cn, isAllowed } from '@/lib/utils'
+import { AuthState, canOpenScreen, cn } from '@/lib/utils'
 import { adminPath } from '@/lib/paths'
 import { ChevronRight } from 'lucide-react'
 
@@ -44,21 +43,11 @@ const findActivePathItems = (items: (NavItem | NavItemGroup)[], pathname: string
 }
 
 /**
- * Returns true when the user may actually open the screen a breadcrumb entry points at: the permissions the route is
- * guarded with in `auth-urls` are granted.
- * This is the same check the sidebar filters its entries with, so a trail never offers a link that would only
- * land on /unauthorized or bounce the user somewhere else. An item with no url is no screen, so it is never opened.
+ * Returns true when the user may actually open the screen a breadcrumb entry points at, by the same rule the guard
+ * and the other menus follow, so a trail never offers a link that would only bounce the user somewhere else.
+ * An item with no url is no screen, so it is never opened.
  */
-const canOpen = (item: NavItem, authState: AuthState): item is NavItem & { url: string } => {
-  if (item.url === undefined) {
-    return false
-  }
-  const authUrl = authUrls.find((url) => url.url === item.url)
-  if (authUrl?.permissions && !isAllowed(authState, authUrl.permissions)) {
-    return false
-  }
-  return true
-}
+const canOpen = (item: NavItem, authState: AuthState): item is NavItem & { url: string } => item.url !== undefined && canOpenScreen(authState, item.url)
 
 /** Props for the Breadcrumbs component, accepting optional extra styling on the list element. */
 interface BreadcrumbsProps {

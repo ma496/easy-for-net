@@ -3,11 +3,10 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useLocalizedRouter } from '@/hooks'
 import { SearchableItem, searchableItems } from '@/searchable-items'
-import { authUrls } from '@/auth-urls'
 import { humanizeKey, useTranslation } from '@/i18n'
 import { useAppSelector } from '@/store/hooks'
 import { CornerDownLeft, FileText, Search } from 'lucide-react'
-import { cn, isAllowed } from '@/lib/utils'
+import { canOpenScreen, cn } from '@/lib/utils'
 import { navItems, NavItem } from '@/nav-items'
 
 /** Each navigation url's icon - a child without one of its own takes its parent's - so a search result shows the icon its screen has in the sidebar. */
@@ -39,15 +38,7 @@ export const SearchComponent = () => {
   const inputId = useId()
   const authState = useAppSelector((state) => state.auth)
 
-  const available = useMemo(
-    () =>
-      searchableItems.filter((item) => {
-        const authUrl = authUrls.find((a) => a.url === item.url)
-        const isAuthorized = authUrl?.permissions ? isAllowed(authState, authUrl.permissions) : true
-        return isAuthorized
-      }),
-    [authState],
-  )
+  const available = useMemo(() => searchableItems.filter((item) => canOpenScreen(authState, item.url)), [authState])
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase()
