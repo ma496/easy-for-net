@@ -9,8 +9,8 @@ namespace Backend.Features.Identity.Core;
 
 /// <summary>
 /// Persists issued JWT (access/refresh) token pairs to the database and validates subsequent refresh-token requests.
-/// Each stored pair records the tenant its session acts in, so that refreshing a session re-establishes that very
-/// tenant rather than dropping it or carrying a previously active one.
+/// Each stored pair holds its session's recorded tenant, so that a renewal returns to that very tenant, once the
+/// account may act there, rather than dropping it or carrying one the session has left.
 /// </summary>
 public interface IAuthTokenService
 {
@@ -19,10 +19,10 @@ public interface IAuthTokenService
     /// </summary>
     /// <param name="tokens">The token pair that is about to be sent to the client.</param>
     /// <param name="tenantId">
-    /// The tenant the session acts in, or <see langword="null"/> when it acts in none - the state of a user
-    /// who holds no active membership, or who holds several and has not chosen between them. Every issuance
-    /// point states this explicitly, so that a session can never inherit whatever tenant happened to be
-    /// recorded last.
+    /// The session's recorded tenant, or <see langword="null"/> when it was established for none - the state of a
+    /// user who holds no active membership, or who holds several and has not chosen between them. It differs from
+    /// the acting tenant only while the account may not act there. Every issuance states it explicitly, so that a
+    /// session can never inherit whatever tenant happened to be recorded last.
     /// </param>
     /// <param name="sessionId">
     /// The session-store record the pair belongs to, or <see langword="null"/> for a pair with none. It is
@@ -42,7 +42,7 @@ public interface IAuthTokenService
     /// <param name="req">The incoming refresh request, carrying the user identifier and the refresh token.</param>
     /// <param name="cancellationToken">Token used to cancel the reads and the delete.</param>
     /// <returns>
-    /// Whether a live token was consumed and, when one was, the tenant its session was acting in. The tenant is
+    /// Whether a live token was consumed and, when one was, its session's recorded tenant. The tenant is
     /// returned here because the row that carries it is deleted by this call, and it is the only record of which
     /// tenant the expiring session was established for.
     /// </returns>
@@ -90,7 +90,7 @@ public interface IAuthTokenService
 
 /// <summary>
 /// The outcome of consuming a refresh token: whether a live, unexpired, not-yet-used token was found and
-/// deleted, and the tenant the session it belonged to was acting in. A consumed token with no tenant is a
+/// deleted, and the recorded tenant of the session it belonged to. A consumed token with no tenant is a
 /// legitimate outcome and is deliberately distinguishable from a rejected one, so that a caller never reads
 /// "no tenant" as "not valid" nor a rejection as a session with no tenant.
 /// </summary>
@@ -110,7 +110,7 @@ public sealed class RefreshTokenConsumption
     public bool Consumed { get; init; }
 
     /// <summary>
-    /// Gets the tenant the consumed session was acting in, or <see langword="null"/> when it acted in none.
+    /// Gets the recorded tenant of the consumed session, or <see langword="null"/> when it was established for none.
     /// Meaningful only while <see cref="Consumed"/> is <see langword="true"/>.
     /// </summary>
     public Guid? TenantId { get; init; }
@@ -146,7 +146,7 @@ public sealed class RefreshTokenConsumption
 /// arrive in. The soft-delete filter stays in force throughout.
 /// </para>
 /// <para>
-/// The one write opens the scope of the tenant the session is for, so the row is attributed exactly
+/// The one write opens the scope of the session's recorded tenant, so the row is attributed exactly
 /// the way every other tenant-scoped write is instead of inheriting the request's own tenant. That
 /// matters in three places: a sign-in and a refresh are anonymous and have no scope to inherit, a
 /// switch issues the session for the tenant being entered while still acting in the one being left,
@@ -170,7 +170,7 @@ public class AuthTokenService(AppDbContext dbContext, ITenantContext tenantConte
             UserId = tokens.UserId,
         };
 
-        // The session's own tenant is established for the write and nothing else, so the attribution
+        // The session's recorded tenant is established for the write and nothing else, so the attribution
         // rules see a row that agrees with the active scope rather than one that contradicts it or one
         // written with no scope at all. The scope is restored the moment the row is persisted.
         using (tenantId is { } sessionTenantId
@@ -194,7 +194,7 @@ public class AuthTokenService(AppDbContext dbContext, ITenantContext tenantConte
         var refreshTokenHash = HashToken(req.RefreshToken);
 
         // The row is read before it is deleted because a delete cannot hand back the columns it removed, and
-        // the tenant on this row is the only surviving record of which tenant the expiring session acted in.
+        // the tenant on this row is the only surviving record of the expiring session's recorded tenant.
         var issued = await dbContext.AuthTokens
             .AsNoTracking()
             .AcrossAllTenants()

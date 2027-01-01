@@ -35,10 +35,10 @@ principal before authorization. A change that takes a tenant away ends the affec
 through `Backend.Features.Identity.Core.Sessions.ISessionRevocationService`, after the change commits:
 removing a member or replacing their tenant roles ends that user's sessions in that tenant; suspending
 or deleting a tenant, or changing its plan, ends every session in it. Their access tokens answer 401 on
-the next request and their refresh tokens are refused. Refresh (`RefreshTokenEndpoint`) still re-checks
+the next request and their refresh tokens are refused. Renewal (`RefreshTokenEndpoint`) still re-checks
 membership and tenant status and drops a tenant that was suspended, deleted or left; the refresh row
-keeps it (`SessionScope.RecordedTenantId`), so a later refresh returns to it. Every session, at sign-in,
-ticket redemption, refresh and switch/exit, is issued by `ISessionIssuer.IssueAsync(account, scope, replaced)`,
+keeps it (`SessionScope.RecordedTenantId`), so a later renewal returns to it. Every session, at sign-in,
+ticket redemption, renewal and switch/exit, is issued by `ISessionIssuer.IssueAsync(account, scope, replaced)`,
 which also ends the replaced session and sets the cookies. A new Tenancy endpoint that changes who may act in a tenant, or with what, must revoke the same
 way, through `RevokeNowOrLaterAsync` (a store outage then leaves a stored job rather than a live
 session) — never inside the transaction, and never by touching the session store. So endpoints never set
