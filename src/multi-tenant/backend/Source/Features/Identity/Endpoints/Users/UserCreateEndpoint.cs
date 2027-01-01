@@ -73,22 +73,20 @@ sealed class UserCreateEndpoint(IUserService userService,
         // while one created inside a tenant belongs to that tenant and joins it below. Nothing the
         // caller sends can decide this, so no tenant can mint a platform account for itself.
         entity.IsPlatform = tenantContext.IsPlatformScope();
-        // Saving the account also grants it an active membership of the tenant being acted in, written
-        // in the same transaction by the service, so an administrator never creates an account that
-        // the very next list or read refuses to show them. The membership is attributed centrally from
-        // the active tenant rather than from anything the caller sent, so the request cannot name the
-        // tenant the new account lands in. Only a platform administrator reaches this with no tenant
-        // established, and then the account joins none.
+
+        // Inside a tenant the account joins that tenant and takes a seat; the tenant is the one acted in, never one
+        // the request names. In platform scope it joins none. Asked after the field checks above, so a request that
+        // is wrong anyway is told what is wrong with it rather than that the tenant is full.
         if (tenantContext.CurrentTenantId is { } tenantId)
         {
-            // The seat is reserved and the membership written in one transaction, because the tenant
-            // lock the reservation takes is what stops a concurrent addition taking the same last seat,
-            // and it lasts only as long as the transaction does. Asked after the field checks above, so
-            // a request that is wrong anyway is told what is wrong with it rather than that it is full.
-            await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-            await tenantMembershipService.ReserveSeatAsync(tenantId, cancellationToken);
-            await userService.CreateAsync(entity, request.Password);
-            await transaction.CommitAsync(cancellationToken);
+            await tenantMembershipService.AddNewAccountAsync(
+                tenantId,
+                async userId =>
+                {
+                    entity.Id = userId;
+                    await userService.CreateAsync(entity, request.Password);
+                },
+                cancellationToken);
         }
         else
         {

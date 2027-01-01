@@ -39,6 +39,41 @@ public class UserSeatLimitTests(App app) : FeatureTestsBase(app)
     }
 
     [Fact]
+    public async Task Overlapping_Creations_Never_Share_The_Last_Seat()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var tenant = await CreateTenantAsync();
+        var roleId = await CreateTenantRoleAsync(tenant.Id, Allow.User_Create);
+        var administrator = await CreateTenantUserAsync(tenant.Id, roleId);
+        await SetForTenantAsync(tenant.Id, FeatureNames.Identity_MaxUserCount, "2");
+        var client = await ClientForAsync(administrator.Username, tenant.Id);
+        UserCreateRequest[] requests = [NewUserRequest(roleId), NewUserRequest(roleId)];
+
+        // Both are let past every check made before the lock, and only then decided one after the other.
+        await using var transaction = await DbContext.Database.BeginTransactionAsync(cancellationToken);
+        await Service<ITenantLock>().AcquireAsync([tenant.Id], cancellationToken);
+        var creations = requests
+            .Select(request => client.POSTAsync<UserCreateEndpoint, UserCreateRequest, ProblemDetails>(request))
+            .ToList();
+        await WaitUntilBlockedByThisTestAsync(Task.WhenAny(creations), requests: 2);
+        await transaction.CommitAsync(cancellationToken);
+        var answers = await Task.WhenAll(creations);
+
+        answers.Select(answer => answer.Response.StatusCode)
+            .Should().BeEquivalentTo([HttpStatusCode.OK, HttpStatusCode.Forbidden]);
+        var refused = Array.FindIndex(answers, answer => answer.Response.StatusCode == HttpStatusCode.Forbidden);
+        answers[refused].Result.Errors.Should().ContainSingle()
+            .Which.Code.Should().Be(ErrorCodes.FeatureLimitExceeded.Value);
+        var created = requests[1 - refused].Username;
+        (await MembersAsync(tenant.Id)).Should().BeEquivalentTo([administrator.Username, created],
+            "the refused creation left no account, membership or role behind");
+
+        await SetForTenantAsync(tenant.Id, FeatureNames.Identity_MaxUserCount, "3");
+        var (retried, _) = await client.POSTAsync<UserCreateEndpoint, UserCreateRequest, ProblemDetails>(requests[refused]);
+        retried.StatusCode.Should().Be(HttpStatusCode.OK, "the refused username and email address are free to use again");
+    }
+
+    [Fact]
     public async Task Adding_A_Member_Beyond_The_Limit_Is_Refused_Even_From_The_Platform()
     {
         var tenant = await CreateTenantAsync();
@@ -159,6 +194,19 @@ public class UserSeatLimitTests(App app) : FeatureTestsBase(app)
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         problem.Errors.Should().ContainSingle().Which.Code.Should().Be(ErrorCodes.NotTenantMember.Value);
     }
+
+    /// <summary>
+    /// The usernames behind a tenant's memberships; a membership whose account is missing shows as <see langword="null"/>.
+    /// </summary>
+    private async Task<List<string?>> MembersAsync(Guid tenantId)
+        => await DbContext.TenantMemberships
+            .AcrossAllTenants()
+            .Where(membership => membership.TenantId == tenantId)
+            .Select(membership => DbContext.Users
+                .Where(account => account.Id == membership.UserId)
+                .Select(account => account.Username)
+                .FirstOrDefault())
+            .ToListAsync(TestContext.Current.CancellationToken);
 
     private Task<TestResult<ProblemDetails>> AddMemberAsync(Guid tenantId, Guid userId)
         => Client.POSTAsync<TenantMemberAddEndpoint, TenantMemberAddRequest, ProblemDetails>(new()

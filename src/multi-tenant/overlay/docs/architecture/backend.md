@@ -72,8 +72,9 @@ it answers 403 `featureDisabled` through `ExceptionProcessor`.
 A numeric feature is a **limit**, and exceeding one throws `FeatureLimitExceededException`, which
 `ExceptionProcessor` answers with 403 `featureLimitExceeded`. Two are enforced. `Identity.MaxUserCount`
 is checked in `TenantMembershipService` under the tenant row lock, so concurrent additions cannot both
-take the last seat: `AddAsync` checks it for every membership, and `UserCreateEndpoint` calls
-`ReserveSeatAsync` inside the same transaction as the account it creates. `GetSeatsAsync` is the one
+take the last seat: `AddAsync` checks it for an account that exists, and `AddNewAccountAsync`, which
+`UserCreateEndpoint` calls, for a new one, stored with its membership and roles or not at all.
+`IUserService.CreateAsync` itself never writes a membership. `GetSeatsAsync` is the one
 reading of seats taken and seats allowed; platform accounts take none. The guard enforces it, and
 `GET /users/seats` (the acting tenant) and `GET /tenants/{tenantId}/members/seats` (the route tenant)
 report it, so the web app disables its create and add-member buttons exactly when the API would refuse. `FileUploadEndpoint` holds every upload

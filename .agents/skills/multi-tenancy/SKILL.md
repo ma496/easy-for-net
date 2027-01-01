@@ -200,14 +200,21 @@ platform scope too): `IsMemberAsync`, `AddAsync` (grants the tenant's administra
 member and enforces `Identity.MaxUserCount` under a tenant row lock), `ReplaceRolesAsync`,
 `RemoveAsync` (both refuse to remove the last tenant administrator), `ReplaceRolesWithinChangeAsync` (the
 same replacement inside a change the caller is already making through the guard below), `GetSeatsAsync` (`TenantSeats`:
-`Used`, `Limit`, `IsFull`; platform accounts take no seat). A write path that creates a member itself
-reserves the seat in the same transaction:
+`Used`, `Limit`, `IsFull`; platform accounts take no seat). `IUserService.CreateAsync` writes no membership,
+whatever scope is active. An account created inside a tenant goes through `AddNewAccountAsync`, which opens the
+transaction, locks the tenant, checks the seat, runs the creation, writes the membership and commits. The
+creation uses the identifier it is given, so that one save stores both and the audit log places the account in
+the tenant's log:
 
 ```csharp
-await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
-await tenantMembershipService.ReserveSeatAsync(tenantId, ct);
-await userService.CreateAsync(entity, request.Password);
-await transaction.CommitAsync(ct);
+await tenantMembershipService.AddNewAccountAsync(
+    tenantId,
+    async userId =>
+    {
+        entity.Id = userId;
+        await userService.CreateAsync(entity, request.Password);
+    },
+    ct);
 ```
 
 Any change that can take a tenant's last administrator away — a user's roles or activity, a deleted user,

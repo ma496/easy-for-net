@@ -64,9 +64,8 @@ public class TestsDataSeeder(IUserService userService,
         // role instead, which belongs to no tenant and is held by no seeded account.
         var adminRoleId = await ReadBootstrapAdministratorRoleIdAsync();
 
-        // Created before the tenants that will hold them, and outside every tenant scope, so that
-        // UserService.CreateAsync writes no membership for them: which tenants they end up in is
-        // decided below, one membership at a time, rather than by the act of creating the account.
+        // Created before the tenants that will hold them: which tenants they end up in is decided below,
+        // one membership at a time.
         var limitedUserId = await CreateAccountAsync("limited");
         var noMembershipUserId = await CreateAccountAsync("nomember");
         var dualTenantUserId = await CreateAccountAsync("dual");
@@ -142,10 +141,9 @@ public class TestsDataSeeder(IUserService userService,
     }
 
     /// <summary>
-    /// Creates a user with a specific role, assigning all available permissions to that role, and -
-    /// because the whole of this runs inside the bootstrap tenant's scope - an active membership of
-    /// the bootstrap tenant. One membership each is what keeps sign-in resolving an active tenant for
-    /// the existing tests.
+    /// Creates a user with a specific role, assigning all available permissions to that role, and an
+    /// active membership of the bootstrap tenant. One membership each is what keeps sign-in resolving
+    /// an active tenant for the existing tests.
     /// </summary>
     private async Task<(Guid userId, Guid roleId)> CreateUserWithRoleAsync(List<Permission> permissions, string username, string roleName)
     {
@@ -164,23 +162,16 @@ public class TestsDataSeeder(IUserService userService,
 
             var user = await userService.GetByUsernameAsync(username) ??
                 await userService.CreateAsync(new User { SystemCreated = true, Username = username, Email = $"{username}@example.com" }, TestUsers.DefaultPassword);
-            if (!await userService.IsInRoleAsync(user.Id, role.Id))
-            {
-                await userService.AssignRoleAsync(user.Id, role.Id);
-            }
+            await JoinTenantAsync(TestTenants.BootstrapTenantId, user.Id, [role.Id]);
             return (user.Id, role.Id);
         }
     }
 
     /// <summary>
-    /// Creates an active account and deliberately joins it to no tenant, so that the memberships it
-    /// is to hold are named one at a time by the caller rather than implied by a scope.
+    /// Creates an active account that belongs to no tenant; the caller gives it its memberships.
     /// </summary>
     private async Task<Guid> CreateAccountAsync(string username)
     {
-        // Platform scope rather than no scope at all: it reads as "acting in no tenant", which is
-        // precisely the state in which creating an account writes no membership, and it says so
-        // explicitly instead of relying on the seeder never having established anything.
         using (tenantContext.BeginPlatformScope())
         {
             var user = await userService.GetByUsernameAsync(username) ??

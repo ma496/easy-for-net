@@ -45,17 +45,12 @@ public interface IUserService
     IQueryable<User> TenantUsers();
 
     /// <summary>
-    /// Creates an account with the supplied password and, when the caller is acting inside a tenant,
-    /// grants the new account an active membership of that tenant in the same transaction, so an
-    /// administrator never creates an account they cannot then see.
+    /// Creates an account with the supplied password. It joins no tenant, whatever scope is active: an account
+    /// created inside a tenant is created through <see cref="ITenantMembershipService.AddNewAccountAsync"/>.
     /// </summary>
     /// <param name="user">The account to create, carrying any role assignments it is to start with.</param>
     /// <param name="password">The initial password, hashed before it is stored.</param>
     /// <returns>The created account.</returns>
-    /// <remarks>
-    /// No membership is written when the caller is acting in no tenant: self-service sign-up creates
-    /// a global account that joins nothing, and the seeder runs before any tenant exists at all.
-    /// </remarks>
     Task<User> CreateAsync(User user, string password);
 
     /// <summary>
@@ -167,19 +162,6 @@ public class UserService(AppDbContext dbContext,
     {
         user.PasswordHash = passwordHasher.HashPassword(password);
         dbContext.Users.Add(user);
-
-        // A tenant is established for a request made from inside one, resolved to the platform for the
-        // anonymous and self-service flows, and not established at all for the seeder, which runs
-        // before any request. Only the first of those grants a membership, and asking whether a scope
-        // exists before reading it is what keeps the other two working rather than failing.
-        if (tenantContext.IsResolved && tenantContext.CurrentTenantId is { } activeTenantId)
-        {
-            // The account's key is generated when it is added rather than when it is saved, so the
-            // membership can name it and both rows land in one transaction: an account is never left
-            // behind without the membership that makes its creator able to see it.
-            dbContext.TenantMemberships.Add(new() { TenantId = activeTenantId, UserId = user.Id });
-        }
-
         await dbContext.SaveChangesAsync();
         return user;
     }

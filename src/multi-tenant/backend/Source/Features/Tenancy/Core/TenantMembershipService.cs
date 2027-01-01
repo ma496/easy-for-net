@@ -6,9 +6,9 @@ using Backend.Features.Tenancy.Core.FeatureManagement;
 namespace Backend.Features.Tenancy.Core;
 
 /// <summary>
-/// Owns who belongs to a tenant: whether an account holds a membership there, and the three changes
-/// that can be made to one - added, re-roled, removed. A membership carries no state beyond its own
-/// existence, so every question below is answered by the row and never by a status column: an
+/// Owns who belongs to a tenant: whether an account holds a membership there, and the changes
+/// that can be made to one - added, for an account that exists or a new one, re-roled, removed. A
+/// membership carries no state beyond its own existence, so every question below is answered by the row and never by a status column: an
 /// account is a member of a tenant while a membership row for the pair exists and has not been
 /// removed, and a removed membership is soft-deleted, which is what makes re-adding the same account
 /// an ordinary creation rather than a special case.
@@ -91,26 +91,29 @@ public interface ITenantMembershipService
     Task<TenantMembershipAddResult> AddAsync(Guid tenantId, Guid userId, IReadOnlyCollection<Guid> roleIds, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Reserves a seat in a tenant for an ordinary account whose membership the caller is about to
-    /// write itself: the tenant is locked, and the request is refused with
-    /// <see cref="FeatureLimitExceededException"/> when the tenant already holds as many accounts as its
-    /// <c>Identity.MaxUserCount</c> limit allows.
+    /// Creates an account as a member of a tenant: the account, the roles it is created with, its membership and
+    /// its seat are stored together or not at all.
     /// </summary>
-    /// <param name="tenantId">The tenant a seat is wanted in.</param>
-    /// <param name="cancellationToken">Token used to cancel the reads.</param>
+    /// <param name="tenantId">The tenant the new account joins.</param>
+    /// <param name="createAccount">
+    /// Creates and saves an ordinary account under the identifier it is given, with any roles it is to hold in the
+    /// tenant. It runs in the tenant's scope.
+    /// </param>
+    /// <param name="cancellationToken">Token used to cancel the reads, the writes and the transaction.</param>
+    /// <exception cref="FeatureLimitExceededException">Every seat the tenant's <c>Identity.MaxUserCount</c> limit allows is taken; the account was not created.</exception>
     /// <remarks>
-    /// This is for the one write path that does not go through <see cref="AddAsync"/> - an account
-    /// created from inside a tenant, whose membership is saved together with the account. It must be
-    /// called inside a transaction the caller has opened and that also writes that membership: the lock
-    /// lasts until the transaction ends, and it is only the lock that stops a concurrent addition
-    /// taking the seat counted here. Called outside a transaction, the check would still run but would
-    /// guard nothing.
+    /// The creation runs in a transaction opened here, with the tenant locked, so two accounts created at the same
+    /// moment cannot both take the last seat. When anything fails it is all rolled back and this scope's
+    /// <see cref="AppDbContext"/> tracks nothing.
+    /// <para>
+    /// Unlike <see cref="AddAsync"/> it grants nothing of its own, not even to a tenant's first member.
+    /// </para>
     /// </remarks>
-    Task ReserveSeatAsync(Guid tenantId, CancellationToken cancellationToken = default);
+    Task AddNewAccountAsync(Guid tenantId, Func<Guid, Task> createAccount, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Reports how many seats a tenant has taken and how many its <c>Identity.MaxUserCount</c> limit
-    /// allows - the same reading <see cref="AddAsync"/> and <see cref="ReserveSeatAsync"/> enforce, so
+    /// allows - the same reading <see cref="AddAsync"/> and <see cref="AddNewAccountAsync"/> enforce, so
     /// a screen showing it and the refusal it predicts cannot disagree.
     /// </summary>
     /// <param name="tenantId">The tenant being asked about.</param>
@@ -273,10 +276,35 @@ public class TenantMembershipService(AppDbContext dbContext,
     }
 
     /// <inheritdoc />
-    public async Task ReserveSeatAsync(Guid tenantId, CancellationToken cancellationToken = default)
+    public async Task AddNewAccountAsync(Guid tenantId, Func<Guid, Task> createAccount, CancellationToken cancellationToken = default)
     {
-        await tenantLock.AcquireAsync([tenantId], cancellationToken);
-        await EnsureSeatAvailableAsync(tenantId, cancellationToken);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+        try
+        {
+            // Counted inside the lock, so the seats counted cannot change before this membership is saved.
+            await tenantLock.AcquireAsync([tenantId], cancellationToken);
+            await EnsureSeatAvailableAsync(tenantId, cancellationToken);
+
+            using (tenantContext.BeginTenant(tenantId))
+            {
+                // Staged first, so that the save storing the account stores its membership too: the audit log
+                // records an account in the tenant's log only when it is a member as it is saved.
+                var userId = Guid.CreateVersion7();
+                dbContext.TenantMemberships.Add(new TenantMembership { UserId = userId });
+                await createAccount(userId);
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            // The transaction is rolled back as it is disposed; what it would have written goes with it, so that
+            // no later save stores it.
+            dbContext.ChangeTracker.Clear();
+            throw;
+        }
     }
 
     /// <inheritdoc />
