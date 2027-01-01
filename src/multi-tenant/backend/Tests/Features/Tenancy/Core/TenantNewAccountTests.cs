@@ -16,16 +16,17 @@ public class TenantNewAccountTests(App app) : TenancyTestsBase(app)
         var tenant = await CreateTenantAsync();
         var roleId = await CreateTenantRoleAsync(tenant.Id);
         var username = $"u{Guid.NewGuid():N}";
-        User NewAccount() => new()
+        User NewAccount(Guid id) => new()
         {
+            Id = id,
             Username = username,
             Email = $"{username}@example.com",
             UserRoles = [new UserRole { RoleId = roleId }]
         };
 
-        var failing = async () => await MembershipService.AddNewAccountAsync(tenant.Id, async () =>
+        var failing = async () => await MembershipService.AddNewAccountAsync(tenant.Id, async userId =>
         {
-            await UserService.CreateAsync(NewAccount(), TestUsers.DefaultPassword);
+            await UserService.CreateAsync(NewAccount(userId), TestUsers.DefaultPassword);
             // Left unsaved, to show that a later save does not store it either.
             DbContext.Users.Add(new User { Username = $"{username}x", Email = $"{username}x@example.com", PasswordHash = "x" });
             throw new InvalidOperationException("The creation failed.");
@@ -37,8 +38,9 @@ public class TenantNewAccountTests(App app) : TenancyTestsBase(app)
         (await DbContext.UserRoles.AnyAsync(assignment => assignment.RoleId == roleId, cancellationToken)).Should().BeFalse();
         (await MembershipService.GetSeatsAsync(tenant.Id, cancellationToken)).Used.Should().Be(0);
 
-        var retried = NewAccount();
-        await MembershipService.AddNewAccountAsync(tenant.Id, async () => (await UserService.CreateAsync(retried, TestUsers.DefaultPassword)).Id, cancellationToken);
+        await MembershipService.AddNewAccountAsync(
+            tenant.Id, userId => UserService.CreateAsync(NewAccount(userId), TestUsers.DefaultPassword), cancellationToken);
+        var retried = await DbContext.Users.SingleAsync(account => account.Username == username, cancellationToken);
         (await MembershipService.IsMemberAsync(tenant.Id, retried.Id, cancellationToken))
             .Should().BeTrue("the username and email address are free to use again");
     }

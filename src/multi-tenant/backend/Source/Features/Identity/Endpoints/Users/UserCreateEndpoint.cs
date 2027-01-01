@@ -81,7 +81,11 @@ sealed class UserCreateEndpoint(IUserService userService,
         {
             await tenantMembershipService.AddNewAccountAsync(
                 tenantId,
-                async () => (await userService.CreateAsync(entity, request.Password)).Id,
+                async userId =>
+                {
+                    entity.Id = userId;
+                    await userService.CreateAsync(entity, request.Password);
+                },
                 cancellationToken);
         }
         else

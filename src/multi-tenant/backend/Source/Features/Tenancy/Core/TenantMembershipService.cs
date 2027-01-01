@@ -95,7 +95,10 @@ public interface ITenantMembershipService
     /// its seat are stored together or not at all.
     /// </summary>
     /// <param name="tenantId">The tenant the new account joins.</param>
-    /// <param name="createAccount">Creates an ordinary account, with any roles it is to hold in the tenant, saves it and returns its identifier.</param>
+    /// <param name="createAccount">
+    /// Creates and saves an ordinary account under the identifier it is given, with any roles it is to hold in the
+    /// tenant. It runs in the tenant's scope.
+    /// </param>
     /// <param name="cancellationToken">Token used to cancel the reads, the writes and the transaction.</param>
     /// <exception cref="FeatureLimitExceededException">Every seat the tenant's <c>Identity.MaxUserCount</c> limit allows is taken; the account was not created.</exception>
     /// <remarks>
@@ -106,7 +109,7 @@ public interface ITenantMembershipService
     /// Unlike <see cref="AddAsync"/> it grants nothing of its own, not even to a tenant's first member.
     /// </para>
     /// </remarks>
-    Task AddNewAccountAsync(Guid tenantId, Func<Task<Guid>> createAccount, CancellationToken cancellationToken = default);
+    Task AddNewAccountAsync(Guid tenantId, Func<Guid, Task> createAccount, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Reports how many seats a tenant has taken and how many its <c>Identity.MaxUserCount</c> limit
@@ -273,7 +276,7 @@ public class TenantMembershipService(AppDbContext dbContext,
     }
 
     /// <inheritdoc />
-    public async Task AddNewAccountAsync(Guid tenantId, Func<Task<Guid>> createAccount, CancellationToken cancellationToken = default)
+    public async Task AddNewAccountAsync(Guid tenantId, Func<Guid, Task> createAccount, CancellationToken cancellationToken = default)
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
@@ -283,11 +286,13 @@ public class TenantMembershipService(AppDbContext dbContext,
             await tenantLock.AcquireAsync([tenantId], cancellationToken);
             await EnsureSeatAvailableAsync(tenantId, cancellationToken);
 
-            var userId = await createAccount();
-
             using (tenantContext.BeginTenant(tenantId))
             {
+                // Staged first, so that the save storing the account stores its membership too: the audit log
+                // records an account in the tenant's log only when it is a member as it is saved.
+                var userId = Guid.CreateVersion7();
                 dbContext.TenantMemberships.Add(new TenantMembership { UserId = userId });
+                await createAccount(userId);
                 await dbContext.SaveChangesAsync(cancellationToken);
             }
 

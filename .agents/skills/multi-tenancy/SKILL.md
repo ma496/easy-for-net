@@ -202,12 +202,18 @@ member and enforces `Identity.MaxUserCount` under a tenant row lock), `ReplaceRo
 same replacement inside a change the caller is already making through the guard below), `GetSeatsAsync` (`TenantSeats`:
 `Used`, `Limit`, `IsFull`; platform accounts take no seat). `IUserService.CreateAsync` writes no membership,
 whatever scope is active. An account created inside a tenant goes through `AddNewAccountAsync`, which opens the
-transaction, locks the tenant, checks the seat, runs the creation, writes the membership and commits:
+transaction, locks the tenant, checks the seat, runs the creation, writes the membership and commits. The
+creation uses the identifier it is given, so that one save stores both and the audit log places the account in
+the tenant's log:
 
 ```csharp
 await tenantMembershipService.AddNewAccountAsync(
     tenantId,
-    async () => (await userService.CreateAsync(entity, request.Password)).Id,
+    async userId =>
+    {
+        entity.Id = userId;
+        await userService.CreateAsync(entity, request.Password);
+    },
     ct);
 ```
 
