@@ -15,7 +15,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { listProcesses } from "../lib/api-process.mjs";
 import { isPortFree } from "../lib/dev-ports.mjs";
 import { STACK_RECORD } from "../lib/dev-stack.mjs";
-import { IS_WINDOWS, isAlive } from "../lib/proc.mjs";
+import { IS_WINDOWS, descendantsOf, isAlive } from "../lib/proc.mjs";
 import { REPO_ROOT, config } from "../lib/project-config.mjs";
 
 /** Every stub API that started, one JSON line each: what the clean-up stops and `running()` reads. */
@@ -54,8 +54,9 @@ const server = createServer((_, res) => {
   res.setHeader("content-type", "application/json");
   res.end(JSON.stringify({ status: "ok", repoRoot: REPO_ROOT, app: app.name }));
 });
-// \`slow-start\` leaves its port open for another process to take first.
-setTimeout(() => server.listen(port, "localhost", () => console.log("listening")), existsSync("slow-start") ? 2000 : 0);
+// \`slow-start\` leaves its port open for another process to take first. \`no-answer\` never listens and
+// lives on, as the launcher does while \`dotnet watch\` waits for a failed build or a lost port to be fixed.
+if (!existsSync("no-answer")) setTimeout(() => server.listen(port, "localhost", () => console.log("listening")), existsSync("slow-start") ? 2000 : 0);
 // Never outlives a test run that was itself killed.
 setTimeout(() => process.exit(1), 120_000);
 `;
@@ -204,10 +205,20 @@ export async function scriptCheckout(t, { apps = ["alpha", "beta"], checks } = {
     });
   const run = (...args) => runWith({}, ...args);
 
+  const devRuns = [];
+  /** Every process below a running `pnpm dev`, noted so that it is stopped even if the command leaves it. */
+  const noteDevTree = (run) => {
+    for (const pid of descendantsOf(listProcesses().map((p) => [p.pid, p.ppid]), run.pid)) {
+      run.tree.add(pid);
+      spawned.add(pid);
+    }
+  };
+
   // A stack looks for ports from these up, so two tests at once do not look in the same place.
   const stackEnv = { DEV_PROXY_PORT: String(await freePort()), DEV_WEB_PORT: String(await freePort()), DEV_API_PORT: String(await freePort()) };
 
   t.after(async () => {
+    for (const run of devRuns) if (run.exitCode() === null) noteDevTree(run);
     for (const child of children) child.kill("SIGKILL");
     for (const { pid } of running()) process.kill(pid, "SIGKILL");
     // Only what was seen in this checkout's own record or spawned here; a test that records a foreign pid spawned it.
@@ -289,6 +300,46 @@ export async function scriptCheckout(t, { apps = ["alpha", "beta"], checks } = {
         await sleep(100);
       }
       throw new Error(`node ${args.join(" ")} did not start`);
+    },
+    /**
+     * Run `pnpm dev` for `app` on the checkout's port, its services up and its web app a stub `next`.
+     * It runs on: wait for a line with `until`, for its end with `ended`, and end it with `interrupt`.
+     */
+    dev(app, extraEnv = {}) {
+      const { web } = appEntry(app);
+      for (const probe of ["pg-ready", "redis-ready"]) write(`scripts/${probe}.mjs`, 'console.log("ready localhost:1");\n');
+      write(`${web}/${NEXT_BIN}`, STUB_NEXT);
+      write(`${web}/package.json`, JSON.stringify({ scripts: { dev: `node ${NEXT_BIN}` } }));
+      const child = spawn(process.execPath, ["scripts/dev.mjs", "--no-docker", "--app", app], {
+        cwd: root,
+        env: { ...env, ...stackEnv, DEV_API_PORT: String(port), ...extraEnv },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      children.add(child);
+      let output = "";
+      for (const stream of [child.stdout, child.stderr]) stream.on("data", (d) => (output += d));
+      const ended = new Promise((resolve) => child.once("close", resolve));
+      const run = { pid: child.pid, tree: new Set(), exitCode: () => child.exitCode };
+      devRuns.push(run);
+      return {
+        ended,
+        output: () => output,
+        interrupt: () => child.kill("SIGINT"),
+        /** Wait until it has printed `pattern`, and note the processes it runs by then. */
+        async until(pattern) {
+          for (let i = 0; i < 300 && !pattern.test(output) && child.exitCode === null; i++) await sleep(100);
+          if (!pattern.test(output)) throw new Error(`pnpm dev did not print ${pattern}:\n${output}`);
+          noteDevTree(run);
+        },
+        /** What it started and is still running, once that had time to stop. */
+        async left() {
+          const still = () => [...run.tree].filter(isRunning);
+          for (let i = 0; i < 50 && still().length > 0; i++) await sleep(100);
+          return still();
+        },
+        /** How many processes it was seen to run. */
+        seen: () => run.tree.size,
+      };
     },
     /** The apps whose settings the dependency was probed with, in order. */
     probed: () => (existsSync(join(root, ".agent-runs/probes.log")) ? readFileSync(join(root, ".agent-runs/probes.log"), "utf8").trim().split("\n") : []),
