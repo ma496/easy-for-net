@@ -1,6 +1,6 @@
 # Option loading for the lazy selects
 
-Status: ready-for-agent
+Status: resolved
 
 ## Problem Statement
 

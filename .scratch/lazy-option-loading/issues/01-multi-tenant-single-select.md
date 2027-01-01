@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The option loader is a plain module outside React, built test-first against a fake fetch, with a doc comment saying why it lives there
 - [x] After scrolling to the end and searching, every page of the matches can be reached

@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 (Multi-tenant: the multi-select uses the same loader).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The option loader, the hook, the shared panel and both fields behave as in the multi-tenant web app after ticket 02, with their tests. The templates share no code, so they are copied, not imported
 - [x] The old loading logic, `generateRequest` and the "Selected" text are gone from this template

@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 (Multi-tenant: the single select loads reliably).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The multi-select loads through the option loader, the hook and the shared panel of ticket 01, and its own copy of the loading logic is gone
 - [x] Scrolling, searching, errors and Retry behave in the multi-select as ticket 01 describes
