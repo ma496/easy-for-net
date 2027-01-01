@@ -258,7 +258,13 @@ Worth knowing before changing the fixtures, because each of these is load-bearin
 - a permission requiring an undeclared feature, or a `Platform`-scoped permission requiring any
   (`PermissionFeatureDeclarationTests`);
 - a file that can take a tenant administrator away without calling `ITenantAdministrationGuard`, unless it is
-  in the written exemption list (`TenantAdministrationTests`).
+  in the written exemption list (`TenantAdministrationTests`);
+- a file that makes an access change (an account's activity, credentials or deletion, a role, its grants or its
+  holders, a membership, a tenant's status, plan, identifier or deletion, feature values) without revoking the
+  sessions it affects, unless it is in the written exemption list with its reason
+  (`AccessChangeRevocationTests`). Exempt a file only when no session can be left holding the old access. The
+  test works per file, so a second change in a file that already revokes needs its own behaviour test. A new
+  service operation that makes such a change is added to the calls the test looks for, with a sample.
 
 `Tests/Architect/Features/Feature{A,B}` are deliberate violations used as fixtures — leave them
 alone.

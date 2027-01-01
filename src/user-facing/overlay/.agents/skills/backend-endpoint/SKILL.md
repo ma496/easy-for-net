@@ -233,7 +233,9 @@ most changes cannot be repeated to end what the outage left. Its arguments are s
 (`ChangePermissionsEndpoint`, `RoleDeleteEndpoint`); `RevokeUserExceptAsync(userId, currentSessionId, ...)`
 keeps the caller's own session (`ChangePasswordEndpoint`). Each refuses to run
 inside an open transaction, so commit first.
-Profile fields (username, email, names) revoke nothing.
+Profile fields (username, names) revoke nothing; a confirmed change of email does.
+
+`Tests/Architect/AccessChangeRevocationTests` fails on a file that makes such a change and does not revoke.
 
 ## Errors and status codes
 

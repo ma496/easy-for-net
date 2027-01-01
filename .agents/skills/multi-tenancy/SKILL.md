@@ -34,7 +34,7 @@ database read; an unauthenticated request stays unresolved. The token carries on
 principal before authorization. A change that takes a tenant away ends the affected sessions at once
 through `Backend.Features.Identity.Core.Sessions.ISessionRevocationService`, after the change commits:
 removing a member or replacing their tenant roles ends that user's sessions in that tenant; suspending
-or deleting a tenant, or changing its plan, ends every session in it. Their access tokens answer 401 on
+or deleting a tenant, or changing its plan or identifier, ends every session in it. Their access tokens answer 401 on
 the next request and their refresh tokens are refused. Refresh still re-checks membership and tenant
 status (`TokenService.SetRenewalPrivilegesAsync`) and drops a tenant that was suspended, deleted or
 left. A new Tenancy endpoint that changes who may act in a tenant, or with what, must revoke the same
@@ -320,6 +320,7 @@ platform account inside a tenant); `ClientForAsync` gives a second identity its 
   signed-in caller still carries its tenant scope there, so name the target — the platform for
   account-level work (sign-up, password reset, verification: `GetAsync<T>(null)`,
   `EnqueueAccountMail`, `EnqueueForPlatform`), or the tenant being entered once its membership is checked (sign-in).
-- A new endpoint that changes a membership, a tenant's status or its plan without revoking the
+- A new endpoint that changes a membership, a tenant's status, plan or identifier without revoking the
   affected sessions through `ISessionRevocationService` after it commits: the sessions keep acting on
-  what they were created with until they are replaced.
+  what they were created with until they are replaced. `Tests/Architect/AccessChangeRevocationTests` fails on
+  such a file, but not on a second change beside one that revokes.

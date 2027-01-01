@@ -260,7 +260,12 @@ Worth knowing before changing the fixtures, because each of these is load-bearin
 ## Architecture tests
 
 `Tests/Architect` runs with the same suite and fails on cross-feature dependencies
-(`FeatureDependencyTests`) and direct use of a `[NoDirectUse]` class (`NoDirectUseTests`).
+(`FeatureDependencyTests`), direct use of a `[NoDirectUse]` class (`NoDirectUseTests`), and a file that makes an
+access change (an account's activity, credentials or deletion, a role, its grants or its holders) without
+revoking the sessions it affects, unless it is in the written exemption list with its reason
+(`AccessChangeRevocationTests`). Exempt a file only when no session can be left holding the old access. That test
+works per file, so a second change in a file that already revokes needs its own behaviour test. A new service
+operation that makes such a change is added to the calls the test looks for, with a sample.
 
 `Tests/Architect/Features/Feature{A,B}` are deliberate violations used as fixtures — leave them
 alone.
