@@ -4,16 +4,16 @@
 
 **Blocked by:** 02 (Overlapping role changes are refused whole, multi-tenant), 03 (Overlapping role changes are refused whole, user-facing)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] In each template both role endpoints use the operation, and neither queries the holders itself.
-- [ ] The holders are read when the operation runs, after the change has committed, and are found for a deleted role too.
-- [ ] In multi-tenant only the sessions in the role's own scope end; a holder's sessions elsewhere go on working. In user-facing every session of each holder ends.
-- [ ] After a session store outage, the stored job ends the holders' sessions.
-- [ ] The operation refuses to run inside an open transaction, like the others.
-- [ ] Resubmitting the permissions a role already holds still ends no session, nor does a refused change.
-- [ ] The documentation on replacing a member's roles and on removing a member says that a session keeps the grants it was created with, and that the caller ends the member's sessions in that tenant after the commit.
-- [ ] `pnpm verify --autostart` passes.
+- [x] In each template both role endpoints use the operation, and neither queries the holders itself.
+- [x] The holders are read when the operation runs, after the change has committed, and are found for a deleted role too.
+- [x] In multi-tenant only the sessions in the role's own scope end; a holder's sessions elsewhere go on working. In user-facing every session of each holder ends.
+- [x] After a session store outage, the stored job ends the holders' sessions.
+- [x] The operation refuses to run inside an open transaction, like the others.
+- [x] Resubmitting the permissions a role already holds still ends no session, nor does a refused change.
+- [x] The documentation on replacing a member's roles and on removing a member says that a session keeps the grants it was created with, and that the caller ends the member's sessions in that tenant after the commit.
+- [x] `pnpm verify --autostart` passes.
 
 ## Notes
 
