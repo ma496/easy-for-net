@@ -63,4 +63,13 @@ describe('LazyOptionList', () => {
     expect(red).not.toContain('bg-primary/10')
     expect(green.replace(/<[^>]*>/g, '')).toBe('Green')
   })
+
+  it('marks only the selected rows with a checkbox, and only in a list of several choices', () => {
+    const isSelected = (value: string) => value === 'g'
+    const [red, green] = rows(render({ options, isSelected, multiple: true }))
+
+    expect(green).toMatch(/<input type="checkbox"[^>]* checked=""/)
+    expect(red).not.toContain('<input')
+    expect(render({ options, isSelected })).not.toContain('<input')
+  })
 })

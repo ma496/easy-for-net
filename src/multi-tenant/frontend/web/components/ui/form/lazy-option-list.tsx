@@ -8,6 +8,8 @@ import type { OptionLoaderState } from './option-loader'
 
 /** Props for LazyOptionList. */
 export interface LazyOptionListProps extends Pick<OptionLoaderState, 'options' | 'loading' | 'error'> {
+  /** Whether several options can be chosen: a selected row then carries a checkbox mark. */
+  multiple?: boolean
   isSelected: (value: string) => boolean
   onSelect: (value: string) => void
   onRetry: () => void
@@ -16,7 +18,7 @@ export interface LazyOptionListProps extends Pick<OptionLoaderState, 'options' |
 /**
  * The rows of a lazy select's dropdown panel: the options loaded so far, followed by what is loading or why it failed.
  */
-export const LazyOptionList = ({ options, loading, error, isSelected, onSelect, onRetry }: LazyOptionListProps) => {
+export const LazyOptionList = ({ options, loading, error, multiple, isSelected, onSelect, onRetry }: LazyOptionListProps) => {
   const { t } = useTranslation()
 
   return (
@@ -31,6 +33,7 @@ export const LazyOptionList = ({ options, loading, error, isSelected, onSelect, 
           )}
           onClick={() => onSelect(opt.value)}
         >
+          {multiple && isSelected(opt.value) && <input type="checkbox" checked readOnly className="form-checkbox h-4 w-4 text-primary" />}
           <span className="truncate">{opt.label}</span>
         </li>
       ))}

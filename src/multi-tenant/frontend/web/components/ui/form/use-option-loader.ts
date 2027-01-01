@@ -16,6 +16,7 @@ interface UseOptionLoaderOptions<TItem, TRequest> extends Omit<OptionLoaderInput
 /**
  * Connects a field to an option loader of its own: it sends the loader's requests through the endpoint's lazy query hook
  * and holds the text of the search box, which the loader gets once the typing pauses. The first page loads on mount.
+ * `searched` tells whether the options are those of a search rather than the whole list.
  */
 export const useOptionLoader = <TItem, TRequest extends ListRequestDto<string>>({ useLazyQuery, ...inputs }: UseOptionLoaderOptions<TItem, TRequest>) => {
   const [loader] = useState(() => createOptionLoader<TItem, TRequest>())
@@ -40,5 +41,5 @@ export const useOptionLoader = <TItem, TRequest extends ListRequestDto<string>>(
 
   useEffect(() => loader.search(debouncedSearch), [loader, debouncedSearch])
 
-  return { ...state, search, setSearch, loadMore: loader.loadMore, retry: loader.retry }
+  return { ...state, search, setSearch, searched: debouncedSearch.trim() !== '', loadMore: loader.loadMore, retry: loader.retry }
 }

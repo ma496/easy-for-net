@@ -434,6 +434,35 @@ describe('option loader, preselected values', () => {
     expect(loader.getState().labels.has('9')).toBe(false)
   })
 
+  it('repeats only the batch that failed', async () => {
+    const all = items(1000, 1149)
+    const { loader, requests, answer, fail } = setup({ selectedIds: all.map((item) => item.id) })
+    await answer(0, items(1, 2), 200)
+    await answer(1, all.slice(0, 100))
+    await fail(2)
+
+    loader.retry()
+    await answer(3, all.slice(100))
+
+    expect(requests).toHaveLength(4)
+    expect(requests[3]).toEqual(requests[2])
+    expect(all.filter((item) => loader.getState().labels.get(item.id) !== item.name)).toEqual([])
+  })
+
+  it('starts the options over when the tenant changes, and asks it for a value the one before did not have', async () => {
+    const { loader, requests, answer, update, shown } = setup({ selectedIds: ['1', '9'], filters: { tenantId: 't1' } })
+    await answer(0, items(1, 2), 2)
+    await answer(1, items(1, 1))
+
+    update({ filters: { tenantId: 't2' } })
+
+    expect(shown()).toEqual([])
+    expect(requests.slice(2)).toEqual([{ page: 1, pageSize: 2, tenantId: 't2' }, { page: 1, pageSize: 1, includeIds: ['9'], tenantId: 't2' }])
+    await answer(2, items(8, 9), 2)
+    expect(shown()).toEqual(['8', '9'])
+    expect(loader.getState().labels.get('9')).toBe('Item 9')
+  })
+
   it('sends nothing and tells nobody when the same values are passed again', async () => {
     const { loader, requests, answer, update } = setup({ selectedIds: ['9'] })
     await answer(0, items(1, 2), 20)
