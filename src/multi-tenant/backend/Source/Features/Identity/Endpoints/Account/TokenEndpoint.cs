@@ -5,7 +5,6 @@ using Backend.Features.Audit.Core;
 using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Entities;
 using Backend.Features.Identity.Core.Sessions;
-using Backend.Features.Settings.Core;
 using Backend.Middleware;
 
 namespace Backend.Features.Identity.Endpoints.Account;
@@ -51,10 +50,8 @@ sealed class TokenEndpoint(IUserService userService,
                            ITenantService tenantService,
                            ITenantHostResolver tenantHostResolver,
                            ISessionIssuer sessionIssuer,
-                           ISettingProvider settingProvider,
                            IAccountLockoutService accountLockoutService,
-                           IAuditRecorder auditRecorder,
-                           IOptions<AuthSetting> authSetting) : Endpoint<TokenRequest, TokenResponse>
+                           IAuditRecorder auditRecorder) : Endpoint<TokenRequest, TokenResponse>
 {
     public override void Configure()
     {
@@ -137,54 +134,13 @@ sealed class TokenEndpoint(IUserService userService,
             this.ThrowError(ErrorCodes.UserNotActive);
         var (tenantId, tenantIdentifier) = await ResolveTenantAsync(user, req.TenantIdentifier, c);
 
-        // Whether the email must be verified is the setting of the tenant being entered - its own override,
-        // else the platform's, else the default - so it is asked only once that tenant is known. A platform
-        // account entering no tenant is held to the platform's value.
-        var generalSettings = await settingProvider.GetAsync<GeneralSettings>(tenantId, c);
-        if (generalSettings.IsEmailVerificationRequired && !user.IsEmailVerified)
-            this.ThrowError(ErrorCodes.EmailNotVerified);
-
-        // Recorded before the token pair is asked for, because the refresh-token row written for this
-        // session is all a later refresh has to go on: recording the tenant here is what makes a refresh
-        // re-establish the very tenant the session started in rather than none.
-        TokenService.RecordSessionTenant(HttpContext, tenantId);
-
-        // The session the caller starts with is minted for the tenant being acted in and for no other,
-        // its grants narrowed to the scope that tenant puts it in. It is what every request made with
-        // the token below is authorized on, until the session is renewed, switched, revoked or replaced
-        // by a new sign-in. The token and the cookie carry only the account and the session's identifier.
-        var session = await sessionIssuer.IssueAsync(user, tenantId, tenantIdentifier, c);
-        TokenService.RecordSession(HttpContext, session, user.SecurityStamp);
-
-        var claims = SessionClaims.ForToken(user.Id, session.SessionId);
-
-        // for cookie authentication
-        await CookieAuth.SignInAsync(u =>
-        {
-            u.Claims.AddRange(claims);
-        });
-
-        // for jwt authentication
-        Response = await CreateTokenWith<TokenService>(user.Id.ToString(), u =>
-        {
-            u.Claims.AddRange(claims);
-        });
-
-        // Store refresh token in cookie
-        if (Response.RefreshToken != null)
-        {
-            var cookieOptions = new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = HttpContext.Request.IsHttps,
-                SameSite = SameSiteMode.Strict,
-                Expires = DateTime.UtcNow.AddHours(authSetting.Value.RefreshTokenValidity)
-            };
-            HttpContext.Response.Cookies.Append("refreshToken", $"{Response.UserId}:{Response.RefreshToken}", cookieOptions);
-        }
+        // The session is issued for the tenant being acted in and for no other. It is what every request made
+        // with its token is authorized on, until it is renewed, switched, revoked or replaced by a new sign-in.
+        var issued = await sessionIssuer.IssueAsync(user, new SessionScope(tenantId, tenantIdentifier), cancellationToken: c);
+        Response = issued.Tokens.ToResponse();
 
         await auditRecorder.RecordAsync(AuditEvent.InSession(
-            AuditAction.SignedIn, AccountOf(user), tenantId, SessionAuditFields.Entered(session)));
+            AuditAction.SignedIn, AccountOf(user), tenantId, SessionAuditFields.Entered(issued.Session)));
     }
 
     /// <summary>

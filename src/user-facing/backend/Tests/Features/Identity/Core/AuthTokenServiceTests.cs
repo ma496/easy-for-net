@@ -1,5 +1,6 @@
 using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Entities;
+using Backend.Features.Identity.Core.Sessions;
 using Backend.Features.Identity.Endpoints.Account;
 
 namespace Backend.Tests.Features.Identity.Core;
@@ -17,7 +18,7 @@ public class AuthTokenServiceTests(App app) : UsersTestsBase(app)
     {
         var authTokenService = Service<IAuthTokenService>();
         var cancellationToken = TestContext.Current.CancellationToken;
-        var token = NewToken(TestUsers.TestUserId, $"{Guid.NewGuid()}_{Faker.GlobalUniqueIndex}", DateTime.UtcNow.AddDays(1), $"{Guid.NewGuid()}_{Faker.GlobalUniqueIndex}", DateTime.UtcNow.AddDays(1));
+        var token = new TokenPair(TestUsers.TestUserId, $"{Guid.NewGuid()}_{Faker.GlobalUniqueIndex}", DateTime.UtcNow.AddDays(1), $"{Guid.NewGuid()}_{Faker.GlobalUniqueIndex}", DateTime.UtcNow.AddDays(1));
         await authTokenService.SaveTokenAsync(token, sessionId: null, securityStamp: Guid.Empty);
         var request = new FastEndpoints.Security.TokenRequest { RefreshToken = token.RefreshToken, UserId = TestUsers.TestUserId.ToString() };
         var consumption = await authTokenService.ConsumeRefreshTokenAsync(request, cancellationToken);
@@ -35,7 +36,7 @@ public class AuthTokenServiceTests(App app) : UsersTestsBase(app)
     {
         var authTokenService = Service<IAuthTokenService>();
         var cancellationToken = TestContext.Current.CancellationToken;
-        var token = NewToken(TestUsers.TestUserId, $"{Guid.NewGuid()}_{Faker.GlobalUniqueIndex}", DateTime.UtcNow.AddDays(-1), $"{Guid.NewGuid()}_{Faker.GlobalUniqueIndex}", DateTime.UtcNow.AddDays(-1));
+        var token = new TokenPair(TestUsers.TestUserId, $"{Guid.NewGuid()}_{Faker.GlobalUniqueIndex}", DateTime.UtcNow.AddDays(-1), $"{Guid.NewGuid()}_{Faker.GlobalUniqueIndex}", DateTime.UtcNow.AddDays(-1));
         await authTokenService.SaveTokenAsync(token, sessionId: null, securityStamp: Guid.Empty);
         var consumption = await authTokenService.ConsumeRefreshTokenAsync(
             new FastEndpoints.Security.TokenRequest { RefreshToken = token.RefreshToken, UserId = TestUsers.TestUserId.ToString() }, cancellationToken);
@@ -52,7 +53,7 @@ public class AuthTokenServiceTests(App app) : UsersTestsBase(app)
         var authTokenService = Service<IAuthTokenService>();
         var authTokenCleanService = Service<IAuthTokenCleanService>();
         // create expired token
-        var expiredToken = NewToken(TestUsers.TestUserId, $"{Guid.NewGuid()}_{Faker.GlobalUniqueIndex}", DateTime.UtcNow.AddDays(-1), $"{Guid.NewGuid()}_{Faker.GlobalUniqueIndex}", DateTime.UtcNow.AddDays(-1));
+        var expiredToken = new TokenPair(TestUsers.TestUserId, $"{Guid.NewGuid()}_{Faker.GlobalUniqueIndex}", DateTime.UtcNow.AddDays(-1), $"{Guid.NewGuid()}_{Faker.GlobalUniqueIndex}", DateTime.UtcNow.AddDays(-1));
         var token = await authTokenService.SaveTokenAsync(expiredToken, sessionId: null, securityStamp: Guid.Empty);
         // delete expired tokens
         await authTokenCleanService.DeleteExpiredTokensAsync();
@@ -63,24 +64,5 @@ public class AuthTokenServiceTests(App app) : UsersTestsBase(app)
             .FirstOrDefaultAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         deletedToken.Should().BeNull();
-    }
-
-    /// <summary>
-    /// Creates a <see cref="TokenResponse"/> with specified expiry dates using reflection to set private properties.
-    /// </summary>
-    private static TokenResponse NewToken(Guid userId, string accessToken, DateTime accessExpiry, string refreshToken, DateTime refreshExpiry)
-    {
-        var expiredToken = new TokenResponse
-        {
-            UserId = userId.ToString(),
-            AccessToken = accessToken,
-            RefreshToken = refreshToken
-        };
-        // set expiry to 1 day ago, use reflection to access private property
-        var accessExpiryProperty = expiredToken.GetType().GetProperty("AccessExpiry");
-        accessExpiryProperty?.SetValue(expiredToken, accessExpiry);
-        var refreshExpiryProperty = expiredToken.GetType().GetProperty("RefreshExpiry");
-        refreshExpiryProperty?.SetValue(expiredToken, refreshExpiry);
-        return expiredToken;
     }
 }

@@ -21,7 +21,7 @@ public class GeneralSettingsTests(App app) : SettingsTestsBase(app)
 {
     private const string General = "General";
 
-    /// <summary>The route the refresh-token service registers, addressed directly because a refresh is anonymous.</summary>
+    /// <summary>The renewal endpoint's route, addressed directly because a refresh is anonymous.</summary>
     private const string RefreshRoute = "api/account/refresh-token";
 
     private static readonly JsonObject _verificationRequired = new() { ["isEmailVerificationRequired"] = true };

@@ -120,6 +120,28 @@ public class SignoutTests(App app) : TenancyTestsBase(app)
     }
 
     /// <summary>
+    /// Verifies signing out reaches a pair whose row names no session through the refresh-token cookie, whether
+    /// or not the cookie names the account.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Signout_Revokes_The_Pair_The_Cookie_Presents(bool namesAccount)
+    {
+        var tenant = await CreateTenantAsync();
+        var session = await SessionForAsync((await CreateTenantUserAsync(tenant.Id)).Username, tenant.Id);
+        var rows = DbContext.AuthTokens.AcrossAllTenants().Where(token => token.UserId == session.UserId);
+        await rows.ExecuteUpdateAsync(set => set.SetProperty(token => token.SessionId, (string?)null), TestContext.Current.CancellationToken);
+        var cookie = namesAccount ? $"{session.UserId}:{session.RefreshToken}" : session.RefreshToken;
+        session.Client.DefaultRequestHeaders.Add("Cookie", $"refreshToken={Uri.EscapeDataString(cookie)}");
+
+        var (response, _) = await session.Client.POSTAsync<SignoutEndpoint, EmptyResponse>();
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await rows.AnyAsync(TestContext.Current.CancellationToken)).Should().BeFalse("the presented refresh token can renew nothing");
+    }
+
+    /// <summary>
     /// The tenants the account's live sessions act in, read off the refresh-token rows - the record a
     /// session writes for itself and the only thing a later refresh has to go on.
     /// </summary>

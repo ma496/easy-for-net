@@ -14,7 +14,7 @@ public interface IAuthTokenService
     /// <summary>
     /// Stores an issued token pair for later refresh validation.
     /// </summary>
-    /// <param name="rsp">The token pair that is about to be sent to the client.</param>
+    /// <param name="tokens">The token pair that is about to be sent to the client.</param>
     /// <param name="sessionId">
     /// The session-store record the pair belongs to, or <see langword="null"/> for a pair with none. It is
     /// written on the row so that a refresh can delete the session it replaces.
@@ -24,7 +24,7 @@ public interface IAuthTokenService
     /// refused once the account's stamp has moved on, which is what ends a chain across a password change.
     /// </param>
     /// <returns>The stored record.</returns>
-    Task<AuthToken> SaveTokenAsync(TokenResponse rsp, string? sessionId, Guid securityStamp);
+    Task<AuthToken> SaveTokenAsync(TokenPair tokens, string? sessionId, Guid securityStamp);
 
     /// <summary>
     /// Validates a refresh request against the stored pairs and consumes the matching one, so that a refresh
@@ -48,8 +48,7 @@ public interface IAuthTokenService
 
     /// <summary>
     /// Deletes the one stored pair a refresh token belongs to, ending that session and no other. This
-    /// is how a session that is being replaced in place stops the pair it replaces from being refreshed
-    /// afterwards, while the account's sessions on other devices carry on untouched.
+    /// is how signing out reaches a pair whose row names no session.
     /// </summary>
     /// <param name="userId">The account the token belongs to.</param>
     /// <param name="refreshToken">The refresh token whose stored pair is revoked.</param>
@@ -113,17 +112,17 @@ public sealed class RefreshTokenConsumption
 [NoDirectUse]
 public class AuthTokenService(AppDbContext dbContext, ISessionStore sessionStore) : IAuthTokenService
 {
-    public async Task<AuthToken> SaveTokenAsync(TokenResponse rsp, string? sessionId, Guid securityStamp)
+    public async Task<AuthToken> SaveTokenAsync(TokenPair tokens, string? sessionId, Guid securityStamp)
     {
         var authToken = new AuthToken
         {
-            AccessToken = HashToken(rsp.AccessToken),
-            AccessExpiry = rsp.AccessExpiry,
-            RefreshToken = HashToken(rsp.RefreshToken),
-            RefreshExpiry = rsp.RefreshExpiry,
+            AccessToken = HashToken(tokens.AccessToken),
+            AccessExpiry = tokens.AccessExpiry,
+            RefreshToken = HashToken(tokens.RefreshToken),
+            RefreshExpiry = tokens.RefreshExpiry,
             SessionId = sessionId,
             SecurityStamp = securityStamp,
-            UserId = Guid.Parse(rsp.UserId),
+            UserId = tokens.UserId,
         };
 
         await dbContext.AuthTokens.AddAsync(authToken);

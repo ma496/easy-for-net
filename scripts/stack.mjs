@@ -5,7 +5,7 @@
  *
  *   pnpm stack up [--app <name>]      # start it (or hand back the one already running) and print its URLs
  *   pnpm stack status                 # what is recorded, and whether it still answers
- *   pnpm stack down                   # stop every process it started
+ *   pnpm stack down                   # stop every process it started, and wait until they have gone
  *
  * `pnpm dev` is a developer's foreground session on fixed ports. This is the same app for a review
  * during a session, where nothing may be left running and nothing may collide with the developer's
@@ -17,35 +17,40 @@
  *   CORS agree with the address the browser opens.
  * - **Detached, and recorded.** Every process logs to `.agent-runs/stack-<proxy port>-<name>.log`,
  *   and `.agent-runs/stack.json` names their pids, ports and URLs. `up` started from a checkout whose
- *   stack is already running — alive, the same app, younger than AGENT_STACK_MAX_MINUTES (30) — prints
+ *   stack is already running — its own processes, the same app, younger than AGENT_STACK_MAX_MINUTES (30) — prints
  *   that one instead of starting a second.
  * - **Ready means usable.** `up` returns only once the API's /health reports this checkout (the
  *   identity check verify uses) and the proxy serves a page from next dev, so the first browser call
  *   does not meet a 502. A first `next dev` compile is slow; the wait is up to 300 s.
+ * - **Only what it started is reused or stopped.** A recorded pid counts only while its command line still
+ *   shows the process recorded (lib/local-api.mjs); one that now belongs to something else is named
+ *   and left alone. `down` exits 1, and keeps the record, when a process is still running after
+ *   AGENT_STACK_STOP_SECONDS (30) or when processes cannot be listed.
  * - **A failure is written down.** When `up` cannot bring the app up it says why, exits 1, and writes
  *   `.agent-runs/stack-failure.json`, which `down` leaves in place, so a review read from code can
  *   name why there was no app to open.
  *
  * PostgreSQL and Redis must already answer (the probes verify uses); this starts no containers.
- * When an API from this checkout is already running (the developer's `pnpm dev`), its build output
- * is locked on Windows, so this stack's API is built into `.agent-runs/stack-api-bin/` and run from
- * there — the current code, never the other API's older build. One `up` runs at a time per
+ * The API is started, waited for and stopped by lib/local-api.mjs. While another API of this app is
+ * running (the developer's `pnpm dev`), it is built into the app's separate folder and run from
+ * there: the current code, never the other API's older build. One `up` runs at a time per
  * checkout (`.agent-runs/stack.lock`); a second waits and then reuses the first one's stack.
  */
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { join } from "node:path";
-import { apiBinDir, listProcesses, matchApiProcesses, recordedApiAlive } from "./lib/api-process.mjs";
-import { backendFingerprint, freshnessVerdict, readApiRecord, removeApiRecord, writeApiRecord } from "./lib/api-freshness.mjs";
-import { apiAdoptionVerdict } from "./lib/api-identity.mjs";
-import { ensureDependencies, taskDependencies } from "./lib/dependencies.mjs";
+import { recordedApiAlive } from "./lib/api-process.mjs";
+import { backendFingerprint, freshnessVerdict, readApiRecord } from "./lib/api-freshness.mjs";
+import { ensureDependencies, notAnsweringReason, taskDependencies } from "./lib/dependencies.mjs";
 import { DEV_PORTS, isPortFree, nextFreePort, readDevPorts, readWebSettings, webOriginOverrides } from "./lib/dev-ports.mjs";
 import {
   DEFAULT_STACK_MAX_MINUTES,
   STACK_FAILURE,
   STACK_LOCK,
+  STACK_PROCESSES,
   STACK_RECORD,
+  isStackProxy,
+  isStackWeb,
   lockVerdict,
   logTail,
   stackReuseVerdict,
@@ -53,18 +58,19 @@ import {
   webAnswered,
   webEnv,
 } from "./lib/dev-stack.mjs";
+import { STOP_SECONDS, WAIT_SECONDS, recordedApi, startApi, stillOurs, stopRecorded, waitForApi } from "./lib/local-api.mjs";
 import { screenshotDir } from "./lib/mcp-connections.mjs";
-import { isAlive, killTree, runSync, scriptArgs, spawnPortable } from "./lib/proc.mjs";
-import { REPO_ROOT, appArg, config, positiveInt, selectApp } from "./lib/project-config.mjs";
+import { isAlive, runSync, scriptArgs, spawnNode, spawnPortable } from "./lib/proc.mjs";
+import { APPS, REPO_ROOT, appArg, config, positiveInt, selectApp } from "./lib/project-config.mjs";
 
 const args = scriptArgs();
 const command = args.find((a) => !a.startsWith("--") && a !== appArg(args)) ?? "status";
 const RECORD = join(REPO_ROOT, STACK_RECORD);
 const FAILURE = join(REPO_ROOT, STACK_FAILURE);
 const RUNS = join(REPO_ROOT, ".agent-runs");
-const API_WAIT_SECONDS = 300;
 const WEB_WAIT_SECONDS = 300;
 const MAX_MINUTES = positiveInt(process.env.AGENT_STACK_MAX_MINUTES, DEFAULT_STACK_MAX_MINUTES, "AGENT_STACK_MAX_MINUTES");
+const STOP_WAIT_SECONDS = positiveInt(process.env.AGENT_STACK_STOP_SECONDS, STOP_SECONDS, "AGENT_STACK_STOP_SECONDS");
 
 // A reader that stops early (`pnpm stack up | head`) closes the pipe; that is not a reason to
 // abandon a half-started stack.
@@ -76,7 +82,7 @@ switch (command) {
     await up();
     break;
   case "down":
-    down();
+    if (!(await down())) process.exitCode = 1;
     break;
   case "status":
     await status();
@@ -95,7 +101,7 @@ switch (command) {
 async function up() {
   mkdirSync(RUNS, { recursive: true });
   const lockPath = join(REPO_ROOT, STACK_LOCK);
-  const deadline = Date.now() + (API_WAIT_SECONDS + WEB_WAIT_SECONDS + 120) * 1000;
+  const deadline = Date.now() + (WAIT_SECONDS + WEB_WAIT_SECONDS + 120) * 1000;
   for (let said = false; ; ) {
     try {
       writeFileSync(lockPath, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }), { flag: "wx" });
@@ -127,7 +133,8 @@ async function upLocked() {
   }
   const repoRoot = realpathSync(REPO_ROOT);
   const recorded = readJson(RECORD);
-  const verdict = stackReuseVerdict(recorded, { repoRoot, app: app.name, isAlive, maxMinutes: MAX_MINUTES });
+  const ours = recorded ? stillOurs(recordedProcesses(recorded)).map((r) => r.name) : [];
+  const verdict = stackReuseVerdict(recorded, { repoRoot, app: app.name, isOurs: (name) => ours.includes(name), maxMinutes: MAX_MINUTES });
   // A stack that is alive can still be serving the backend as it was when it started: nothing
   // stops its API after an edit. It is reused only while its API's recorded source fingerprint is
   // the current one; otherwise it is replaced, on the same ports where they are still free.
@@ -141,57 +148,40 @@ async function upLocked() {
   }
   if (recorded) {
     say(`replacing the recorded stack: ${fresh ? `its API is ${fresh.verdict} — ${fresh.reason}` : verdict.reason}.`);
-    down({ quiet: true });
+    // Its record is the only way to reach what would not stop, so no second stack is written over it.
+    if (!(await down({ quiet: true }))) failUp("the recorded stack could not be stopped.");
   }
   rmSync(FAILURE, { force: true });
 
-  const stillDown = ensureDependencies(taskDependencies(config), { cwd: REPO_ROOT, log: say });
-  if (stillDown.length > 0) {
-    failUp(
-      `${stillDown.map((d) => d.name).join(" and ")} ${stillDown.length === 1 ? "is" : "are"} not answering` +
-        ` — ${stillDown.map((d) => d.whenMissing).filter(Boolean).join("; ") || "start them first"}.`,
-    );
-  }
+  const stillDown = ensureDependencies(taskDependencies(config), { cwd: REPO_ROOT, log: say, env: { ...process.env, EFN_APP: app.name } });
+  if (stillDown.length > 0) failUp(notAnsweringReason(stillDown));
 
-  // A stack replaced for serving old code comes back where it was, so an address already handed out still works.
-  const ports = await pickPorts(fresh ? recorded.ports : undefined);
+  // A replaced stack comes back where it was, so an address already handed out still works.
+  const ports = await pickPorts(recorded?.ports);
   const urls = stackUrls(app.devHosts, ports.proxy);
   mkdirSync(RUNS, { recursive: true });
   const record = { app: app.name, repoRoot, ports, pids: {}, urls, logs: {}, startedAt: new Date().toISOString() };
-  const save = () => writeFileSync(RECORD, `${JSON.stringify(record, null, 2)}\n`);
 
-  // A running API of this checkout (a developer's `pnpm dev`) holds its bin/ on Windows, so a
-  // build there fails — and starting on that build would show the reviewers the backend as it was
-  // before the latest change. So the stack's API is then built into a folder of its own and run
-  // from there: the current code, with the developer's API left alone.
-  const binLocked = (() => {
-    try {
-      return matchApiProcesses(listProcesses(), apiBinDir(REPO_ROOT, app)).length > 0;
-    } catch {
-      return false;
-    }
-  })();
-  const apiEnv = {
-    PORT: String(ports.api),
-    ...webOriginOverrides(readWebSettings({ root: REPO_ROOT, backend: app.backend }), ports.proxy),
-  };
-  if (binLocked) {
-    say("an API of this checkout is already running, so this stack's API is built into a folder of its own.");
-    startSeparateApi(record, app, apiEnv);
-  } else {
-    start(record, "api", "node", [join(REPO_ROOT, "scripts", "serve-api.mjs"), "--app", app.name], { cwd: REPO_ROOT, env: apiEnv });
+  // Never adopted from a developer: this stack's API has to trust this proxy's origins.
+  const logPath = join(RUNS, `stack-${ports.proxy}-api.log`);
+  const env = webOriginOverrides(readWebSettings({ root: REPO_ROOT, backend: app.backend }), ports.proxy);
+  try {
+    record.pids.api = (await startApi(REPO_ROOT, { app, port: ports.api, env, logPath, log: say })).pid;
+    record.logs.api = logPath;
+    save(record);
+  } catch (err) {
+    failUp(`the API could not be started: ${err.message}.`);
   }
   start(record, "proxy", "node", [join(REPO_ROOT, "scripts", "dev-proxy.mjs"), "--port", String(ports.proxy), "--api", String(ports.api), "--web", String(ports.web)], {
     cwd: REPO_ROOT,
   });
-  save();
 
   say(`waiting for the API on :${ports.api}…`);
-  const api = await waitForApi(ports.api, repoRoot, () => isAlive(record.pids.api));
-  if (!api.ok) failStarted(record, `the API did not come up: ${api.reason}`, "api");
+  const api = await waitForApi(REPO_ROOT, { app, port: ports.api, pid: record.pids.api });
+  if (!api.ok) await failStarted(record, `the API did not come up: ${api.reason}`, "api");
 
   if (!existsSync(join(REPO_ROOT, app.web, "node_modules"))) {
-    failStarted(record, `the web app's packages are not installed — run \`pnpm install\` in ${app.web}.`);
+    await failStarted(record, `the web app's packages are not installed — run \`pnpm install\` in ${app.web}.`);
   }
   // next's own entry, started with node directly, for the reason `start` gives; `pnpm dev` only
   // when the package layout is not the one expected.
@@ -201,12 +191,11 @@ async function upLocked() {
     cwd: join(REPO_ROOT, app.web),
     env: webEnv({ webPort: ports.web, proxyPort: ports.proxy, apiPort: ports.api, env: process.env }),
   });
-  save();
 
   say(`waiting for next dev behind the proxy on :${ports.proxy}…`);
   const host = new URL(urls[0]).host;
   const web = await waitForWeb(ports.proxy, host, { web: () => isAlive(record.pids.web), proxy: () => isAlive(record.pids.proxy) });
-  if (!web.ok) failStarted(record, `the web app did not come up: ${web.reason}`, web.log ?? "web");
+  if (!web.ok) await failStarted(record, `the web app did not come up: ${web.reason}`, web.log ?? "web");
 
   say("the app is up.");
   printUrls(record);
@@ -236,12 +225,12 @@ async function pickPorts(preferred = {}) {
 }
 
 /**
- * Start one detached process, logging to its own file, and record its pid.
+ * Start one detached process, logging to its own file, and record its pid at once, so that `down` finds it
+ * however `up` ends.
  *
  * Two things matter on Windows, where both were seen to fail. A process started through a shell
- * records the shell's pid, and the shell can die while the server it started runs on, leaving
- * `down` holding a dead pid and an orphan on the port. So `node` is started directly, never
- * through `cmd.exe`, and the recorded pid is the process that owns the tree. And a child still
+ * records the shell's pid, which leaves `down` holding a dead pid and an orphan on the port, so
+ * `node` is started directly (`spawnNode`). And a child still
  * attached to the caller's console is ended with that console when the command that ran
  * `stack up` returns, so every child is detached (`windowsHide` keeps its console out of sight);
  * on POSIX the same flag gives it its own process group, which is what `killTree` signals.
@@ -256,75 +245,15 @@ function start(record, name, cmd, cmdArgs, { cwd, env = {} }) {
     stdio: ["ignore", log, log],
     env: { ...process.env, EFN_APP: record.app, ...env },
   };
-  const child = cmd === "node" ? spawn(process.execPath, cmdArgs, options) : spawnPortable(cmd, cmdArgs, options);
+  const child = cmd === "node" ? spawnNode(cmdArgs, options) : spawnPortable(cmd, cmdArgs, options);
   child.unref();
   record.pids[name] = child.pid;
   record.logs[name] = logPath;
+  save(record);
 }
 
-/**
- * Build the API into `.agent-runs/stack-api-bin/` and run it from there, for when the usual bin/
- * is held by another running API of this checkout. The build shares obj/ (which a running API
- * does not lock) and writes its output elsewhere; the host runs with the project folder as its
- * working directory, so its content root, settings and uploads are the ones `dotnet run` uses.
- */
-function startSeparateApi(record, app, env) {
-  const source = join(REPO_ROOT, app.backend, "Source");
-  const project = readdirSync(source).find((f) => f.endsWith(".csproj"));
-  if (!project) failUp(`no project file in ${source}.`);
-  const out = join(RUNS, "stack-api-bin");
-  const logPath = join(RUNS, `stack-${record.ports.proxy}-api.log`);
-  // Taken before the build, as serve-api.mjs does: an edit made while it builds reads as stale.
-  const fingerprint = backendFingerprint(REPO_ROOT, app);
-  say("building the API…");
-  const build = runSync("dotnet", ["build", join(source, project), "-o", out, "--nologo", "-v", "quiet"], {
-    cwd: REPO_ROOT,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  writeFileSync(logPath, `${build.stdout ?? ""}${build.stderr ?? ""}`);
-  record.logs.api = logPath;
-  if (build.status !== 0) failStarted(record, "the API did not build", "api");
-  const log = openSync(logPath, "a");
-  // dotnet is a real executable everywhere, so it is started directly and its pid is the host's.
-  const child = spawn("dotnet", [join(out, project.replace(/\.csproj$/, ".dll")), "--urls", `http://localhost:${env.PORT}`], {
-    cwd: source,
-    detached: true,
-    windowsHide: true,
-    stdio: ["ignore", log, log],
-    env: { ...process.env, EFN_APP: record.app, ASPNETCORE_ENVIRONMENT: process.env.ASPNETCORE_ENVIRONMENT || "Development", ...env },
-  });
-  child.unref();
-  record.pids.api = child.pid;
-  // serve-api.mjs records the API it starts; this one is started directly, so it is recorded here.
-  writeApiRecord(REPO_ROOT, {
-    pid: child.pid,
-    port: Number(env.PORT),
-    app: app.name,
-    repoRoot: realpathSync(REPO_ROOT),
-    watch: false,
-    fingerprint,
-    startedAt: new Date().toISOString(),
-  });
-}
-
-/** Wait for /health to answer as this checkout, for as long as the API process lives. */
-async function waitForApi(port, repoRoot, alive) {
-  const deadline = Date.now() + API_WAIT_SECONDS * 1000;
-  while (Date.now() < deadline) {
-    if (!alive()) return { ok: false, reason: "its process exited" };
-    try {
-      const res = await fetch(`http://localhost:${port}/health`, { signal: AbortSignal.timeout(2000) });
-      if (res.ok) {
-        const verdict = apiAdoptionVerdict(await res.json().catch(() => null), repoRoot);
-        return verdict.adopt ? { ok: true } : { ok: false, reason: `something else answered on :${port} — ${verdict.reason}` };
-      }
-    } catch {
-      // Not listening yet.
-    }
-    await sleep(2000);
-  }
-  return { ok: false, reason: `no answer within ${API_WAIT_SECONDS} seconds` };
+function save(record) {
+  writeFileSync(RECORD, `${JSON.stringify(record, null, 2)}\n`);
 }
 
 /**
@@ -375,20 +304,38 @@ function printUrls(record) {
   console.log("Close the browser (browser_close) when the check is done, then run `pnpm stack down`.");
 }
 
-/** Stop every process the record names, and remove the record. */
-function down({ quiet = false } = {}) {
+/**
+ * Stop the recorded stack, and drop the record with every process that has gone. Returns whether it
+ * all did; what is left running stays recorded, so `down` can be run again. `quiet` keeps to what the
+ * user has to know: a process left running.
+ */
+async function down({ quiet = false } = {}) {
   const record = readJson(RECORD);
   if (!record) {
     if (!quiet) say("no stack is running.");
-    return;
+    return true;
   }
-  for (const [name, pid] of Object.entries(record.pids ?? {})) {
-    if (isAlive(pid)) killTree(pid);
-    if (!quiet) say(`stopped ${name} (pid ${pid}).`);
+  const results = await stopRecorded(recordedProcesses(record), { waitSeconds: STOP_WAIT_SECONDS });
+  for (const { outcome, message } of results) {
+    if (!quiet || !["stopped", "gone"].includes(outcome)) say(message);
   }
-  // A process killed outright never removes its own API record.
-  if (Number.isInteger(record.ports?.api)) removeApiRecord(REPO_ROOT, record.ports.api, record.pids?.api);
-  rmSync(RECORD, { force: true });
+  const left = results.filter((r) => !r.ok);
+  if (left.length === 0) rmSync(RECORD, { force: true });
+  else save({ ...record, pids: Object.fromEntries(left.map((r) => [r.name, r.pid])) });
+  return left.length === 0;
+}
+
+/** The processes a stack's record names, each with how it is known to be the one recorded. */
+function recordedProcesses({ app, pids = {}, ports = {} }) {
+  // The folder of the web app recorded; an app since taken out of the config proves nothing.
+  const webDir = APPS.find((a) => a.name === app)?.web;
+  const recognise = {
+    proxy: (p) => isStackProxy(p, { root: REPO_ROOT, port: ports.proxy }),
+    web: (p, processes) => Boolean(webDir) && isStackWeb(p, { root: REPO_ROOT, webDir, processes }),
+  };
+  return STACK_PROCESSES.filter((name) => name in pids).map((name) =>
+    name === "api" ? recordedApi(REPO_ROOT, { port: ports.api, pid: pids.api }) : { name, pid: pids[name], isOurs: recognise[name] },
+  );
 }
 
 async function status() {
@@ -414,7 +361,7 @@ function failUp(reason) {
 }
 
 /** `up` failed after starting processes: say why, with the log that knows, then stop them. */
-function failStarted(record, reason, logName) {
+async function failStarted(record, reason, logName) {
   let tail = "";
   if (logName && record.logs?.[logName]) {
     try {
@@ -423,8 +370,8 @@ function failStarted(record, reason, logName) {
       /* no log to quote */
     }
   }
-  writeFileSync(RECORD, `${JSON.stringify(record, null, 2)}\n`);
-  down({ quiet: true });
+  save(record);
+  await down({ quiet: true });
   writeFailure(reason);
   console.error(`stack: cannot start: ${reason}`);
   if (tail) console.error(`\nThe last lines of ${record.logs[logName]}:\n${tail}`);

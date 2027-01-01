@@ -1,6 +1,6 @@
 using Backend.Features.Identity.Core;
 using Backend.Features.Localization.Core;
-using RefreshTokenIssuer = Backend.Features.Identity.Endpoints.Account.TokenService;
+using Backend.Features.Identity.Core.Sessions;
 using Backend.Features.Tenancy.Core.Hosting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -68,7 +68,7 @@ public sealed class TenantHostSessionMiddleware(RequestDelegate next)
             if (authCookieName is not null && context.Request.Cookies.ContainsKey(authCookieName))
             {
                 await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                context.Response.Cookies.Delete(RefreshTokenIssuer.RefreshTokenCookieName);
+                context.Response.Cookies.Delete(RefreshTokenCookie.Name);
             }
 
             await CodedErrorResponse.WriteAsync(context, localizer, StatusCodes.Status403Forbidden, ErrorCodes.TenantHostMismatch, context.RequestAborted);

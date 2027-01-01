@@ -20,18 +20,23 @@
  * What "the checks that change demands" means is `verify.checks` in `agentic.config.json`:
  * each entry names a command and the paths that make it necessary. A project with no live
  * checks configures none, and this becomes a wrapper around its gate.
+ *
+ * A check that needs the local API runs once for every app (`apps`) the change touches, one app
+ * after the other, each against that app's own. A failure in one does not stop the next.
+ *
+ * How a local API is found, started and stopped is `verify.service` in the config: an `up` command
+ * that prints where it is, and a `down` command that stops one `up` started.
  */
 import { spawnSync } from "node:child_process";
-import { mkdirSync, openSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { apiAdoptionVerdict } from "./lib/api-identity.mjs";
-import { devApiPort, isPortFree } from "./lib/dev-ports.mjs";
-import { workingTreePaths } from "./lib/changed-paths.mjs";
+import { devApiPort } from "./lib/dev-ports.mjs";
+import { appsTouched, workingTreePaths } from "./lib/changed-paths.mjs";
 import { gateBuilt, readGateReport, stepTimings } from "./lib/gate-report.mjs";
-import { IS_WINDOWS, killTree, runCommandSync, sleepSync, spawnCommand, scriptArgs } from "./lib/proc.mjs";
-import { BASE_BRANCH, compileRules, config, fill } from "./lib/project-config.mjs";
+import { runCommandSync, scriptArgs, spawnCommand } from "./lib/proc.mjs";
+import { APPS, BASE_BRANCH, compileRules, config, fill } from "./lib/project-config.mjs";
 
 // The checks are driven from this file's own directory and run against cwd.
 const SCRIPTS = dirname(fileURLToPath(import.meta.url));
@@ -51,27 +56,15 @@ const CHECKS = (config.verify.checks ?? []).map((c) => ({
   when: compileRules(c.when, `verify check "${c.name}"`),
 }));
 
-// Each concurrent run needs its own instance, or a live check validates whichever copy of
-// the code happens to be serving rather than the one under test. The port is a
-// *preference*, not a guarantee: if whatever answers there turns out to be serving some
-// other checkout, this run moves to a free port and starts its own. Both are mutable for
-// that reason.
+// An explicit --api names one specific address. Relocating away from it, or starting another, would
+// silently ignore the operator, so an app whose local API is not there is a failure rather than a move.
+const PINNED_API = argv.includes("--api") ? argOf("api", "").replace(/\/$/, "") : null;
+
+// A *preference*, not a guarantee: `up` moves to another port when something else holds this one.
 // DEV_API_PORT, from the environment or the root .env, is where `pnpm dev` puts this checkout's API,
 // so that is where an API worth adopting would be.
-let PORT = Number(argOf("port", devApiPort({ root: ROOT, fallback: SERVICE?.port ?? 3000 })));
-// An explicit --api names one specific server. Relocating away from it would silently
-// ignore the operator, so an identity mismatch there is a failure rather than a move.
-const API_PINNED = argv.includes("--api");
-let API = argOf("api", `http://localhost:${PORT}`).replace(/\/$/, "");
+const PREFERRED_PORT = Number(argOf("port", devApiPort({ root: ROOT, fallback: SERVICE?.port ?? 3000 })));
 
-// The checkout being verified. Realpath-resolved because a service reports a resolved path
-// and a checkout can be reached through a symlinked parent.
-let CWD = process.cwd();
-try {
-  CWD = realpathSync(CWD);
-} catch {
-  /* keep the unresolved path; the adoption check reports the mismatch either way */
-}
 // The branch a pull request would target. It defaulted to the work branch, which with
 // `project.branch` unset is the branch checked out — so on a feature branch the merge base
 // was HEAD itself, "branch" scope judged only the uncommitted tree, and committed work
@@ -82,7 +75,7 @@ const BASE = argOf("base", BASE_BRANCH);
 // "working" narrows to uncommitted changes, for quick iteration on a long-lived branch.
 const SCOPE = argOf("scope", "branch");
 const JSON_OUT = flag("json");
-const RUNS_DIR = join(CWD, ".agent-runs");
+const RUNS_DIR = join(process.cwd(), ".agent-runs");
 const AUTOSTART = flag("autostart");
 const KEEP_STACK = flag("keep-stack");
 const FULL = flag("full");
@@ -103,12 +96,13 @@ function changedPaths() {
 
   const mergeBase = SCOPE === "branch" ? capture("git", ["merge-base", "HEAD", BASE]).trim() : "";
   if (mergeBase) {
-    for (const p of capture("git", ["diff", "--name-only", mergeBase]).split("\n")) {
+    for (const p of capture("git", ["diff", "--name-only", "--no-renames", mergeBase]).split("\n")) {
       if (p.trim()) paths.add(p.trim());
     }
   }
   // Untracked files one by one: a new directory is otherwise a single line no rule matches.
-  for (const p of workingTreePaths()) paths.add(p);
+  // A file moved from one app to another changed both, so a rename counts at both its paths.
+  for (const p of workingTreePaths(undefined, { includeRenamedFrom: true })) paths.add(p);
   return [...paths];
 }
 
@@ -163,314 +157,104 @@ if (gate.status !== 0) {
 record("gate", "pass");
 
 // --- 3. live checks, if the change demands them --------------------------------------
-const needsLive = demanded.some((d) => d.check.needsService);
+const liveDemanded = demanded.filter((d) => d.check.needsService);
+const liveApps = appsTouched(liveDemanded.flatMap((d) => d.touched), APPS);
 
-/** The parsed health body, or null when nothing readable answered. */
-async function serviceHealth(url) {
-  try {
-    const res = await fetch(`${url}${SERVICE?.healthPath ?? "/health"}`, {
-      signal: AbortSignal.timeout(2000),
+/** A configured command acts on the app under test: `{{app}}` names it, and EFN_APP does for the rest. */
+const appEnv = (app) => ({ ...process.env, EFN_APP: app.name });
+
+/**
+ * Run one of the `verify.service` commands for `app`. Its output is shown as it comes, except under --json.
+ *
+ * @returns {Promise<{ ok: boolean, stdout: string, reason: string }>} `reason` is the last line it wrote
+ *   on stderr, which for a failure says why.
+ */
+function runLocalApiCommand(command, app) {
+  return new Promise((resolve) => {
+    const child = spawnCommand(command, {
+      env: { ...appEnv(app), ...(SERVICE_PREBUILT ? { SERVICE_PREBUILT: "1" } : {}) },
+      stdio: ["ignore", "pipe", "pipe"],
     });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
-    return null;
-  }
-}
-
-const verdictFor = (health) => apiAdoptionVerdict(health, CWD, SERVICE?.identityField ?? "repoRoot");
-
-/**
- * Whether the service on `port` is running the current code, by `verify.service.freshness.check`:
- * exit 0 fresh, 1 stale (a recorded service the source has moved past — worth stopping and
- * replacing), anything else unknown (nothing proves what it serves). With no check configured a
- * service that reports this checkout is taken at its word, as before.
- *
- * @returns {{ verdict: "fresh" | "stale" | "unknown", reason: string }}
- */
-function serviceFreshness(port) {
-  const check = SERVICE?.freshness?.check;
-  if (!String(check ?? "").trim()) return { verdict: "fresh", reason: "no freshness check is configured" };
-  const res = runCommandSync(fill(check, { port, api: API }), { encoding: "utf8", stdio: "pipe", cwd: ROOT });
-  const said = `${res.stdout ?? ""}`.trim().split(/\r?\n/).pop()?.replace(/^[^:]*:\s*/, "").replace(/\.$/, "");
-  if (res.status === 0) return { verdict: "fresh", reason: said || "it is running the current code" };
-  return {
-    verdict: res.status === 1 ? "stale" : "unknown",
-    reason: said || (res.status === 1 ? "it is running code older than the tree" : "nothing proves which code it runs"),
-  };
-}
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-/** The service this run started, if it started one: `{ port, pid, url }`. */
-let ownService = null;
-const recordPath = (port) => join(RUNS_DIR, `dev-service-${port}.json`);
-
-/**
- * True when nothing already holds the port.
- *
- * Bound on every interface on purpose: a container publishes `*:PORT`, and a probe bound
- * only to 127.0.0.1 slips in beside it and reports the port free. This is still only a
- * hint — the identity re-check after startup is what actually stops a wrong adoption.
- */
-/**
- * Free for a loopback listener: nothing answers there and both loopback addresses bind. A bind
- * alone is not enough on Windows or macOS, where it succeeds beside another app's wildcard listener.
- */
-function portFree(port) {
-  return isPortFree(port);
-}
-
-/** Ports to try, preferred one first, then upwards past whatever is squatting. */
-async function freePorts(preferred, limit) {
-  const found = [];
-  for (let port = preferred; port < preferred + 60 && found.length < limit; port++) {
-    if (await portFree(port)) found.push(port);
-  }
-  return found;
-}
-
-/**
- * Start this checkout's own service on `port` and wait for it to answer *as this checkout*.
- *
- * The identity re-check on the way up is not paranoia: two parallel runs can pick the same
- * free port, and the loser must not quietly measure the winner's code.
- *
- * @returns {Promise<"up" | "taken" | "timeout">} — "taken" is worth another port, a
- *   "timeout" is the service failing to boot and would time out again on the next one.
- */
-async function startOwnService(port) {
-  mkdirSync(RUNS_DIR, { recursive: true });
-  const log = openSync(join(RUNS_DIR, `dev-service-${port}.log`), "a");
-  // Its own process group on POSIX, so the whole process tree can be stopped again at the
-  // end. Windows needs no group for that — killTree walks the tree — and a detached child
-  // there would open a console window of its own.
-  const child = spawnCommand(SERVICE.start, {
-    cwd: CWD,
-    env: {
-      ...process.env,
-      [SERVICE.portEnv ?? "PORT"]: String(port),
-      ...(SERVICE_PREBUILT ? { SERVICE_PREBUILT: "1" } : {}),
-    },
-    detached: !IS_WINDOWS,
-    windowsHide: true,
-    stdio: ["ignore", log, log],
+    const said = { stdout: "", stderr: "" };
+    for (const name of ["stdout", "stderr"]) {
+      child[name].setEncoding("utf8").on("data", (text) => {
+        said[name] += text;
+        if (name === "stderr" && !JSON_OUT) process.stderr.write(text);
+      });
+    }
+    child.once("error", (err) => resolve({ ok: false, stdout: "", reason: err.message }));
+    child.once("close", (code) =>
+      resolve({ ok: code === 0, stdout: said.stdout, reason: said.stderr.trim().split(/\r?\n/).at(-1) || `\`${command}\` exited ${code}` }),
+    );
   });
-  child.unref();
-
-  const url = `http://localhost:${port}`;
-  // Written before it is known to be healthy: a run that dies mid-startup still leaves a
-  // record, so the next run can tell its own leftovers from a stranger on the port.
-  writeFileSync(
-    recordPath(port),
-    `${JSON.stringify({ port, pid: child.pid, repoRoot: CWD, startedAt: new Date().toISOString() }, null, 2)}\n`,
-  );
-  ownService = { port, pid: child.pid, url };
-
-  const waitSeconds = Number(SERVICE.startTimeoutSeconds ?? 120);
-  for (let i = 0; i < waitSeconds / 2; i++) {
-    await sleep(2000);
-    const health = await serviceHealth(url);
-    if (!health) continue;
-    const verdict = verdictFor(health);
-    if (verdict.adopt) {
-      say(`The service this run started is serving on :${port}.`);
-      return "up";
-    }
-    say(`Something else took :${port} — ${verdict.reason}.`);
-    return "taken";
-  }
-  say(
-    `The service did not come up on :${port} within ${waitSeconds}s — see ` +
-      `${join(RUNS_DIR, `dev-service-${port}.log`)}.`,
-  );
-  return "timeout";
-}
-
-/** Stop the service this run started, and drop its record. */
-function stopOwnService() {
-  if (!ownService) return;
-  // The whole tree, so a child dies with its parent rather than outliving it.
-  killTree(ownService.pid);
-  rmSync(recordPath(ownService.port), { force: true });
-  // A service killed outright never removes the record it keeps of itself; the configured stop
-  // drops it (the process is gone, so it stops nothing), or it would outlive its pid.
-  if (String(SERVICE?.freshness?.stop ?? "").trim()) {
-    runCommandSync(fill(SERVICE.freshness.stop, { port: ownService.port, api: ownService.url }), { stdio: "ignore", cwd: ROOT });
-  }
-  say(`Stopped the service this run started on :${ownService.port}.`);
-  ownService = null;
 }
 
 /**
- * Bring up whatever the service depends on — a database, a queue, a cache.
+ * Find or start a local API that is provably that of `app` in this checkout: the configured `up`, which
+ * exits 0 only for one, and says on stdout where it is and whether it started it. Without --autostart
+ * it may only adopt, and --api names the one address it may adopt from.
  *
- * Shared by every run on this machine, and deliberately so: a dependency started per run
- * would give each one a different database and make the live checks disagree for reasons
- * that have nothing to do with the change. So: if it is already healthy, do nothing.
+ * @returns {Promise<{ api: string, port: number, started: boolean } | { failure: string }>}
  */
-function ensureDependencies() {
-  for (const dep of SERVICE?.dependsOn ?? []) {
-    const healthy = () =>
-      dep.healthyWhen ? (runCommand(dep.healthyWhen, { stdio: "pipe" }).stdout ?? "").trim() !== "" : false;
-    if (healthy()) {
-      say(`${dep.name} is already up — starting the service only.`);
-      continue;
-    }
-    // With no start command there is nothing to run, and announcing a start and then waiting
-    // out the health timeout only hides that. Say which dependency, and stop.
-    if (!String(dep.start ?? "").trim()) {
-      liveFailure =
-        `${dep.name} is down, and agentic.config.json gives no command to start it, so the ` +
-        "required check(s) could not run. Start it and verify again.";
-      return false;
-    }
-    say(`${dep.name} is down — starting it.`);
-    const started = runCommand(dep.start, { cwd: ROOT });
-    if (started.status !== 0) {
-      liveFailure = `${dep.name} could not be started, so the required check(s) could not run.`;
-      return false;
-    }
-    for (let i = 0; i < Number(dep.waitSeconds ?? 60) / 2 && !healthy(); i++) {
-      sleepSync(2000);
-    }
-    if (!healthy()) {
-      liveFailure = `${dep.name} did not become healthy, so the required check(s) could not run.`;
-      return false;
-    }
+async function findLocalApi(app) {
+  if (!SERVICE?.up || !SERVICE.down) {
+    return {
+      failure:
+        "a check needs the app running, but `verify.service` in agentic.config.json does not name the `up` and " +
+        "`down` commands, so nothing knows how to start it.",
+    };
   }
-  return true;
+  const limit = PINNED_API !== null ? ` --url "${PINNED_API}"` : AUTOSTART ? "" : " --adopt-only";
+  const { ok, stdout, reason } = await runLocalApiCommand(fill(SERVICE.up, { app: app.name, port: PREFERRED_PORT }) + limit, app);
+  if (!ok) {
+    const advice = PINNED_API !== null ? " Start this app there, or drop --api." : AUTOSTART ? "" : " Start the app or pass --autostart.";
+    return { failure: `the required check(s) could not run: ${reason}${advice}` };
+  }
+  try {
+    const { url, port, started } = JSON.parse(stdout);
+    if (url && port) return { api: url, port, started: started === true };
+  } catch {
+    // Said below.
+  }
+  return { failure: "the required check(s) could not run: `verify.service.up` did not say where the local API is." };
 }
 
-/**
- * Point the live checks at a service that is provably running *this* checkout.
- *
- * Returning the moment anything answers on the port is how a checkout's live check comes to
- * report PASS while exercising some other code: a container publishes the same port, and a
- * stale dev server from an earlier run does the same thing. So an already-running service is
- * adopted only when it reports this directory; otherwise this run starts its own on a free
- * port, and if it cannot, the live check fails. Sets `liveFailure` with the reason.
- */
-let liveFailure = "";
-
-async function ensureStack() {
-  if (!SERVICE) {
-    liveFailure =
-      "a check needs the app running, but `verify.service` is not configured in " +
-      "agentic.config.json, so nothing knows how to start it.";
-    return false;
-  }
-
-  const existing = await serviceHealth(API);
-  let verdict = existing ? verdictFor(existing) : null;
-  // Set when the service on the port was refused as stale and stopped: this run then starts
-  // its own on that same port rather than stepping past it.
-  let freedStale = false;
-
-  if (verdict?.adopt) {
-    // Serving this checkout is not the same as serving its current code: nothing stops an API
-    // after a backend edit, so ask whether the source moved on since it started.
-    const fresh = serviceFreshness(PORT);
-    if (fresh.verdict === "fresh") {
-      say(`\nUsing the service already serving at ${API} — ${verdict.reason}, and ${fresh.reason}.`);
-      return true;
-    }
-    verdict = { adopt: false, reason: fresh.reason, olderCode: fresh.verdict === "stale" };
-    if (fresh.verdict === "stale" && !API_PINNED && AUTOSTART) {
-      say(`\nRefusing the service at ${API}: ${fresh.reason} — stopping it to start this run's own there.`);
-      const stopped = runCommand(fill(SERVICE.freshness.stop, { port: PORT, api: API }));
-      freedStale = stopped.status === 0;
-      if (!freedStale) say(`Could not stop the stale service at ${API}; starting this run's own on another port.`);
-    }
-  }
-  if (verdict && !freedStale) {
-    say(`\nRefusing the service at ${API}: ${verdict.reason}.`);
-    if (API_PINNED) {
-      liveFailure =
-        (verdict.olderCode
-          ? `the service at ${API} serves this checkout, but older code — ${verdict.reason}. `
-          : `the service at ${API} cannot be tied to this checkout — ${verdict.reason}. `) +
-        "--api pins this run to that server, so the check would have measured other code. " +
-        "Point --api at this checkout's service, or drop --api and let this run start one.";
-      return false;
-    }
-  }
-
-  if (!AUTOSTART) {
-    liveFailure = verdict
-      ? (verdict.olderCode
-        ? `the service at ${API} serves this checkout, but older code — ${verdict.reason}. The required `
-        : `the service at ${API} cannot be tied to this checkout — ${verdict.reason}. The required `) +
-        "check(s) would have measured other code. Start this checkout's service or pass --autostart."
-      : `nothing is serving at ${API}, so the required check(s) could not run. ` +
-        "Start the app or pass --autostart.";
-    return false;
-  }
-
-  say("\nNo service for this checkout is serving and a live check is required — starting one.");
-  if (!ensureDependencies()) return false;
-
-  // Prefer the requested port; step past it when something else already holds it, rather
-  // than racing for a bind that is never going to succeed. A foreign service that just
-  // answered there is proof enough that the port is taken, whatever the probe says.
-  const candidates = await freePorts(existing && !freedStale ? PORT + 1 : PORT, 3);
-  if (candidates.length === 0) {
-    liveFailure = `no free port was found near :${PORT} to start this checkout's service on.`;
-    return false;
-  }
-  const tried = [];
-  for (const port of candidates) {
-    tried.push(port);
-    const outcome = await startOwnService(port);
-    if (outcome === "up") {
-      PORT = port;
-      API = `http://localhost:${port}`;
-      return true;
-    }
-    stopOwnService();
-    if (outcome === "timeout") {
-      liveFailure =
-        `this checkout's service did not come up on :${port}, so the required check(s) ` +
-        `could not run. See ${join(RUNS_DIR, `dev-service-${port}.log`)}.`;
-      return false;
-    }
-    // "taken" — another run won the race for that port. Try the next free one.
-  }
-  liveFailure = `this checkout's service could not be started on any of :${tried.join(", :")}.`;
-  return false;
+/** Run one check's command and record its result under `name`. */
+function runCheck(check, name, values, env = process.env) {
+  say(`\n=== ${name}${check.description ? `: ${check.description}` : ""} ===`);
+  const outcome = runCommand(fill(check.run, values), { env });
+  record(name, outcome.status === 0 ? "pass" : "fail");
 }
 
-if (needsLive) {
-  const live = await ensureStack();
+for (const { check } of demanded.filter((d) => !d.check.needsService)) {
+  runCheck(check, check.name, { api: PINNED_API ?? `http://localhost:${PREFERRED_PORT}`, port: PREFERRED_PORT });
+}
 
-  if (!live) {
+for (const app of liveApps) {
+  // The app is named only where there is another it could be mistaken for.
+  const named = (name) => (APPS.length > 1 ? `${name} (${app.name})` : name);
+  const checks = liveDemanded.filter((d) => appsTouched(d.touched, APPS).includes(app)).map((d) => d.check);
+
+  const { failure, started, ...localApi } = await findLocalApi(app);
+  if (failure) {
     // A required check that could not run is a failure — and so is one that could only be
     // run against somebody else's code. Reporting "verified" for either is exactly the lie
     // this script exists to prevent.
-    record("live checks", "fail", liveFailure);
-    stopOwnService();
-    if (JSON_OUT) console.log(JSON.stringify({ ok: false, results, changed, gateSteps }, null, 2));
-    process.exit(1);
+    for (const check of checks) record(named(check.name), "fail", failure);
+    continue;
   }
-}
+  for (const check of checks) runCheck(check, named(check.name), { ...localApi, app: app.name }, appEnv(app));
 
-for (const { check } of demanded) {
-  say(`\n=== ${check.name}${check.description ? `: ${check.description}` : ""} ===`);
-  const outcome = runCommand(fill(check.run, { api: API, port: PORT }));
-  record(check.name, outcome.status === 0 ? "pass" : "fail");
-}
-
-// Every run that starts a service on a fresh port would otherwise strand it, and the next
-// run — on a different checkout — could adopt it. It cannot any more, but a growing pile of
-// orphaned servers holding ports is its own problem, so stop what this run started.
-// `--keep-stack` leaves it up for inspection and keeps the record file that names its port,
-// pid, and checkout, so a later run can tell a leftover of ours from a stranger.
-if (ownService && !KEEP_STACK) {
-  stopOwnService();
-} else if (ownService) {
-  say(
-    `\nLeaving the service this run started on :${ownService.port} (pid ${ownService.pid}), recorded in ` +
-      `${recordPath(ownService.port)}. Stop it with \`${IS_WINDOWS ? `taskkill /PID ${ownService.pid} /T /F` : `kill -- -${ownService.pid}`}\`.`,
-  );
+  // Only what this run started is stopped, and before the next app's turn: every run would otherwise
+  // strand a local API holding its port. One that will not stop is as much a failure as a failed check.
+  if (!started) continue;
+  const down = fill(SERVICE.down, { app: app.name, port: localApi.port });
+  if (KEEP_STACK) {
+    say(`\nLeaving the local API this run started at ${localApi.api}. Stop it with \`${down}\`.`);
+    continue;
+  }
+  const stopped = await runLocalApiCommand(down, app);
+  if (!stopped.ok) record(named("stop the local API"), "fail", stopped.reason);
 }
 
 // --- 4. verdict --------------------------------------------------------------------------

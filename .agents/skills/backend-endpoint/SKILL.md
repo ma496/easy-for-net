@@ -165,8 +165,7 @@ AllowAnonymous();
 ```
 
 - `AuthStrict` — sign-in and anything that redeems a one-time secret (reset, verify, confirm,
-  refresh), per address (an IPv6 address by its `/64`). The refresh endpoint is configured in `TokenService`'s
-  `o.Endpoint(..., ep => ep.Options(...))`.
+  refresh), per address (an IPv6 address by its `/64`).
 - `EmailSend` — anything that mails an address the caller names, per address the request came from.
   Its handler also asks `EmailAddressRateLimiter` (injected) for the address it mails, after
   validation and before any lookup that differs between a known and an unknown address, and returns

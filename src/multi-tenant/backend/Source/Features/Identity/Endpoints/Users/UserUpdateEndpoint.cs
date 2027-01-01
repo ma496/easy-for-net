@@ -69,7 +69,7 @@ sealed class UserUpdateEndpoint(IUserService userService,
         var requestMapper = new UserUpdateRequestMapper();
         requestMapper.Update(request, entity);
 
-        // A new stamp on deactivation, so a refresh racing the revocation below is withdrawn by the stamp re-check in TokenService.
+        // A new stamp on deactivation, so a refresh racing the revocation below is withdrawn by the stamp re-check in SessionIssuer.
         if (seenIsActive && !entity.IsActive)
         {
             entity.SecurityStamp = Guid.NewGuid();

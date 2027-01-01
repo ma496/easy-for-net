@@ -84,6 +84,15 @@ export function spawnCommand(command, options = {}) {
   return spawnPortable(cmd, args, options);
 }
 
+/**
+ * Asynchronous `spawn` of a node script, by this node and never through a shell, so the pid is that of the
+ * process that owns whatever the script starts. A shell's is not, and on Windows the shell can die while
+ * the script runs on.
+ */
+export function spawnNode(args, options = {}) {
+  return spawn(process.execPath, args, { windowsHide: true, ...options });
+}
+
 /** Whether an executable is on PATH — `where` on Windows, `command -v` elsewhere. */
 export function hasExecutable(name) {
   const probe = IS_WINDOWS
@@ -180,7 +189,7 @@ function processTable() {
 }
 
 /** Force one pid down, ignoring a process that is already gone. */
-function killOne(pid) {
+export function killOne(pid) {
   if (IS_WINDOWS) {
     spawnSync("taskkill", ["/PID", String(pid), "/F"], { stdio: "ignore", windowsHide: true });
     return;

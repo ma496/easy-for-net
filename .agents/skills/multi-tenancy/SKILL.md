@@ -34,9 +34,11 @@ database read; an unauthenticated request stays unresolved. The token carries on
 principal before authorization. A change that takes a tenant away ends the affected sessions at once
 through `Backend.Features.Identity.Core.Sessions.ISessionRevocationService`, after the change commits;
 the table in `docs/architecture/backend.md` lists every such change and whose sessions it ends. Their access
-tokens answer 401 on the next request and their refresh tokens are refused. Refresh still re-checks
-membership and tenant status (`TokenService.SetRenewalPrivilegesAsync`) and drops a tenant that was suspended, deleted or
-left. A new Tenancy endpoint that changes who may act in a tenant, or with what, must revoke the same
+tokens answer 401 on the next request and their refresh tokens are refused. Renewal (`RefreshTokenEndpoint`) still re-checks
+membership and tenant status and drops a tenant that was suspended, deleted or left; the refresh row
+keeps it (`SessionScope.RecordedTenantId`), so a later renewal returns to it. Every session, at sign-in,
+ticket redemption, renewal and switch/exit, is issued by `ISessionIssuer.IssueAsync(account, scope, replaced)`,
+which also ends the replaced session and sets the cookies. A new Tenancy endpoint that changes who may act in a tenant, or with what, must revoke the same
 way, through `RevokeNowOrLaterAsync` (a store outage then leaves a stored job rather than a live
 session) — never inside the transaction, and never by touching the session store. So endpoints never set
 the scope — they read it:
@@ -266,7 +268,8 @@ ends every session in it, since they are bound to the old host.
 
 `POST /tenants/switch` (`TenantSwitchEndpoint`) requires a live membership and an active tenant, then
 reissues the session via `ITenantAuthorizationService.ReissueSessionAsync(userId, tenantId, tenantIdentifier)`, passing the
-tenant's normalized identifier so the new session is bound to its host. `POST /tenants/exit` does the
+tenant's normalized identifier so the new session is bound to its host. That method speaks in ids: it loads
+the account and the caller's session, calls the issuer and writes the "left" and "entered" audit entries. `POST /tenants/exit` does the
 same with `null, null`, platform accounts only. Both answer `tenantHostMismatch`
 on a resolved host: there, changing tenant is navigation to the other tenant's host (and a sign-in
 there), and switch/exit remain for bearer clients and hosts that resolve to `None`. The web app calls
