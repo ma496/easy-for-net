@@ -1,6 +1,6 @@
 # Session establishment has one home
 
-Status: ready-for-agent
+Status: resolved
 
 ## Problem Statement
 

@@ -8,7 +8,7 @@ The old path stays beside the new one for renewal, switch and exit, which ticket
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The issuer has the one issuing method the spec describes: a proven account, a scope, and optionally a replaced session. It takes no flag or "kind" argument. The pieces the old path still needs stay until ticket 03.
 - [x] It follows the spec's seven steps in order, and refuses only with `emailNotVerified` (400) and `sessionAccessChanged` (401).

@@ -6,7 +6,7 @@ Spec: `../spec.md`, "The fault, as the first ticket". Multi-tenant template only
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Tests written first, with a client that handles no cookies, fail on today's code: after a switch, and after an exit, the old refresh token is refused. They also assert that the old access token is refused.
 - [x] After a switch or exit, the account's session on another device still works and still renews.

@@ -6,7 +6,7 @@ Spec: `../spec.md`, "The user-facing template". ADR 0001. Follow the shape ticke
 
 **Blocked by:** 03 (Move renewal, switch and exit to the module, and remove the old path)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Sign-in and renewal use the issuer's one method. The email rule is written once, inside it.
 - [x] Renewal is an ordinary endpoint with the same route, request, response and strict rate limit, from the body or the cookie.

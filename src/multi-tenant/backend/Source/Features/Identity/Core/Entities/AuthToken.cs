@@ -4,8 +4,8 @@ namespace Backend.Features.Identity.Core.Entities;
 
 /// <summary>
 /// Server-side record of an issued JWT access/refresh token pair, used to validate refresh requests and revoke tokens.
-/// The row also carries the <see cref="TenantId"/> the session was established for, so that refreshing a session re-issues
-/// the very same tenant instead of dropping it or carrying a previously active one.
+/// The row also holds the session's recorded tenant (<see cref="TenantId"/>), so that a renewal returns to that very tenant,
+/// once the account may act there, rather than dropping it or carrying one the session has left.
 /// </summary>
 [NotAudited("Session plumbing, written on every sign-in and renewal.")]
 public class AuthToken : CreatableEntity<Guid>, IMayHaveTenant
@@ -16,15 +16,16 @@ public class AuthToken : CreatableEntity<Guid>, IMayHaveTenant
     public DateTime RefreshExpiry { get; set; }
 
     /// <summary>
-    /// The tenant this session is acting in, recorded when the session is established or switched.
-    /// Null is platform scope - a session that acts in no tenant, which is the state of a platform
-    /// account and of an account that holds no active membership.
+    /// The session's recorded tenant: the one it was established for, and returns to on renewal if the account
+    /// may act there again. It differs from the acting tenant only while the account may not act there.
+    /// Null when the session was established for no tenant, as for a platform account in platform scope or an
+    /// account that holds no active membership.
     /// </summary>
     /// <remarks>
     /// The marker makes these rows tenant-scoped like any other, but a session record is unusual in
     /// that the code touching it is the very code that changes the scope, so it neither reads nor
     /// writes from inside the tenant the row names. <see cref="AuthTokenService"/> therefore reads
-    /// across tenants by name and opens the scope of the session's own tenant before writing the row,
+    /// across tenants by name and opens the scope of the session's recorded tenant before writing the row,
     /// rather than inheriting whichever tenant the request happened to be acting in: a sign-in or a
     /// refresh is anonymous and acts in no scope at all, and a switch issues the session for the
     /// tenant being entered while still acting in the one being left.

@@ -6,7 +6,7 @@ Spec: `../spec.md`, "Renewal", "Switch and exit", "What is removed" and "Documen
 
 **Blocked by:** 01 (End the replaced session's refresh token on switch and exit), 02 (Issue sign-in and ticket sessions through one module)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Renewal keeps its route, request, response and strict rate limit, and still takes the refresh token from the body or the cookie.
 - [x] Renewal works out the acting tenant from the recorded tenant and passes both, so the refresh row keeps the recorded tenant when the session may not act in it.
