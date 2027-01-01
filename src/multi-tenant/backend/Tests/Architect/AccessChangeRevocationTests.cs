@@ -9,9 +9,8 @@ namespace Backend.Tests.Architect;
 /// </summary>
 /// <remarks>
 /// <para>
-/// An access change is one to an account's active state, credentials or deletion; to who holds a role, what it
-/// grants or its deletion; to a membership; to a tenant's status, plan, identifier or deletion; or to the feature
-/// values of a tenant or an edition.
+/// The table in <c>docs/architecture/backend.md</c> lists the access changes; the samples below show how each is
+/// recognised.
 /// </para>
 /// <para>
 /// It works per file. A missing revocation beside a correct one in the same file gets past it, and so does one that
@@ -111,7 +110,7 @@ public partial class AccessChangeRevocationTests
     [InlineData("await rows.ExecuteUpdateAsync(set => set.SetProperty(token => token.SecurityStamp, stamp));", false)]
     [InlineData("await dbContext.UserRoles.AnyAsync(assignment => assignment.UserId == userId);", false)]
     [InlineData("await roleService.CreateAsync(role); await roleService.UpdateAsync(role);", false)]
-    [InlineData("await tenantMembershipService.AddNewAccountAsync(tenantId, createAccount, ct);", false)]
+    [InlineData("await tenantMembershipService.AddNewAccountAsync(tenantId, roleIds, createAccount, ct);", false)]
     [InlineData("await editionService.UpdateAsync(entity, ct);", false)]
     // The same field names on a record that is no account or tenant.
     [InlineData("customer.Email = request.Email; customer.IsActive = false;", false)]

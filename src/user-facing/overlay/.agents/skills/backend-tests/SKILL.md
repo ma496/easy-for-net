@@ -261,9 +261,10 @@ Worth knowing before changing the fixtures, because each of these is load-bearin
 
 `Tests/Architect` runs with the same suite and fails on cross-feature dependencies
 (`FeatureDependencyTests`), direct use of a `[NoDirectUse]` class (`NoDirectUseTests`), and a file that makes an
-access change (an account's activity, credentials or deletion, a role, its grants or its holders) without
-revoking the sessions it affects, unless it is in the written exemption list with its reason
-(`AccessChangeRevocationTests`). Exempt a file only when no session can be left holding the old access. That test
+access change (the table in `docs/architecture/backend.md` lists them) without revoking the sessions it affects,
+unless it is in the written exemption list with its reason (`AccessChangeRevocationTests`). Exempt a file only when
+its callers revoke, when no session can be left holding the old access, or when it is the startup seeding, whose
+changes reach a session when it is next replaced. That test
 works per file, so a second change in a file that already revokes needs its own behaviour test. A new service
 operation that makes such a change is added to the calls the test looks for, with a sample.
 

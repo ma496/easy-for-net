@@ -259,12 +259,15 @@ Worth knowing before changing the fixtures, because each of these is load-bearin
   (`PermissionFeatureDeclarationTests`);
 - a file that can take a tenant administrator away without calling `ITenantAdministrationGuard`, unless it is
   in the written exemption list (`TenantAdministrationTests`);
-- a file that makes an access change (an account's activity, credentials or deletion, a role, its grants or its
-  holders, a membership, a tenant's status, plan, identifier or deletion, feature values) without revoking the
+- a file that makes an access change (the table in `docs/architecture/backend.md` lists them) without revoking the
   sessions it affects, unless it is in the written exemption list with its reason
-  (`AccessChangeRevocationTests`). Exempt a file only when no session can be left holding the old access. The
-  test works per file, so a second change in a file that already revokes needs its own behaviour test. A new
-  service operation that makes such a change is added to the calls the test looks for, with a sample.
+  (`AccessChangeRevocationTests`). Exempt a file only when its callers revoke, when no session can be left holding
+  the old access, or when it is the startup seeding, whose changes reach a session when it is next replaced. The
+  test works per file, so a second change in a file that already revokes needs its own behaviour test.
+
+A new service operation that makes an access change is added to the calls `AccessChangeRevocationTests` looks for,
+with a sample. One that changes roles or memberships is added to the calls `TenantAdministrationTests` looks for
+too, with a sample: each test keeps its own list.
 
 `Tests/Architect/Features/Feature{A,B}` are deliberate violations used as fixtures — leave them
 alone.

@@ -32,11 +32,10 @@ database read; an unauthenticated request stays unresolved. The token carries on
 `sid`; `tenant_id` comes from the session record, which sign-in, refresh, `POST /tenants/switch` and
 `POST /tenants/exit` write to the session store and which every request reads and projects onto its
 principal before authorization. A change that takes a tenant away ends the affected sessions at once
-through `Backend.Features.Identity.Core.Sessions.ISessionRevocationService`, after the change commits:
-removing a member or replacing their tenant roles ends that user's sessions in that tenant; suspending
-or deleting a tenant, or changing its plan or identifier, ends every session in it. Their access tokens answer 401 on
-the next request and their refresh tokens are refused. Refresh still re-checks membership and tenant
-status (`TokenService.SetRenewalPrivilegesAsync`) and drops a tenant that was suspended, deleted or
+through `Backend.Features.Identity.Core.Sessions.ISessionRevocationService`, after the change commits;
+the table in `docs/architecture/backend.md` lists every such change and whose sessions it ends. Their access
+tokens answer 401 on the next request and their refresh tokens are refused. Refresh still re-checks
+membership and tenant status (`TokenService.SetRenewalPrivilegesAsync`) and drops a tenant that was suspended, deleted or
 left. A new Tenancy endpoint that changes who may act in a tenant, or with what, must revoke the same
 way, through `RevokeNowOrLaterAsync` (a store outage then leaves a stored job rather than a live
 session) — never inside the transaction, and never by touching the session store. So endpoints never set
@@ -202,13 +201,14 @@ member and enforces `Identity.MaxUserCount` under a tenant row lock), `ReplaceRo
 same replacement inside a change the caller is already making through the guard below), `GetSeatsAsync` (`TenantSeats`:
 `Used`, `Limit`, `IsFull`; platform accounts take no seat). `IUserService.CreateAsync` writes no membership,
 whatever scope is active. An account created inside a tenant goes through `AddNewAccountAsync`, which opens the
-transaction, locks the tenant, checks the seat, runs the creation, writes the membership and commits. The
-creation uses the identifier it is given, so that one save stores both and the audit log places the account in
-the tenant's log:
+transaction, locks the tenant, checks the tenant, the roles and the seat, runs the creation, writes the membership
+and commits. The creation uses the identifier it is given, so that one save stores both and the audit log places
+the account in the tenant's log:
 
 ```csharp
-await tenantMembershipService.AddNewAccountAsync(
+var refusal = await tenantMembershipService.AddNewAccountAsync(
     tenantId,
+    requestedRoleIds,
     async userId =>
     {
         entity.Id = userId;
@@ -216,6 +216,9 @@ await tenantMembershipService.AddNewAccountAsync(
     },
     ct);
 ```
+
+It and `AddAsync`, which adds an existing account, answer with the error code to refuse with when the tenant, a role
+or the membership changed while the lock was waited for. Check what they return: on a refusal nothing was stored.
 
 Any change that can take a tenant's last administrator away — a user's roles or activity, a deleted user,
 membership or role, a role's permissions — is made through `ITenantAdministrationGuard`
@@ -230,8 +233,9 @@ if (!await tenantAdministrationGuard.TryChangeAccountAsync(entity.Id, () => user
 
 Of two overlapping changes to one account's roles the later is refused whole with `concurrentModification`.
 `ReplaceRolesWithinChangeAsync` and its platform counterpart `IUserService.ReplacePlatformRolesAsync` take the
-roles the caller read before the lock, and anything but `Applied` means the caller abandons its change. An
-account's own row is locked only after any tenant rows; the opposite order can deadlock.
+roles the caller read before the lock (`GetTenantRoleIdsAsync`, `GetPlatformRoleIdsAsync`), and anything but
+`Applied` means the caller abandons its change. A user save compares the active state the same way, with
+`IUserService.LockAndReadActiveStateAsync`. An account's own row is locked only after any tenant rows; the opposite order can deadlock.
 
 `TryChangeTenantAsync` is for a change inside one tenant, `WithdrawAccountsAsync` for a bulk deletion or
 deactivation, which skips the last administrators instead of refusing.
@@ -320,7 +324,7 @@ platform account inside a tenant); `ClientForAsync` gives a second identity its 
   signed-in caller still carries its tenant scope there, so name the target — the platform for
   account-level work (sign-up, password reset, verification: `GetAsync<T>(null)`,
   `EnqueueAccountMail`, `EnqueueForPlatform`), or the tenant being entered once its membership is checked (sign-in).
-- A new endpoint that changes a membership, a tenant's status, plan or identifier without revoking the
-  affected sessions through `ISessionRevocationService` after it commits: the sessions keep acting on
+- A new endpoint that makes an access change without revoking the affected sessions through
+  `ISessionRevocationService` after it commits: the sessions keep acting on
   what they were created with until they are replaced. `Tests/Architect/AccessChangeRevocationTests` fails on
   such a file, but not on a second change beside one that revokes.

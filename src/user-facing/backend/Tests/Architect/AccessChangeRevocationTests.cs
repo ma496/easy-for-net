@@ -9,8 +9,8 @@ namespace Backend.Tests.Architect;
 /// </summary>
 /// <remarks>
 /// <para>
-/// An access change is one to an account's active state, credentials or deletion, or to who holds a role, what it
-/// grants or its deletion.
+/// The table in <c>docs/architecture/backend.md</c> lists the access changes; the samples below show how each is
+/// recognised.
 /// </para>
 /// <para>
 /// It works per file. A missing revocation beside a correct one in the same file gets past it, and so does one that

@@ -215,8 +215,9 @@ public page — so it returns only what every visitor may see, and the same answ
 ## Access changes revoke sessions
 
 A session is created with the account's roles and permissions and read on every request, so an
-endpoint that changes what a session may do — an account's activity or credentials, its roles, a
-role's permissions, a role's deletion — ends the affected sessions **after** the change is saved,
+endpoint that makes an access change ends the affected sessions **after** the change is saved. The
+table in `docs/architecture/backend.md` ("An access change revokes the affected sessions at once") lists
+every such change and whose sessions it ends; read it before changing an account or a role. The call goes
 through `ISessionRevocationService` (`Backend.Features.Identity.Core.Sessions`):
 
 ```csharp

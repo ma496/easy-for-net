@@ -217,9 +217,10 @@ var maxFileSizeMb = await featureChecker.GetAsync(FeatureNames.FileManagement_Ma
 
 ## Access changes revoke sessions
 
-An endpoint that changes what a session may do (an account's activity or credentials, who holds a role or what it
-grants, a membership, a tenant's status, plan or identifier) ends the affected sessions **after** the change has
-committed, through `ISessionRevocationService` (`Backend.Features.Identity.Core.Sessions`):
+An endpoint that makes an access change ends the affected sessions **after** the change has committed. The table in
+`docs/architecture/backend.md` ("An access change revokes the affected sessions at once") lists every such change and
+whose sessions it ends; read it before changing an account, a role, a membership or a tenant. The call goes through
+`ISessionRevocationService` (`Backend.Features.Identity.Core.Sessions`):
 
 ```csharp
 await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeRoleHoldersAsync(entity.Id, CancellationToken.None));
