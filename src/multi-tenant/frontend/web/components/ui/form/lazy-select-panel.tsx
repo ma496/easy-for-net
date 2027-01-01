@@ -10,9 +10,16 @@ import { useAppSelector } from '@/store/hooks'
 import { Input } from './input'
 import { LazyOptionList, type LazyOptionListProps } from './lazy-option-list'
 import { OptionsScrollArea } from './options-scroll-area'
+import type { useOptionLoader } from './use-option-loader'
 
-/** Props for LazySelectPanel: those of its option list, and the search box, the paging and the place of the panel. */
-interface LazySelectPanelProps extends LazyOptionListProps {
+/** The heights, in pixels, that the panel needs besides its list. */
+const SEARCH_BOX_HEIGHT = 50
+const PANEL_PADDING = 8
+
+/** Props for LazySelectPanel: the option loader it shows, what is selected, and the place of the panel. */
+interface LazySelectPanelProps extends Pick<LazyOptionListProps, 'multiple' | 'isSelected' | 'onSelect'> {
+  /** What `useOptionLoader` returned to the field. */
+  loader: ReturnType<typeof useOptionLoader>
   /** The field's name and control id, from which the search box takes its own. */
   name: string
   controlId: string
@@ -24,15 +31,12 @@ interface LazySelectPanelProps extends LazyOptionListProps {
   /** The part of the field the panel is drawn against. */
   anchorRef: RefObject<HTMLElement | null>
   searchable: boolean
-  search: string
-  onSearch: (search: string) => void
-  /** Called when the list is scrolled to its end. */
-  onLoadMore: () => void
   maxVisibleItems: number
 }
 
 /** The dropdown panel of a lazy select: the search box over a scrolling list that asks for its next page at the end. */
 export const LazySelectPanel = ({
+  loader,
   name,
   controlId,
   open,
@@ -40,12 +44,8 @@ export const LazySelectPanel = ({
   containerRef,
   anchorRef,
   searchable,
-  search,
-  onSearch,
-  onLoadMore,
   maxVisibleItems,
-  onRetry,
-  ...list
+  ...selection
 }: LazySelectPanelProps) => {
   const { t } = useTranslation()
   const panelRef = useRef<HTMLDivElement>(null)
@@ -62,21 +62,22 @@ export const LazySelectPanel = ({
   }, [open, onClose, containerRef])
 
   const handleScroll = ({ scrollTop, scrollHeight, clientHeight }: HTMLElement) => {
-    if (scrollHeight - scrollTop <= clientHeight + 20) onLoadMore()
+    if (scrollHeight - scrollTop <= clientHeight + 20) loader.loadMore()
   }
 
   const handleRetry = () => {
     // The Retry button goes away with the error, so the focus moves to the panel first rather than being lost.
     panelRef.current?.focus({ preventScroll: true })
-    onRetry()
+    loader.retry()
   }
 
   // The panel is drawn in a portal at viewport coordinates, so the height it would like is decided here and the
   // height it actually gets comes back from the positioning hook, capped to the room on the side it opened into.
-  const preferredMaxHeight = maxVisibleItems * 40 + 8 + (searchable ? 50 : 0)
+  const heightBesidesList = (searchable ? SEARCH_BOX_HEIGHT : 0) + PANEL_PADDING
+  const preferredMaxHeight = maxVisibleItems * 40 + heightBesidesList
   const position = useDropdownPosition(anchorRef, open, preferredMaxHeight)
   const panelMaxHeight = position?.maxHeight ?? preferredMaxHeight
-  const listMaxHeight = Math.max(panelMaxHeight - (searchable ? 50 : 0) - 8, 40)
+  const listMaxHeight = Math.max(panelMaxHeight - heightBesidesList, 40)
 
   // Rendered through a portal so a container that clips its overflow - a modal panel, a card, a scrolling table -
   // cannot cut the panel off; inside a headless-ui Dialog the portal is registered as part of the dialog, so
@@ -108,15 +109,15 @@ export const LazySelectPanel = ({
               type="text"
               icon={<Search className="pointer-events-none h-4 w-4 text-subtle-foreground" />}
               placeholder={t('common.search') || 'Search...'}
-              value={search}
-              onChange={(e) => onSearch(e.target.value)}
+              value={loader.search}
+              onChange={(e) => loader.setSearch(e.target.value)}
               autoFocus
               showError={false}
             />
           </div>
         )}
         <OptionsScrollArea maxHeight={listMaxHeight} isRTL={isRTL} onScrollY={handleScroll}>
-          <LazyOptionList {...list} onRetry={handleRetry} />
+          <LazyOptionList {...selection} options={loader.options} loading={loader.loading} error={loader.error} onRetry={handleRetry} />
         </OptionsScrollArea>
       </div>
     </Portal>

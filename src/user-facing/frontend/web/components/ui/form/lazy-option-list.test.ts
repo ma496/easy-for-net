@@ -18,50 +18,49 @@ const render = (props: Partial<LazyOptionListProps> = {}) =>
   renderToStaticMarkup(createElement(LazyOptionList, { options: [], loading: undefined, error: undefined, isSelected: () => false, onSelect: () => {}, onRetry: () => {}, ...props }))
 
 const rows = (html: string) => html.match(/<li.*?<\/li>/g) ?? []
-const spinner = 'animate-spin'
+const textOf = (html: string) => html.replace(/<[^>]*>/g, '')
+
+/** What each row is to the person: its text, or `loading` for the row that holds only the spinner's drawing. */
+const shown = (html: string) => rows(html).map((row) => textOf(row) || (row.includes('<svg') ? 'loading' : ''))
+
+const retryButton = /<button[^>]*type="button"[^>]*>.*Retry<\/button>/
 
 describe('LazyOptionList', () => {
   it('shows that the first page is loading, and does not call the list empty meanwhile', () => {
-    const html = render({ loading: 'first' })
-
-    expect(html).toContain(spinner)
-    expect(html).not.toContain('No options')
+    expect(shown(render({ loading: 'first' }))).toEqual(['loading'])
   })
 
   it('says so when there are no options', () => {
-    const html = render()
-
-    expect(html).toContain('No options')
-    expect(html).not.toContain(spinner)
+    expect(shown(render())).toEqual(['No options'])
   })
 
   it('shows a later page loading below the options', () => {
-    const html = render({ options, loading: 'more' })
-
-    expect(html.indexOf(spinner)).toBeGreaterThan(html.indexOf('Green'))
+    expect(shown(render({ options, loading: 'more' }))).toEqual(['Red', 'Green', 'loading'])
   })
 
   it('shows why the first page failed, and a Retry button, in place of the options', () => {
     const html = render({ error })
 
-    expect(html).toContain('Bitte warten')
-    expect(html).toMatch(/<button[^>]*type="button"[^>]*>.*Retry<\/button>/)
+    expect(html).toMatch(/role="alert".*Bitte warten/)
+    expect(html).toMatch(retryButton)
     expect(html).not.toContain('No options')
   })
 
   it('shows why a later page failed, and a Retry button, below the options already loaded', () => {
     const html = render({ options, error })
 
-    expect(html.indexOf('Bitte warten')).toBeGreaterThan(html.indexOf('Green'))
-    expect(html.indexOf('Retry')).toBeGreaterThan(html.indexOf('Green'))
+    const belowOptions = html.slice(html.indexOf('Green'))
+    expect(shown(html).slice(0, 2)).toEqual(['Red', 'Green'])
+    expect(belowOptions).toMatch(/role="alert".*Bitte warten/)
+    expect(belowOptions).toMatch(retryButton)
   })
 
   it('highlights the selected row and adds no text to it', () => {
-    const [red, green] = rows(render({ options, isSelected: (value) => value === 'g' }))
+    const html = render({ options, isSelected: (value) => value === 'g' })
 
-    expect(green).toContain('bg-primary/10')
-    expect(red).not.toContain('bg-primary/10')
-    expect(green.replace(/<[^>]*>/g, '')).toBe('Green')
+    // Only the class shows the highlight.
+    expect(rows(html).map((row) => row.includes('bg-primary/10'))).toEqual([false, true])
+    expect(shown(html)).toEqual(['Red', 'Green'])
   })
 
   it('marks only the selected rows with a checkbox, and only in a list of several choices', () => {

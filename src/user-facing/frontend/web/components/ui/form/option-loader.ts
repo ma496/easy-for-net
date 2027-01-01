@@ -11,8 +11,11 @@ export interface LazyOption {
 /** The fields of a list request that the loader sets itself. */
 type OwnedField = 'page' | 'pageSize' | 'search' | 'includeIds'
 
-/** What a caller may add to every request of a lazy select: the endpoint's request without the fields the loader sets. */
-export type OptionFilters<TRequest> = Omit<TRequest, OwnedField>
+/**
+ * What a caller may add to every request of a lazy select: the endpoint's request without the fields the loader sets,
+ * and without `all`, which would switch the API's paging off.
+ */
+export type OptionFilters<TRequest> = Omit<TRequest, OwnedField | 'all'>
 
 /** What the loader needs from the field, which may pass new functions on every render. */
 export interface OptionLoaderInputs<TItem, TRequest> {
@@ -67,8 +70,8 @@ export const createOptionLoader = <TItem, TRequest extends ListRequestDto<string
   let search = ''
   let loadedPages = 0
   let pageError: ApiError
-  /** Counts the lists started, so that an answer to an earlier one can be told apart. */
-  let list = 0
+  /** Goes up each time the list starts over, so that an answer to an earlier list can be told apart. */
+  let listGeneration = 0
   /** The values looked up with the current filters, each with its error if that failed. New filters bring a new map. */
   let lookups = new Map<string, ApiError>()
   const listeners = new Set<() => void>()
@@ -89,14 +92,14 @@ export const createOptionLoader = <TItem, TRequest extends ListRequestDto<string
   const send = (request: Pick<ListRequestDto<string>, OwnedField>) => inputs.fetch({ ...inputs.filters, ...request } as TRequest)
 
   const loadPage = async () => {
-    const askedFor = list
+    const requestGeneration = listGeneration
     const page = loadedPages + 1
     const { pageSize } = inputs
     pageError = undefined
     publish({ loading: page === 1 ? 'first' : 'more' })
 
     const { data, error } = await send({ page, pageSize, ...(search && { search }) })
-    if (askedFor !== list) return
+    if (requestGeneration !== listGeneration) return
     // The error goes first: a failed answer can still carry the data of an earlier one.
     if (error) {
       pageError = error
@@ -120,19 +123,19 @@ export const createOptionLoader = <TItem, TRequest extends ListRequestDto<string
   }
 
   const startOver = () => {
-    list++
+    listGeneration++
     loadedPages = 0
     state = { ...state, options: [], hasMore: true }
     void loadPage()
   }
 
   const lookUpBatch = async (ids: string[]) => {
-    const askedFor = lookups
-    ids.forEach((id) => askedFor.set(id, undefined))
+    const requestLookups = lookups
+    ids.forEach((id) => requestLookups.set(id, undefined))
 
     const { data, error } = await send({ page: 1, pageSize: ids.length, includeIds: ids })
-    if (askedFor !== lookups) return
-    if (error) ids.forEach((id) => askedFor.set(id, error))
+    if (requestLookups !== lookups) return
+    if (error) ids.forEach((id) => requestLookups.set(id, error))
     publish(error ? {} : { labels: withLabels(data?.items ?? []) })
   }
 

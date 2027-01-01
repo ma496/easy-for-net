@@ -34,7 +34,7 @@ export const LazyOptionList = ({ options, loading, error, multiple, isSelected, 
           onClick={() => onSelect(opt.value)}
         >
           {multiple && isSelected(opt.value) && <input type="checkbox" checked readOnly className="form-checkbox h-4 w-4 text-primary" />}
-          <span className="truncate">{opt.label}</span>
+          <span className={multiple ? undefined : 'truncate'}>{opt.label}</span>
         </li>
       ))}
       {loading && (

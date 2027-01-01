@@ -7,7 +7,7 @@ import { useDebounce } from '@/hooks'
 import { createOptionLoader, type OptionLoaderInputs } from './option-loader'
 
 /** Options of {@link useOptionLoader}: what the loader needs, with the endpoint's hook in place of the fetch. */
-interface UseOptionLoaderOptions<TItem, TRequest> extends Omit<OptionLoaderInputs<TItem, TRequest>, 'fetch'> {
+export interface UseOptionLoaderOptions<TItem, TRequest> extends Omit<OptionLoaderInputs<TItem, TRequest>, 'fetch'> {
   /** The endpoint's lazy query hook. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   useLazyQuery: TypedUseLazyQuery<ListDto<TItem>, TRequest, any>

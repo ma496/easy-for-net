@@ -304,7 +304,7 @@ describe('option loader, filters', () => {
     expect(requests[3]).toEqual({ page: 1, pageSize: 2, search: 'item', tenantId: 't2' })
   })
 
-  it('refuses, by type, the fields the loader owns', () => {
+  it('refuses, by type, the fields the loader owns and the one that switches paging off', () => {
     const filters: OptionLoaderInputs<Item, Request>['filters'][] = [
       // @ts-expect-error the loader pages
       { page: 2 },
@@ -314,9 +314,11 @@ describe('option loader, filters', () => {
       { search: 'a' },
       // @ts-expect-error the loader looks up the preselected values
       { includeIds: ['1'] },
+      // @ts-expect-error it would switch the loader's paging off
+      { all: true },
     ]
 
-    expect(filters).toHaveLength(4)
+    expect(filters).toHaveLength(5)
   })
 })
 

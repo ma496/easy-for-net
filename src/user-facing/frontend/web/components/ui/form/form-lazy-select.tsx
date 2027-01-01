@@ -5,36 +5,15 @@ import { useField, useFormikContext } from 'formik'
 import { cn } from '@/lib/utils'
 import { ChevronDown } from 'lucide-react'
 import { useTranslation } from '@/i18n'
-import type { TypedUseLazyQuery } from '@reduxjs/toolkit/query/react'
-import type { ListDto, ListRequestDto } from '@/store/api'
+import type { ListRequestDto } from '@/store/api'
+import type { LazyFieldProps } from './lazy-field-props'
 import { LazySelectPanel } from './lazy-select-panel'
-import type { OptionFilters } from './option-loader'
 import { SelectClearButton, ignoreHeldEnter } from './select-controls'
 import { useOptionLoader } from './use-option-loader'
 
 /** Props for the Formik-aware FormLazySelect, a single-select that fetches pages of options on demand via a RTK Query lazy hook and binds the selected value to a form field. */
-interface FormLazySelectProps<TItem, TRequest extends ListRequestDto<string>> {
-  label?: string
-  name: string
-  id?: string
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  useLazyQuery: TypedUseLazyQuery<ListDto<TItem>, TRequest, any>
-  getLabel: (item: TItem) => string
-  getValue: (item: TItem) => string
-  isDisabled?: (item: TItem) => boolean
+interface FormLazySelectProps<TItem, TRequest extends ListRequestDto<string>> extends LazyFieldProps<TItem, TRequest> {
   selectedItemId?: string
-  showValidation?: boolean
-  className?: string
-  icon?: React.ReactNode
-  placeholder?: string
-  searchable?: boolean
-  maxVisibleItems?: number
-  disabled?: boolean
-  size?: 'default' | 'sm' | 'lg'
-  pageSize: number
-  /** Extra filters sent with every request. They need no memo: they are compared by content, and a change starts the list over. */
-  filters?: OptionFilters<TRequest>
-  required?: boolean
 }
 
 /**
@@ -73,7 +52,7 @@ export const FormLazySelect = <TItem, TRequest extends ListRequestDto<string>>({
   const buttonRef = useRef<HTMLButtonElement>(null)
   const generatedId = useId()
   const controlId = id ?? generatedId
-  const { labels, search, setSearch, loadMore, retry, options, loading, error } = useOptionLoader<TItem, TRequest>({
+  const loader = useOptionLoader<TItem, TRequest>({
     useLazyQuery,
     getLabel,
     getValue,
@@ -97,10 +76,10 @@ export const FormLazySelect = <TItem, TRequest extends ListRequestDto<string>>({
     // Back to the empty value the form started with, if it started empty: another one would count as a change
     // and show a required field's error at once.
     helpers.setValue(meta.initialValue ? undefined : meta.initialValue)
-    setSearch('')
+    loader.setSearch('')
   }
 
-  const selectedLabel = labels.get(field.value)
+  const selectedLabel = loader.labels.get(field.value)
   const showClear = !!field.value
 
   return (
@@ -140,6 +119,7 @@ export const FormLazySelect = <TItem, TRequest extends ListRequestDto<string>>({
         </button>
         {showClear && <SelectClearButton name={label || selectedLabel} disabled={disabled} onClear={handleClear} buttonRef={buttonRef} />}
         <LazySelectPanel
+          loader={loader}
           name={name}
           controlId={controlId}
           open={open}
@@ -147,16 +127,9 @@ export const FormLazySelect = <TItem, TRequest extends ListRequestDto<string>>({
           containerRef={containerRef}
           anchorRef={triggerRef}
           searchable={searchable}
-          search={search}
-          onSearch={setSearch}
-          onLoadMore={loadMore}
           maxVisibleItems={maxVisibleItems}
-          options={options}
-          loading={loading}
-          error={error}
           isSelected={isSelected}
           onSelect={handleSelect}
-          onRetry={retry}
         />
       </div>
       {showValidation && (isDirty || submitCount > 0) && hasError && <div className="mt-1.5 text-xs font-medium text-danger">{meta.error}</div>}
