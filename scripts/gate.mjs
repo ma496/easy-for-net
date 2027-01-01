@@ -59,7 +59,6 @@ const apps = APPS.map((app) => {
     // resource-store tests read them — a change to them alone does not run the whole backend suite.
     resourcesRe: new RegExp(`^${backend}/Source/Features/Localization/Core/Resources/`),
     testsRe: new RegExp(`^${backend}/(?!Source/Features/Localization/Core/Resources/)`),
-    appSettingsRe: new RegExp(`^${backend}/Source/appsettings[^/]*\\.json$`),
     webRe: new RegExp(`^${web}/`),
     // What Dependabot updates in this app. Only here: elsewhere such a file is watched by no step, and so runs them all.
     manifestsRe: new RegExp(`^(?:${backend}|${web})/(?:.*/)?(?:[^/]+\\.csproj|pnpm-lock\\.yaml|[^/]*dockerfile[^/]*)$`, "i"),
@@ -82,7 +81,7 @@ function buildTarget() {
 // --- what each step can be broken by ---------------------------------------------------
 // A path belongs in a step's list when a change to it can make that step fail. Reads across
 // areas count: the web's locale tests read the API's resource files, the tool's tests read
-// the template's appsettings.json and lay out the agent setup as the generator does.
+// every file the generator lays out in a project.
 const DOTNET_SHARED = [
   /^global\.json$/,
   /^[^/]+\.slnx?$/,
@@ -98,19 +97,19 @@ const DEPLOY = [/^docker\//, /(^|\/)docker-compose[^/]*\.ya?ml$/, /(^|\/)\.env\.
 const MANIFESTS = [...apps.map((a) => a.manifestsRe), /^tool\/.*\.csproj$/];
 // What Claude Code, Codex and OpenCode read: shared files and each one's configuration.
 const AGENTS = [/^\.(?:claude|agents|codex|opencode)\//, /^opencode\.json$/, /^\.mcp\.json$/, /^(?:AGENTS|CLAUDE|CODING_STANDARDS)\.md$/, /^docs\/agents\//, /^skills-lock\.json$/];
-const TOOL_PATHS = [
-  ...DEPLOY,
-  ...MANIFESTS,
-  /^tool\//,
-  /^global\.json$/,
-  /^[^/]+\.slnx?$/,
-  ...apps.map((a) => a.appSettingsRe),
-  ...AGENTS,
-  /^agentic\.config\.json$/,
-  /^scripts\//,
+// The tool's tests lay out a whole project from each app, so they watch every path layout reads, the ones
+// INERT names included: a step's watch wins over it. A new file beside an app's folders is still unknown.
+const LAYOUT = [
+  ...apps.flatMap((a) => [a.backendRe, a.webRe]),
   /^src\/[^/]+\/overlay\//,
-  /^\.github\//,
+  ...DEPLOY,
+  ...AGENTS,
+  /^\.(?:editorconfig|gitignore|gitattributes|envrc)$/,
+  /^(?:global|package|agentic\.config)\.json$/,
+  /^\.(?:config|vscode|github)\//,
+  /^scripts\//,
 ];
+const TOOL_PATHS = [...LAYOUT, ...MANIFESTS, /^tool\//, /^[^/]+\.slnx?$/];
 // The engine tests hold the agents' configuration to each other, the GitHub workflows to pinned actions,
 // dependabot.yml to the directories that have a project, lockfile, Dockerfile or compose file, and the
 // code to the conventions no compiler checks (conventions.test.mjs).

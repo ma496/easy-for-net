@@ -49,7 +49,7 @@ dotnet efn createproject --name my-shop --output projects --template multi-tenan
 The tool clones `https://github.com/ma496/EasyForNet.git` into
 `%LOCALAPPDATA%/EasyForNet/Templates/<tool version>` and checks out the tag `v<tool version>`, so the
 template always matches the installed tool. An existing cache directory is reused without fetching;
-delete it to force a fresh clone. A failed clone or checkout removes the cache it created.
+delete it to force a fresh clone. An interrupted or failed download is never reused: run the command again.
 
 What you get — the same layout whichever template you chose:
 

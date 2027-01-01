@@ -1,9 +1,10 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { selectGateSteps } from "../lib/gate-scope.mjs";
 import { APPS, REPO_ROOT } from "../lib/project-config.mjs";
 
@@ -52,30 +53,58 @@ test("a step without watches runs whenever anything runs, and Windows separators
 });
 
 /** The steps the real gate plans for one changed path. */
-function planFor(path) {
+async function planFor(path) {
   const dir = mkdtempSync(join(tmpdir(), "gate-plan-"));
   try {
     const list = join(dir, "changed");
     writeFileSync(list, path);
     const env = { ...process.env, GATE_CHANGED_PATHS_FILE: list };
     delete env.GATE_FULL;
-    const res = spawnSync(process.execPath, ["scripts/gate.mjs", "--changed", "--plan"], { cwd: REPO_ROOT, env, encoding: "utf8" });
-    assert.equal(res.status, 0, res.stderr);
-    return res.stdout;
+    const { stdout } = await promisify(execFile)(process.execPath, ["scripts/gate.mjs", "--changed", "--plan"], { cwd: REPO_ROOT, env });
+    return stdout;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
-test("a manifest in an app also runs the engine tests, and one outside every app still runs every step", () => {
+test("a manifest in an app also runs the engine tests, and one outside every app still runs every step", async () => {
   for (const app of APPS) {
     for (const path of [`${app.backend}/Worker/Worker.csproj`, `${app.backend}/Dockerfile`, `${app.web}/pnpm-lock.yaml`]) {
-      const plan = planFor(path);
+      const plan = await planFor(path);
       assert.match(plan, /would run: engine tests/, path);
       assert.doesNotMatch(plan, /every step runs/, path);
     }
   }
   for (const path of ["elsewhere/Worker.csproj", "elsewhere/Dockerfile", "elsewhere/pnpm-lock.yaml"]) {
-    assert.match(planFor(path), /watched by no step, so every step runs/, path);
+    assert.match(await planFor(path), /watched by no step, so every step runs/, path);
   }
+});
+
+// Only the template repository has the tool, whose tests lay out a whole project from each app.
+test("a change to any path a generated project is laid out from runs the tool's tests", { skip: !existsSync(join(REPO_ROOT, "tool")) }, async () => {
+  const shared = [
+    ".editorconfig", ".gitignore", ".gitattributes", ".envrc", "global.json", "package.json", "agentic.config.json",
+    "docker-compose.yml", "docker-compose.prod.yml", "docker-compose.coolify.yml", ".env.docker.example", ".mcp.json",
+    "CODING_STANDARDS.md", "skills-lock.json", "opencode.json", "docker/Caddyfile", ".config/dotnet-tools.json",
+    ".vscode/settings.json", ".github/workflows/ci.yml", ".agents/skills/commit/SKILL.md", ".claude/settings.json",
+    ".codex/config.toml", ".opencode/plugins/guard.js", "docs/agents/domain.md", "scripts/AGENTS.md",
+  ];
+  const ofAnApp = APPS.flatMap((app) => [
+    `${app.backend}/Source/Program.cs`,
+    `${app.backend}/Source/Features/Localization/Core/Resources/en.json`,
+    `${app.web}/i18n/config.ts`,
+    `${app.web}/AGENTS.md`,
+    `${app.backend.replace(/backend$/, "overlay")}/docs/development.md`,
+  ]);
+  const paths = [...shared, ...ofAnApp];
+  const plans = await Promise.all(paths.map(planFor));
+  for (const [i, path] of paths.entries()) {
+    const plan = plans[i];
+    assert.match(plan, /would run: tests: tool/, path);
+    assert.doesNotMatch(plan, /every step runs/, path);
+  }
+});
+
+test("a document no project is laid out from runs nothing", async () => {
+  assert.match(await planFor("docs/lessons/some-lesson.md"), /would run: nothing/);
 });

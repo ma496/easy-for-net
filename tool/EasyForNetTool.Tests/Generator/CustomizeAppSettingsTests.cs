@@ -4,7 +4,7 @@ using EasyForNetTool.Generator;
 namespace EasyForNetTool.Tests.Generator;
 
 /// <summary>
-/// Unit tests for <see cref="CreateProjectGenerator.CustomizeAppSettingsAsync"/>.
+/// Unit tests for <see cref="ProjectLayout.CustomizeAppSettingsAsync"/>.
 /// </summary>
 public class CustomizeAppSettingsTests
 {
@@ -34,7 +34,7 @@ public class CustomizeAppSettingsTests
                 await File.WriteAllTextAsync(Path.Combine(dir, name), Template, TestContext.Current.CancellationToken);
 
             // Act
-            await CreateProjectGenerator.CustomizeAppSettingsAsync(dir, "demo", DevPorts.Default);
+            await ProjectLayout.CustomizeAppSettingsAsync(dir, "demo", DevPorts.Default);
 
             // Assert
             Assert.Equal("demo:", await ReadAsync(dir, "appsettings.json", "Redis", "InstanceName"));
@@ -68,7 +68,7 @@ public class CustomizeAppSettingsTests
                 File.Copy(templateSettings, Path.Combine(dir, name));
 
             // Act
-            await CreateProjectGenerator.CustomizeAppSettingsAsync(dir, "demo", DevPorts.Default);
+            await ProjectLayout.CustomizeAppSettingsAsync(dir, "demo", DevPorts.Default);
 
             // Assert
             Assert.Equal("demo:", await ReadAsync(dir, "appsettings.json", "Redis", "InstanceName"));
@@ -100,11 +100,11 @@ public class CustomizeAppSettingsTests
                 File.Copy(templateSettings, Path.Combine(dir, name));
 
             // Act
-            await CreateProjectGenerator.CustomizeAppSettingsAsync(dir, "demo", DevPorts.Default);
+            await ProjectLayout.CustomizeAppSettingsAsync(dir, "demo", DevPorts.Default);
 
             // Assert
             const string password = "Admin#123";
-            Assert.Equal(password, CreateProjectGenerator.LocalAdminPassword);
+            Assert.Equal(password, ProjectLayout.LocalAdminPassword);
             foreach (var name in new[] { "appsettings.json", "appsettings.Development.json", "appsettings.Testing.json" })
             {
                 Assert.Equal(password, await ReadAsync(dir, name, "Seed", "PlatformAdminPassword"));
@@ -113,8 +113,8 @@ public class CustomizeAppSettingsTests
             Assert.Contains("Password={password}", await ReadAsync(dir, "appsettings.json", "ConnectionStrings", "DefaultConnection"));
             foreach (var name in new[] { "appsettings.Development.json", "appsettings.Testing.json" })
             {
-                Assert.EndsWith($"Password={CreateProjectGenerator.DevelopmentDatabasePassword}", await ReadAsync(dir, name, "ConnectionStrings", "DefaultConnection"));
-                Assert.EndsWith($"Password={CreateProjectGenerator.DevelopmentDatabasePassword}", await ReadAsync(dir, name, "Hangfire", "Storage", "ConnectionString"));
+                Assert.EndsWith($"Password={ProjectLayout.DevelopmentDatabasePassword}", await ReadAsync(dir, name, "ConnectionStrings", "DefaultConnection"));
+                Assert.EndsWith($"Password={ProjectLayout.DevelopmentDatabasePassword}", await ReadAsync(dir, name, "Hangfire", "Storage", "ConnectionString"));
             }
         }
         finally
@@ -140,14 +140,14 @@ public class CustomizeAppSettingsTests
                 File.Copy(templateSettings, Path.Combine(dir, name));
 
             // Act
-            await CreateProjectGenerator.CustomizeAppSettingsAsync(dir, "demo", new DevPorts(5433, 6380));
+            await ProjectLayout.CustomizeAppSettingsAsync(dir, "demo", new DevPorts(5433, 6380));
 
             // Assert
             foreach (var name in new[] { "appsettings.json", "appsettings.Development.json", "appsettings.Testing.json" })
             {
                 Assert.Contains("Port=5433;", await ReadAsync(dir, name, "ConnectionStrings", "DefaultConnection"));
                 Assert.Contains("Port=5433;", await ReadAsync(dir, name, "Hangfire", "Storage", "ConnectionString"));
-                Assert.Equal($"localhost:6380,password={CreateProjectGenerator.DevelopmentRedisPassword}", await ReadAsync(dir, name, "ConnectionStrings", "Redis"));
+                Assert.Equal($"localhost:6380,password={ProjectLayout.DevelopmentRedisPassword}", await ReadAsync(dir, name, "ConnectionStrings", "Redis"));
             }
         }
         finally
@@ -173,7 +173,7 @@ public class CustomizeAppSettingsTests
                 File.Copy(templateSettings, Path.Combine(dir, name));
 
             // Act
-            await CreateProjectGenerator.CustomizeAppSettingsAsync(dir, "demo", DevPorts.Default with { Proxy = 3005 });
+            await ProjectLayout.CustomizeAppSettingsAsync(dir, "demo", DevPorts.Default with { Proxy = 3005 });
 
             // Assert
             foreach (var name in new[] { "appsettings.json", "appsettings.Development.json" })
@@ -202,7 +202,7 @@ public class CustomizeAppSettingsTests
     [InlineData("http://localhost.example.com:3000", "http://localhost.example.com:3000")]
     public void Should_Set_The_Port_Of_Localhost_Origins_Only(string origin, string expected)
     {
-        Assert.Equal(expected, CreateProjectGenerator.WithLocalOriginPort(origin, 4100));
+        Assert.Equal(expected, ProjectLayout.WithLocalOriginPort(origin, 4100));
     }
 
     /// <summary>
@@ -216,7 +216,7 @@ public class CustomizeAppSettingsTests
         var text = "the API on :5000, next dev on :3001, open http://default.localhost:3000 (`:3000`); port 30001 and 5000ms stay";
 
         // Act
-        var rewritten = CreateProjectGenerator.WithDevPorts(text, new DevPorts(5432, 6379, 3001, 3002, 5001));
+        var rewritten = ProjectLayout.WithDevPorts(text, new DevPorts(5432, 6379, 3001, 3002, 5001));
 
         // Assert
         Assert.Equal("the API on :5001, next dev on :3002, open http://default.localhost:3001 (`:3001`); port 30001 and 5000ms stay", rewritten);

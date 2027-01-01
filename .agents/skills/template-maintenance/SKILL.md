@@ -19,6 +19,25 @@ This repository holds two coupled deliverables:
   `-m/--multilanguage`, `-e/--examples`, `-t/--template` (options are defined in `ArgumentInfo.cs`,
   parsed in `Parsing/`).
 
+## How a project is generated
+
+Three modules in `Generator/`, each behind one call:
+
+- `TemplateCache.GetAsync(version, url)` returns a complete template repository on disk.
+- `ProjectLayout.CreateAsync(templateRepository, targetPath, options, ports)` turns one of its templates into
+  every file of the project, the solution file included. It starts no process, uses no network and probes no
+  port; its other inputs are the files embedded in the tool, and the random passwords and keys it makes. It
+  refuses a target that exists without touching it. It claims the one it creates with a marker file
+  (`ClaimFile`), so that of two runs with one target the loser is refused and deletes nothing; the marker is
+  gone from a finished project. When it fails it deletes the target it claimed and throws the original error.
+  The order of its steps matters and is private to it.
+- `CreateProjectGenerator` is the command. It refuses an existing target before anything is fetched, picks the
+  ports, calls the two above, then links the skills, makes the first commit and prints the help. Once layout
+  has succeeded nothing deletes the project: a failed link or commit is a warning.
+
+A change to what a project contains goes in `ProjectLayout`; a step that needs a process, the network or this
+machine goes in the command.
+
 ## One layout in every generated project
 
 A generated project is `src/backend/{Source,Tests}` + `src/frontend/web` whichever template it came
@@ -48,8 +67,15 @@ and its projects in `EasyForNet.slnx`.
 
 `efn cp` clones the template repo into `%LOCALAPPDATA%/EasyForNet/Templates/<tool version>` and
 checks out the tag **`v{tool version}`** (the version is the `major.minor.patch` of the assembly's
-informational version). A published tool version only works if a matching tag exists on GitHub, and
-an existing cache directory is reused without fetching.
+informational version). A published tool version only works if a matching tag exists on GitHub.
+
+`Generator/TemplateCache.cs` is the only code that clones and checks out. It works in a temporary sibling
+folder (`tmp-<random>`) and renames it to the version, so a version folder is always complete: its
+existence is the only check, the cache has no marker file, and a cached version needs neither git nor the
+network. A failed clone or checkout removes the temporary folder; one left by a killed run is ignored and
+safe to delete. When two runs fetch a version at once, the first to finish provides the folder. A rename
+that fails for another reason, such as a virus scanner holding a file, is tried a few times. Nothing
+deletes a cached version, whatever fails later.
 
 Practical consequence: **anything you change under `src/`, `.agents`, `scripts/` or the root files
 only reaches users after the next tagged release** — and the tool never reads this working tree.
@@ -64,7 +90,7 @@ would want. The templates share no code, so a fix that applies to both is made i
 
 ## What gets copied — and what does not
 
-`tool/EasyForNetTool/Generator/CreateProjectGenerator.cs` copies an **explicit** list:
+`tool/EasyForNetTool/Generator/ProjectLayout.cs` copies an **explicit** list:
 
 - `src/<template>/backend` recursively to `src/backend`, excluding every directory named
   `Migrations`, and `src/<template>/frontend/web` recursively to `src/frontend/web` (whatever is on
@@ -78,7 +104,7 @@ would want. The templates share no code, so a fix that applies to both is made i
   `TENANT_URL_TEMPLATE=` line, the user-facing overlay's), `PUBLIC_URL=https://localhost` — and
   fresh random database, Redis and administrator passwords and JWT key, and `DEV_POSTGRES_PORT` /
   `DEV_REDIS_PORT` / `DEV_PROXY_PORT` / `DEV_WEB_PORT` / `DEV_API_PORT` (a key added to the example ships as it is unless it is named there)
-- the development ports: `DevPorts.Find(DevPorts.IsFree)` keeps 5432, 6379, 3000, 3001 and 5000 when
+- the development ports, which the command picks and hands to layout: `DevPorts.Find(DevPorts.IsFree)` keeps 5432, 6379, 3000, 3001 and 5000 when
   nothing on the machine holds them and otherwise takes the next free port above each, never one the
   project already took; the same set goes to `WriteDockerEnvAsync` and `CustomizeAppSettingsAsync`, so
   `.env`, every connection string (PostgreSQL, Hangfire, Redis) and the `Web` origins of
@@ -98,7 +124,7 @@ would want. The templates share no code, so a fix that applies to both is made i
   (`CopyAgentLayer`): `.agents`, `.claude`, `.codex`, `.opencode`, `opencode.json` and `docs/agents`,
   minus any directory named `new-project` or `template-maintenance` and the template's `ExcludedSkills`
   (`AgentLayerExclusions`). `CopyDirectory` never follows a link, so `.claude/skills` is not copied:
-  `LinkSkillsAsync` makes the project's own
+  the command's `LinkSkillsAsync` makes the project's own
 - `AGENTS.md` and `README.md`, written from the template's embedded resources
   (`ProjectTemplate.AgentsResource` / `ReadmeResource`: `new-project-agents.md` and
   `new-project-readme.md` for multi-tenant, `user-facing-agents.md` and `user-facing-readme.md` for
@@ -108,11 +134,12 @@ would want. The templates share no code, so a fix that applies to both is made i
 - the template's `overlay/`, applied over the copied root files, and `apps` in `agentic.config.json`
   rewritten to the single generated entry (`WriteAppsAsync`)
 
-Not copied: this repository's `README.md`, `LICENSE`, `EasyForNet.slnx` (a new `<Name>.slnx` is created with
-`dotnet new sln -f slnx` and both `.csproj` files added), `publish-package.sh`, `tool/`, and this
+Not copied: this repository's `README.md`, `LICENSE`, `EasyForNet.slnx` (`WriteSolutionAsync` writes a new
+`<Name>.slnx` as text: every `.csproj` under `src/backend`, each in the solution folder of its directory),
+`publish-package.sh`, `tool/`, and this
 repository's own `docs/` other than `docs/agents` (lessons, build records) and `.scratch/`.
 
-Last, the generator runs `git init`, `git add .` and `git commit -m "Initial project"` in the new
+Last, the command runs `git init`, `git add .` and `git commit -m "Initial project"` in the new
 project, since the workflow skills commit and review diffs; no git, or a refused commit (no
 `user.name`), is reported and generation still succeeds.
 
@@ -139,7 +166,7 @@ overwrites them. The others are this repository's. A skill only the user may sta
 Claude Code and OpenCode in its frontmatter (`disable-model-invocation: true`) and for Codex in
 `agents/openai.yaml` (`allow_implicit_invocation: false`); the same test holds the two together.
 
-`AgentLayerTests` lays out each template's setup as the generator does and runs those tests in it.
+`ProjectLayoutTests` runs those tests in a project laid out from each template.
 
 ## What gets rewritten
 
@@ -155,7 +182,7 @@ Claude Code and OpenCode in its frontmatter (`disable-model-invocation: true`) a
   literal `{password}` in `appsettings.json` and `postgres` (the `docker-compose.yml` default) in
   Development/Testing — sets `Redis.InstanceName` to `<name>:` (`<name>_test:` for Testing), gives
   Development/Testing a GUID `Auth.Jwt.Key`, and writes the fixed local password `Admin#123`
-  (`CreateProjectGenerator.LocalAdminPassword`) into `Seed.PlatformAdminPassword` /
+  (`ProjectLayout.LocalAdminPassword`) into `Seed.PlatformAdminPassword` /
   `Seed.TenantAdminPassword` of all three files. Only the root `.env`'s `SEED_ADMIN_PASSWORD`, which the
   production stacks seed with, is random. These are JSON-path
   updates, so renaming or moving those keys in `appsettings.json` must be mirrored in the generator.
@@ -177,11 +204,12 @@ names out of them — they address the solution by globbing the root `*.slnx` an
 
 ## Locale filtering
 
-Translations ship as the API's resource files, so without multi-language the generator deletes
-`{ur,zh,ar,hi,es,fr,ru}.json` from the generated `src/backend/Source/Features/Localization/Core/Resources` and
-regex-rewrites one literal to English only: `locales: [...]` in `i18n/config.ts`. Changing the shape
-of that literal makes the regex miss silently (and `i18n/locales.test.ts` then fails in the generated
-project); adding or removing a shipped language means updating the generator's list too.
+Translations ship as the API's resource files, so without multi-language the generator
+(`KeepOnlyEnglishAsync`) deletes every `.json` but `en.json` from the generated
+`src/backend/Source/Features/Localization/Core/Resources`, and rewrites `locales: [...]` in the web app's
+`i18n/config.ts` to English only. It holds no list of the others, so adding or removing a shipped language
+needs no change there. When that literal is not found, because the file moved or its shape changed, generation
+fails with a message naming the file: change `_webLocales` in `ProjectLayout.cs` with it.
 `LanguageCatalog` is left whole — an entry with no resource file is harmless.
 
 `-m`/`--multilanguage` takes a value: `-m true` keeps every language, `-m false` (the default) is
@@ -230,7 +258,7 @@ own `Initial`. Data a migration inserts (rather than the seeder) never reaches a
   SEO rows for `/`, `/about` and `/contact`, with `Seed:AdminPassword`.
 
 The password is `Admin#123` here and in every generated project: `CustomizeAppSettingsAsync` writes
-`CreateProjectGenerator.LocalAdminPassword` into the `Seed.PlatformAdminPassword` /
+`ProjectLayout.LocalAdminPassword` into the `Seed.PlatformAdminPassword` /
 `Seed.TenantAdminPassword` keys of all three appsettings files, and `JsonPropertyUpdater` skips a key
 the file does not have — so the user-facing `Seed:AdminPassword` keeps the `Admin#123` its
 `appsettings.json` ships with, and renaming a `Seed` key in either template must be mirrored in the
@@ -262,19 +290,45 @@ pnpm gate                            # also runs every tool/*.Tests project it f
 ./publish-package.sh                 # interactive: version prompt, then pushes the tag publish.yml publishes to NuGet
 ```
 
-The tool tests cover argument parsing, string helpers, `Helpers`, `NamespaceRewriter`, and the
-generator's file rewrites (`CustomizeAppSettingsAsync`, `WriteDockerEnvAsync`,
-`StripExampleRegionsAsync`, `RemoveExampleResourceKeysAsync`, `ReplaceDisplayNameAsync`); `Generate` itself has no unit test (it shells out to `git`
-and `dotnet`): the `template.yml` workflow runs it on every pull request and on `main`.
+The tool tests cover argument parsing, the string helpers, and the generator at two seams, layout (the
+first three classes) and the cache (the last):
+
+- **`ProjectLayoutTests`** lays out a whole project from each real template and checks rules every project
+  keeps: the files it has and must not have, no template name or example marker left, the same locales in the
+  API and the web app, the example pages, entries and keys exactly when asked for, the same ports everywhere,
+  both projects in the solution file, and the project's own agent-setup, guard and conventions tests (skipped
+  without Node). Each template is laid out with the default options, and with `-m true -e true` on ports that
+  are not the defaults; the user-facing one of those is named `true`, a name JSON could take for a boolean.
+  `LaidOutProjects` makes each layout once and shares it: to test another combination, add an entry to its
+  `_layouts` and every rule runs over it, but each costs seconds, so change an existing one where that proves
+  as much. The source is this working tree as Git lists it (`WorkingTree`), so uncommitted
+  template edits are tested and ignored files, which hold secrets, are never read. A name that must stay
+  goes in `_nameExceptions`, with the exact text allowed.
+- **`SingleLanguageLayoutTests`** lays out a changed copy of a template, without most of its C# to be quick: a
+  locale the generator has never heard of is removed, and a missing web locale list fails.
+- **`LocalFilesLayoutTests`** lays out a copy, as quick, that has the `.claude/skills` link and a `.gitkeep`, which
+  the working tree as Git lists it never does: neither reaches the project.
+- **`TemplateCacheTests`** runs the cache against a small local git repository, without the network.
+
+The tests of single rewrites (`CustomizeAppSettingsAsync`, `WriteDockerEnvAsync`, `StripExampleRegionsAsync`,
+`RemoveExampleResourceKeysAsync`, `NamespaceRewriter`, the overlay, `apps`) hold the cases the real templates do
+not contain. The command has no unit test, since it runs `git` and `node`: the `template.yml` workflow runs it on
+every pull request and on `main`.
+
+`pnpm gate --changed` runs the tool tests for a change to any path layout reads (`LAYOUT` in
+`scripts/gate.mjs`), including ones no other step watches, such as `.gitignore` and `.vscode/`. A root path added
+to the copy list is added there and to `scripts/tests/gate-scope.test.mjs` too.
 
 ### Testing the generator in CI
 
 `.github/workflows/template.yml` does what the next section does by hand, for each template: it seeds
-the cache for 0.0.0 from the commit under test, generates a project with the default options, checks its
-first commit, builds the solution, adds the `Initial` migration, runs the backend tests against the
+the cache for 0.0.0 from the commit under test, runs the command with the default options, checks the
+project's first commit, builds it from the solution file layout wrote, adds the `Initial` migration, runs the backend tests against the
 PostgreSQL of the project's own `docker-compose.yml`, and type-checks and builds the web app. A new
-template joins its matrix (`CopyWorkflowsTests` fails until it does). It does not lint, run the web or
-engine tests, start the apps, or try `-m` or `-e`: check those by hand when a change reaches them.
+template joins its matrix (`TemplateWorkflowTests` fails until it does). It does not lint, run the web or
+engine tests, or start the apps: check those by hand when a change reaches them. It does not try `-m` or `-e`
+either: the tool tests check the files those options produce, but nothing builds such a project, so build one by
+hand when a change reaches the example pages or the locales.
 
 ### Testing the generator locally
 

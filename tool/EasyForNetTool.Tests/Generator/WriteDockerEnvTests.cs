@@ -3,7 +3,7 @@ using EasyForNetTool.Generator;
 namespace EasyForNetTool.Tests.Generator;
 
 /// <summary>
-/// Unit tests for <see cref="CreateProjectGenerator.WriteDockerEnvAsync"/>, run against the template's own
+/// Unit tests for <see cref="ProjectLayout.WriteDockerEnvAsync"/>, run against the template's own
 /// <c>.env.docker.example</c> so a renamed or added key fails here instead of shipping empty.
 /// </summary>
 public class WriteDockerEnvTests
@@ -21,7 +21,7 @@ public class WriteDockerEnvTests
         try
         {
             // Act
-            await CreateProjectGenerator.WriteDockerEnvAsync(example, envPath, "demo-shop", DevPorts.Default);
+            await ProjectLayout.WriteDockerEnvAsync(example, envPath, "demo-shop", DevPorts.Default);
 
             // Assert
             var lines = await File.ReadAllLinesAsync(envPath, TestContext.Current.CancellationToken);
@@ -62,7 +62,7 @@ public class WriteDockerEnvTests
         try
         {
             // Act
-            await CreateProjectGenerator.WriteDockerEnvAsync(example, envPath, "demo-shop", new DevPorts(5433, 6380));
+            await ProjectLayout.WriteDockerEnvAsync(example, envPath, "demo-shop", new DevPorts(5433, 6380));
 
             // Assert
             var lines = await File.ReadAllLinesAsync(envPath, TestContext.Current.CancellationToken);
@@ -104,7 +104,7 @@ public class WriteDockerEnvTests
         try
         {
             // Act
-            await CreateProjectGenerator.WriteDockerEnvAsync(example, envPath, "demo", new DevPorts(5433, 6380, 3002, 3003, 5001));
+            await ProjectLayout.WriteDockerEnvAsync(example, envPath, "demo", new DevPorts(5433, 6380, 3002, 3003, 5001));
 
             // Assert
             var values = Parse(await File.ReadAllLinesAsync(envPath, TestContext.Current.CancellationToken));
@@ -133,8 +133,8 @@ public class WriteDockerEnvTests
         try
         {
             // Act
-            await CreateProjectGenerator.WriteDockerEnvAsync(example, first, "demo", DevPorts.Default);
-            await CreateProjectGenerator.WriteDockerEnvAsync(example, second, "demo", DevPorts.Default);
+            await ProjectLayout.WriteDockerEnvAsync(example, first, "demo", DevPorts.Default);
+            await ProjectLayout.WriteDockerEnvAsync(example, second, "demo", DevPorts.Default);
 
             // Assert
             var a = Parse(await File.ReadAllLinesAsync(first, TestContext.Current.CancellationToken));

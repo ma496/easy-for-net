@@ -57,7 +57,7 @@ public class DependabotTests
     /// <summary>The directories of each ecosystem in the embedded file.</summary>
     private static Dictionary<string, string[]> Read()
     {
-        using var stream = typeof(CreateProjectGenerator).Assembly.GetManifestResourceStream($"EasyForNetTool.{ProjectTemplate.DependabotResource}")!;
+        using var stream = typeof(ProjectLayout).Assembly.GetManifestResourceStream($"EasyForNetTool.{ProjectTemplate.DependabotResource}")!;
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd()
             .Split("- package-ecosystem: ")
