@@ -1,3 +1,4 @@
+using Backend.Features.Identity.Core.Sessions;
 using Backend.Features.Identity.Endpoints.Account;
 using Backend.Features.Security.Endpoints.Security;
 using Backend.Middleware;
@@ -251,8 +252,7 @@ public class CrossOriginRequestTests(App app) : AppTestsBase(app)
         return new(
             tokens,
             cookies.Single(pair => pair.StartsWith(authCookieName + "=", StringComparison.Ordinal)),
-            // sign-in appends the refresh-token cookie from both the token service and the endpoint; the browser keeps the last
-            cookies.Last(pair => pair.StartsWith(TokenService.RefreshTokenCookieName + "=", StringComparison.Ordinal)));
+            cookies.Single(pair => pair.StartsWith(RefreshTokenCookie.Name + "=", StringComparison.Ordinal)));
     }
 
     /// <summary>A client sending exactly the given cookies and keeping none it is sent.</summary>

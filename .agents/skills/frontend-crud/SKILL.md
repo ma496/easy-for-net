@@ -324,6 +324,8 @@ fetched row. A lazy select there takes `selectedItemIds={userData.roles}` so the
 options are fetched and labelled. The id travels in the path, so the payload is
 `{ ...values, id: userId }` and read-only fields shown in the form are stripped before sending.
 
+To offer only some options in a lazy select, pass `filters`: see the `ui-component` skill.
+
 ## Don't forget
 
 - Every label, placeholder, column header, toast and confirm string needs a key in

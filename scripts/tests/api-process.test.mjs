@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { isRecordedApiProcess, matchApiProcesses, matchWatchHosts } from "../lib/api-process.mjs";
+import { isRecordedApiProcess, matchApiProcesses, matchWatchHosts, parseProcessList } from "../lib/api-process.mjs";
 
 const pids = (r) => r.map((p) => p.pid);
 
@@ -78,7 +78,8 @@ test("a recorded API is still this checkout's launcher, by its absolute path or 
   assert.equal(isRecordedApiProcess(p('"C:\\Program Files\\nodejs\\node.exe" D:\\Projects\\app\\scripts\\serve-api.mjs --watch'), "d:/projects/app", { windows: true }), true);
   assert.equal(isRecordedApiProcess(p("node scripts/serve-api.mjs"), "/repo", { windows: false }), true);
   assert.equal(isRecordedApiProcess(p("node ./scripts/serve-api.mjs"), "/repo", { windows: false }), true);
-  assert.equal(isRecordedApiProcess(p('dotnet "/repo/.agent-runs/stack-api-bin/Backend.dll" --urls http://localhost:5002'), "/repo", { windows: false }), true);
+  assert.equal(isRecordedApiProcess(p('dotnet "/repo/.agent-runs/api-bin/beta/Backend.dll" --urls http://localhost:5002'), "/repo", { windows: false }), true);
+  assert.equal(isRecordedApiProcess(p('dotnet "D:\\Projects\\app\\.agent-runs\\api-bin\\app\\Backend.dll" --urls http://localhost:5002'), "d:/projects/app", { windows: true }), true);
 });
 
 test("a pid since taken by something else, or another checkout's launcher, is not the recorded API", () => {
@@ -87,5 +88,19 @@ test("a pid since taken by something else, or another checkout's launcher, is no
   assert.equal(isRecordedApiProcess(p("node /other/scripts/serve-api.mjs"), "/repo", { windows: false }), false);
   assert.equal(isRecordedApiProcess(p("node /repo/scripts/serve-api.mjs.bak"), "/repo", { windows: false }), false);
   assert.equal(isRecordedApiProcess(p("dotnet /repo/src/backend/Source/bin/Debug/net10.0/Backend.dll"), "/repo", { windows: false }), false);
+  assert.equal(isRecordedApiProcess(p("dotnet /backup/repo/.agent-runs/api-bin/app/Backend.dll"), "/repo", { windows: false }), false);
   assert.equal(isRecordedApiProcess(undefined, "/repo", { windows: false }), false);
+});
+
+test("a process that only waits for its exit to be read is not listed, one whose other threads still run is, as exiting", () => {
+  const listing = parseProcessList(`
+      1     0     1 Ss   /sbin/init splash
+     90     1    90 Z    [node] <defunct>
+     91     1    91 Zs   [node] <defunct>
+     92     1    92 Zl   [node] <defunct>
+     93     1    92 Zsl  [node] <defunct>
+     94     1    94 Sl+  node /repo/scripts/serve-api.mjs --app a
+  `);
+  assert.deepEqual(listing.map((p) => [p.pid, p.exiting]), [[1, false], [92, true], [93, true], [94, false]]);
+  assert.deepEqual(listing[3], { pid: 94, ppid: 1, pgid: 94, exe: "", commandLine: "node /repo/scripts/serve-api.mjs --app a", exiting: false });
 });

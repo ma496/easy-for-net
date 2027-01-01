@@ -11,6 +11,12 @@ namespace Backend.Features.Identity.Endpoints.Users;
 /// A session carries the grants it was minted with, so once the change has committed the sessions it
 /// invalidates are ended: deactivating the account ends every session it holds, and changing its roles
 /// ends its sessions too.
+/// <para>
+/// The roles and the active state are compared and written under a lock on the account's row. When they are no
+/// longer what they were as the request began, somebody else changed them meanwhile: the save is refused whole with
+/// <see cref="ErrorCodes.ConcurrentModification"/> rather than mixed with theirs. A change somebody made to the
+/// profile is kept instead, unless this request changes the same field, and the answer reports it.
+/// </para>
 /// </remarks>
 sealed class UserUpdateEndpoint(IUserService userService,
                                 AppDbContext dbContext,
@@ -28,7 +34,6 @@ sealed class UserUpdateEndpoint(IUserService userService,
     public override async Task HandleAsync(UserUpdateRequest request, CancellationToken cancellationToken)
     {
         var entity = await userService.Users()
-            .Include(x => x.UserRoles)
             .FirstOrDefaultAsync(x => x.Id == request.Id, cancellationToken);
         if (entity == null)
         {
@@ -41,48 +46,67 @@ sealed class UserUpdateEndpoint(IUserService userService,
             this.ThrowError(refusal);
         }
 
-        // One query answers both halves: the roles named by the request and the roles the account
-        // already holds, as long as they exist. An assignment to a deleted role is left alone.
         var requestedRoleIds = request.Roles.Distinct().ToList();
-        var assignedRoleIds = entity.UserRoles.Select(userRole => userRole.RoleId).ToList();
-        var existingRoleIds = await dbContext.Roles
-            .AsNoTracking()
-            .Where(role => requestedRoleIds.Contains(role.Id) || assignedRoleIds.Contains(role.Id))
-            .Select(role => role.Id)
-            .ToListAsync(cancellationToken);
+        var seenRoleIds = await userService.GetRoleIdsAsync(entity.Id, cancellationToken);
+        var seenIsActive = entity.IsActive;
+        var changesRoles = !requestedRoleIds.ToHashSet().SetEquals(seenRoleIds);
 
-        if (requestedRoleIds.Any(roleId => !existingRoleIds.Contains(roleId)))
+        await using (var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
-            this.ThrowError(x => x.Roles, ErrorCodes.ReferencedRecordNotFound);
+            if (await userService.LockAndReadActiveStateAsync(entity.Id, cancellationToken) is not { } isActive)
+            {
+                // Deleted since it was read above.
+                await Send.NotFoundAsync(cancellationToken);
+                return;
+            }
+
+            var existingRoleCount = await dbContext.Roles
+                .AsNoTracking()
+                .CountAsync(role => requestedRoleIds.Contains(role.Id), cancellationToken);
+            if (existingRoleCount != requestedRoleIds.Count)
+            {
+                this.ThrowError(x => x.Roles, ErrorCodes.ReferencedRecordNotFound);
+            }
+
+            // Only the roles and the active state are read again. The account keeps what it was read with, so that a
+            // change somebody else made to its other columns while this waited is not taken for one of this request's.
+            var heldRoleIds = await userService.GetRoleIdsAsync(entity.Id, cancellationToken);
+            if (isActive != seenIsActive || !heldRoleIds.ToHashSet().SetEquals(seenRoleIds))
+            {
+                this.ThrowError(ErrorCodes.ConcurrentModification);
+            }
+
+            var requestMapper = new UserUpdateRequestMapper();
+            requestMapper.Update(request, entity);
+
+            // An assignment to a deleted role is in neither set, and is left alone.
+            if (changesRoles)
+            {
+                var withdrawnRoleIds = heldRoleIds.Except(requestedRoleIds).ToList();
+                dbContext.UserRoles.RemoveRange(await dbContext.UserRoles
+                    .Where(userRole => userRole.UserId == entity.Id && withdrawnRoleIds.Contains(userRole.RoleId))
+                    .ToListAsync(cancellationToken));
+                dbContext.UserRoles.AddRange(requestedRoleIds
+                    .Except(heldRoleIds)
+                    .Select(roleId => new UserRole { UserId = entity.Id, RoleId = roleId }));
+                userService.MarkUpdated(entity);
+            }
+
+            // A new stamp on deactivation, so a refresh racing the revocation below is withdrawn by the stamp re-check in SessionIssuer.
+            if (seenIsActive && !entity.IsActive)
+            {
+                entity.SecurityStamp = Guid.NewGuid();
+            }
+
+            await userService.UpdateAsync(entity);
+
+            // What somebody else changed meanwhile was kept, so the answer is read rather than assumed.
+            await dbContext.Entry(entity).ReloadAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
         }
 
-        var requestMapper = new UserUpdateRequestMapper();
-        requestMapper.Update(request, entity);
-        // update user roles based on request and already assigned roles
-        var rolesToAssign = requestedRoleIds.Where(x => entity.UserRoles.All(ur => ur.RoleId != x)).ToList();
-        foreach (var role in rolesToAssign)
-        {
-            entity.UserRoles.Add(new UserRole { RoleId = role });
-        }
-        var rolesToRemove = entity.UserRoles
-            .Where(x => existingRoleIds.Contains(x.RoleId) && !requestedRoleIds.Contains(x.RoleId))
-            .ToList();
-        foreach (var role in rolesToRemove)
-        {
-            entity.UserRoles.Remove(role);
-        }
-
-        // A new stamp on deactivation, so a refresh racing the revocation below is withdrawn by the stamp re-check in TokenService.
-        if (!entity.IsActive)
-        {
-            entity.SecurityStamp = Guid.NewGuid();
-        }
-
-        // save entity to db
-        await userService.UpdateAsync(entity);
-
-        // Only after the change is saved, so a refused or failed update revokes nothing.
-        if (!entity.IsActive || rolesToAssign.Count > 0 || rolesToRemove.Count > 0)
+        // Only after the change has committed, so a refused or failed update revokes nothing.
+        if (!entity.IsActive || changesRoles)
         {
             await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeUserAsync(entity.Id, CancellationToken.None));
         }

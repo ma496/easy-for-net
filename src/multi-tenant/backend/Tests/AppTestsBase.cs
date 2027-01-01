@@ -270,6 +270,46 @@ public abstract class AppTestsBase(App app) : TestBase
     }
 
     /// <summary>
+    /// Waits until <paramref name="request"/> is held up in the database by the transaction this test has open
+    /// on <see cref="DbContext"/>, so what the test commits next lands after everything the request has read.
+    /// </summary>
+    /// <param name="request">The request expected to wait; finishing first fails the test.</param>
+    /// <param name="requests">How many requests are to be waiting, for a test that queues several: one held up by another counts too.</param>
+    /// <remarks>
+    /// The wait is looked for from a connection of its own with no transaction open, because PostgreSQL's
+    /// activity view can stay fixed inside one. Only this test's own transaction is asked about, so tests
+    /// running beside it are never mistaken for the request.
+    /// </remarks>
+    protected async Task WaitUntilBlockedByThisTestAsync(Task request, int requests = 1)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        DbContext.Database.CurrentTransaction.Should().NotBeNull("only an open transaction holds a lock");
+        var holder = await DbContext.Database
+            .SqlQuery<int>($"""SELECT pg_backend_pid() AS "Value" """)
+            .SingleAsync(cancellationToken);
+
+        await using var scope = App.Services.CreateAsyncScope();
+        var observer = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database;
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (!await observer
+                   .SqlQuery<bool>($"""
+                       WITH RECURSIVE waiting(pid) AS (
+                           SELECT {holder}
+                           UNION
+                           SELECT activity.pid FROM pg_stat_activity activity
+                           JOIN waiting ON waiting.pid = ANY (pg_blocking_pids(activity.pid))
+                           WHERE activity.datname = current_database())
+                       SELECT count(*) > {requests} AS "Value" FROM waiting
+                       """)
+                   .SingleAsync(cancellationToken))
+        {
+            request.IsCompleted.Should().BeFalse("the request has to wait for the lock this test holds");
+            DateTime.UtcNow.Should().BeBefore(deadline, "the request should have reached the lock by now");
+            await Task.Delay(TimeSpan.FromMilliseconds(20), cancellationToken);
+        }
+    }
+
+    /// <summary>
     /// Creates a new admin user with the specified credentials, assigning the Admin role.
     /// </summary>
     /// <remarks>
@@ -294,6 +334,8 @@ public abstract class AppTestsBase(App app) : TestBase
                 Username = username,
                 Email = $"{username}@example.com"
             }, password);
+            DbContext.TenantMemberships.Add(new() { UserId = user.Id });
+            await DbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
             user.NormalizeProperties();
             // Assign admin role to the user
             var adminRole = await roleService.GetByNameAsync("Admin");

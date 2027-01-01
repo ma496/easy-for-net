@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { parsePorcelainZ, workingTreePaths } from "../lib/changed-paths.mjs";
+import { appsTouched, parsePorcelainZ, workingTreePaths } from "../lib/changed-paths.mjs";
 
 test("modified, added and untracked entries each yield their path", () => {
   const out = " M src/a.ts\0A  src/b.ts\0?? src/c d.ts\0";
@@ -44,3 +44,16 @@ test("a new directory is listed file by file, so path rules can match what is in
   }
 });
 
+
+test("a path counts for the app that holds it, and for every app when none does", () => {
+  const apps = [
+    { name: "one", backend: "src/one/backend", web: "src/one/web" },
+    { name: "two", backend: "./src/two/backend/", web: "src/two/web" },
+  ];
+  const names = (...paths) => appsTouched(paths, apps).map((a) => a.name);
+  assert.deepEqual(names("src/two/backend/Source/A.cs"), ["two"]);
+  assert.deepEqual(names("src/two/web/page.tsx", "src/one/backend/Source/A.cs"), ["one", "two"]);
+  assert.deepEqual(names("src/one/backend-old/A.cs"), ["one", "two"]);
+  assert.deepEqual(names("Directory.Build.props"), ["one", "two"]);
+  assert.deepEqual(names(), []);
+});

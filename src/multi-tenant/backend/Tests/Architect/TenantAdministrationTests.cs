@@ -51,6 +51,8 @@ public partial class TenantAdministrationTests
     [InlineData("await dbContext.Users.ExecuteUpdateAsync(set => set.SetProperty(user => user.IsActive, false));", true)]
     [InlineData("await roleService.DeleteAsync(entity);", true)]
     [InlineData("await tenantAuthorizationService.ReplaceTenantRoleAssignmentsAsync(tenantId, userId, [], ct);", true)]
+    [InlineData("await tenantMembershipService.ReplaceRolesWithinChangeAsync(tenantId, userId, roleIds, seenRoleIds, ct);", true)]
+    [InlineData("await userService.ReplacePlatformRolesAsync(userId, roleIds, seenRoleIds, ct);", true)]
     [InlineData("dbContext.RemoveRange(assignments);", true)]
     [InlineData("dbContext.Set<UserRole>().RemoveRange(assignments);", true)]
     [InlineData("role.RolePermissions = [];", true)]
@@ -71,7 +73,7 @@ public partial class TenantAdministrationTests
     [GeneratedRegex(@"\b(Users|Roles|UserRoles|RolePermissions|TenantMemberships)\b[^;]*\bExecuteDelete(Async)?\b")]
     private static partial Regex BulkDelete();
 
-    [GeneratedRegex(@"\b(userService\s*\.\s*(DeleteAsync|RemoveRoleAsync)|roleService\s*\.\s*(DeleteAsync|RemovePermissions?Async)|ReplaceTenantRoleAssignmentsAsync)\(")]
+    [GeneratedRegex(@"\b(userService\s*\.\s*(DeleteAsync|ReplacePlatformRolesAsync)|roleService\s*\.\s*(DeleteAsync|RemovePermissions?Async)|ReplaceTenantRoleAssignmentsAsync|ReplaceRolesWithinChangeAsync)\(")]
     private static partial Regex ServiceCall();
 
     [GeneratedRegex(@"\btenantAdministrationGuard\s*\.\s*(TryChange|Withdraw)")]

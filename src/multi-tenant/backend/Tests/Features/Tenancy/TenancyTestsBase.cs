@@ -151,9 +151,7 @@ public abstract class TenancyTestsBase(App app) : AppTestsBase(app)
 
     /// <summary>
     /// Creates an account with the shared test password, an active membership of the tenant named and
-    /// exactly the roles named. The membership is written by account creation itself - an account
-    /// created while acting inside a tenant joins it - so it holds exactly one, and sign-in keeps
-    /// resolving that tenant for it.
+    /// exactly the roles named. It holds exactly one membership, so sign-in keeps resolving that tenant for it.
     /// </summary>
     /// <param name="tenantId">The tenant the account is to be a member of.</param>
     /// <param name="roleIds">The roles the account holds in that tenant, and no others.</param>
@@ -302,7 +300,7 @@ public abstract class TenancyTestsBase(App app) : AppTestsBase(app)
     }
 
     /// <summary>
-    /// The route the refresh-token service registers. A renewal is taken with the refresh token as its
+    /// The renewal endpoint's route. A renewal is taken with the refresh token as its
     /// own credential rather than through a signed-in client, so it is addressed directly.
     /// </summary>
     private const string RefreshRoute = "api/account/refresh-token";
@@ -405,8 +403,7 @@ public abstract class TenancyTestsBase(App app) : AppTestsBase(app)
 
     /// <summary>
     /// Creates an account with the shared test password, joined to the tenant named when one is, and
-    /// to no tenant at all when none is - the platform standing, in which account creation writes no
-    /// membership, which is what makes an account with none possible.
+    /// to no tenant at all when none is. The membership is written directly, so no seat limit applies.
     /// </summary>
     private async Task<User> CreateAccountAsync(Guid? tenantId)
     {
@@ -415,11 +412,19 @@ public abstract class TenancyTestsBase(App app) : AppTestsBase(app)
             : TenantContext.BeginPlatformScope();
 
         var (username, email) = NewAccountIdentity();
-        return await UserService.CreateAsync(new User
+        var account = await UserService.CreateAsync(new User
         {
             SystemCreated = false,
             Username = username,
             Email = email
         }, TestUsers.DefaultPassword);
+
+        if (tenantId is not null)
+        {
+            DbContext.TenantMemberships.Add(new TenantMembership { UserId = account.Id });
+            await DbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        return account;
     }
 }

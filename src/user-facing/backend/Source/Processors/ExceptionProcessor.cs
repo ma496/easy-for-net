@@ -7,8 +7,8 @@ namespace Backend.Processors;
 /// <summary>
 /// Global FastEndpoints post-processor that converts unhandled exceptions thrown
 /// during request processing into standardized JSON error responses. Special-cases
-/// <see cref="DbUpdateException"/> to surface PostgreSQL constraint violations as
-/// 400-level errors and treats any other exception as a 500 internal server error.
+/// <see cref="DbUpdateException"/> to surface PostgreSQL constraint violations and
+/// optimistic concurrency failures as 400-level errors and treats any other exception as a 500 internal server error.
 /// </summary>
 /// <remarks>
 /// The DB-error and generic 500 messages are both put through
@@ -33,15 +33,20 @@ public class ExceptionProcessor(IWebHostEnvironment env, ILogger<ExceptionProces
 
         var localizationService = context.HttpContext.RequestServices.GetRequiredService<IErrorMessageLocalizer>();
 
-        if (context.ExceptionDispatchInfo.SourceException.GetType() == typeof(DbUpdateException))
+        if (context.ExceptionDispatchInfo.SourceException is DbUpdateException ex)
         {
             context.MarkExceptionAsHandled(); //only if handling the exception here.
 
-            var ex = (DbUpdateException)context.ExceptionDispatchInfo.SourceException;
             logger.LogWarning(ex, "Database update failed for {Method} {Path}", context.HttpContext.Request.Method, context.HttpContext.Request.Path);
             context.HttpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
             context.HttpContext.Response.ContentType = "application/json";
-            var error = ex.InnerException is PostgresException pgEx ? GetErrorMessage(pgEx) : (propertyName: null, code: ErrorCodes.DatabaseError);
+            var error = ex switch
+            {
+                // A row this request read was changed or deleted by somebody else before it was written.
+                DbUpdateConcurrencyException => (propertyName: null, code: ErrorCodes.ConcurrentModification),
+                { InnerException: PostgresException pgEx } => GetErrorMessage(pgEx),
+                _ => (propertyName: null, code: ErrorCodes.DatabaseError)
+            };
             var fallback = context.HttpContext.ResolveEnglishFallback(error.code);
             var reason = await localizationService.LocalizeErrorAsync(context.HttpContext, error.code.Value, error.propertyName ?? "", fallback, ct);
             var response = new
@@ -76,15 +81,15 @@ public class ExceptionProcessor(IWebHostEnvironment env, ILogger<ExceptionProces
         {
             context.MarkExceptionAsHandled(); //only if handling the exception here.
 
-            var ex = context.ExceptionDispatchInfo.SourceException;
-            logger.LogError(ex, "Unhandled exception for {Method} {Path}", context.HttpContext.Request.Method, context.HttpContext.Request.Path);
+            var unhandled = context.ExceptionDispatchInfo.SourceException;
+            logger.LogError(unhandled, "Unhandled exception for {Method} {Path}", context.HttpContext.Request.Method, context.HttpContext.Request.Path);
             context.HttpContext.Response.StatusCode = StatusCodes.Status500InternalServerError;
             context.HttpContext.Response.ContentType = "application/json";
             // Development keeps the exception's own message, which names the caller nothing they should
             // ever see in production - the generic message shown there is localized like every other
             // business error instead, so it too honours an administrator's override.
             var internalServerErrorReason = env.IsDevelopment()
-                ? ex.Message
+                ? unhandled.Message
                 : await localizationService.LocalizeErrorAsync(
                     context.HttpContext, ErrorCodes.InternalServerError.Value, string.Empty,
                     context.HttpContext.ResolveEnglishFallback(ErrorCodes.InternalServerError), ct);
@@ -101,7 +106,7 @@ public class ExceptionProcessor(IWebHostEnvironment env, ILogger<ExceptionProces
                     {
                         reason = internalServerErrorReason,
                         code = ErrorCodes.InternalServerError.Value,
-                        stackTrace = env.IsDevelopment() ? ex.StackTrace : null
+                        stackTrace = env.IsDevelopment() ? unhandled.StackTrace : null
                     }
                 }
             };

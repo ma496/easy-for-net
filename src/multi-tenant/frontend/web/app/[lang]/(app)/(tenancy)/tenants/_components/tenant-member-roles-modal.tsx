@@ -97,12 +97,7 @@ export const TenantMemberRolesModal = ({ tenantId, member, isOpen, onClose }: Te
               required={true}
               // The role list is tenant-scoped, so the picker only ever offers roles of the tenant the
               // member belongs to.
-              generateRequest={(search, page, pageSize) => ({
-                page,
-                pageSize,
-                search: search || undefined,
-                tenantId,
-              })}
+              filters={{ tenantId }}
             />
             <div className="-mx-5 -mb-5 mt-2 flex justify-end gap-2 border-t border-border bg-surface-2/50 px-5 py-3.5">
               <Button

@@ -147,11 +147,10 @@ tenant it acts for explicitly with
 **Limits on a count** — accounts, projects, anything a tenant accumulates — are a read followed by a
 write, so two concurrent requests can both see room for one more. Check the limit while holding a lock
 on the tenant, inside the transaction that writes the new row. `Identity.MaxUserCount` shows how:
-`TenantMembershipService.AddAsync` checks it under the tenant lock, and a write path outside that
-service calls `ITenantMembershipService.ReserveSeatAsync` inside its own transaction
-(`UserCreateEndpoint`). If the web app should show the limit before the user hits it, have one method
-compute both the count and the limit, as `ITenantMembershipService.GetSeatsAsync` does (`TenantSeats`
-with `Used`, `Limit`, `IsFull`), and use it in the guard and in the endpoint the web app reads
+`TenantMembershipService` checks it under the tenant lock, for an account that exists (`AddAsync`) and for
+a new one (`AddNewAccountAsync`, which `UserCreateEndpoint` calls). If the web app should show the limit before the user hits it, have one
+method compute both the count and the limit, as `ITenantMembershipService.GetSeatsAsync` does
+(`TenantSeats` with `Used`, `Limit`, `IsFull`), and use it in the guard and in the endpoint the web app reads
 (`GET /users/seats`, `GET /tenants/{tenantId}/members/seats`), so the UI and the API cannot disagree.
 
 **On the web app**, `useFeature(FeatureNames.X)` (`hooks/use-feature.ts`) reports
@@ -172,14 +171,15 @@ endpoint that changes a plan ends the sessions it affects through the `[AllowOut
 
 | Change | Sessions ended |
 |---|---|
-| `TenantUpdateEndpoint` changing the tenant's edition (a rename ends none) | every session in that tenant |
+| `TenantUpdateEndpoint` changing the tenant's edition or identifier (a new name ends none) | every session in that tenant |
 | `FeatureValueUpdateEndpoint` naming a tenant | every session in that tenant |
 | `FeatureValueUpdateEndpoint` naming an edition, or `EditionDeleteEndpoint` | every session in every tenant on that edition |
 
 The old access token answers 401 on its next request and its refresh token is refused, so the
 tenant's users come back under the new plan when they sign in again. A new endpoint that changes what
 a tenant's plan grants must revoke the same way, through `RevokeNowOrLaterAsync` — never inside the transaction, never by touching the
-session store. Platform-scope sessions are inside no plan, so a plan change never targets them (one whose refresh row still records the tenant may be ended with it, which errs on the safe side). A
+session store; `Tests/Architect/AccessChangeRevocationTests` fails on a file that changes a plan and does not.
+Platform-scope sessions are inside no plan, so a plan change never targets them (one whose refresh row still records the tenant may be ended with it, which errs on the safe side). A
 change to the `FeatureManagement` configuration section revokes nothing and reaches a session only when
 it is next replaced. (`IFeatureChecker` calls are unaffected by any of this: they read the current value
 on every call.)

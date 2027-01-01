@@ -1,5 +1,6 @@
 using Backend.Exceptions;
 using Backend.Features.Identity.Core;
+using Backend.Features.Identity.Core.Entities;
 using Backend.Features.Identity.Core.Sessions;
 using Backend.Tests.Fakes;
 using Hangfire;
@@ -23,7 +24,8 @@ public class SessionRevocationServiceTests(App app) : SessionRevocationTestsBase
     [Fact]
     public async Task An_Open_Transaction_Is_Refused_And_Nothing_Is_Revoked()
     {
-        var account = await CreateUserAsync();
+        var roleId = await CreateRoleAsync(Allow.Role_View);
+        var account = await CreateUserAsync(roleId);
         var session = await SessionForAsync(account.Username);
         var cancellationToken = TestContext.Current.CancellationToken;
 
@@ -34,6 +36,7 @@ public class SessionRevocationServiceTests(App app) : SessionRevocationTestsBase
                 () => Revocation.RevokeUserAsync(account.Id, cancellationToken),
                 () => Revocation.RevokeUsersAsync([account.Id], cancellationToken),
                 () => Revocation.RevokeUserExceptAsync(account.Id, "another-session", cancellationToken),
+                () => Revocation.RevokeRoleHoldersAsync(roleId, cancellationToken),
                 () => Revocation.RevokeNowOrLaterAsync(service => service.RevokeUserAsync(account.Id, CancellationToken.None)),
             ];
 
@@ -64,6 +67,61 @@ public class SessionRevocationServiceTests(App app) : SessionRevocationTestsBase
         await AssertEndedAsync(here);
         await AssertEndedAsync(there);
         await AssertAliveAsync(bystander);
+    }
+
+    /// <summary>
+    /// Verifies revoking a role's holders ends every session of each, whether the role is live or deleted, and
+    /// leaves an account of another role working.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RevokeRoleHolders_Ends_Every_Session_Of_Each_Holder(bool deleted)
+    {
+        var roleId = await CreateRoleAsync(Allow.Role_View);
+        var first = await CreateUserAsync(roleId);
+        var second = await CreateUserAsync(roleId);
+        var firstHere = await SessionForAsync(first.Username);
+        var firstThere = await SessionForAsync(first.Username);
+        var secondSession = await SessionForAsync(second.Username);
+        var bystander = await SessionForAsync((await CreateUserAsync(await CreateRoleAsync(Allow.User_View))).Username);
+        if (deleted)
+        {
+            await DeleteRoleAsync(roleId);
+        }
+
+        await Revocation.RevokeRoleHoldersAsync(roleId, TestContext.Current.CancellationToken);
+
+        await AssertEndedAsync(firstHere);
+        await AssertEndedAsync(firstThere);
+        await AssertEndedAsync(secondSession);
+        await AssertAliveAsync(bystander);
+    }
+
+    /// <summary>
+    /// Verifies the holders are read when the operation runs: the job an outage stored also ends the session of an
+    /// account given the role after the job was stored.
+    /// </summary>
+    [Fact]
+    public async Task RevokeRoleHolders_Stored_By_An_Outage_Reads_The_Holders_When_It_Runs()
+    {
+        var roleId = await CreateRoleAsync(Allow.Role_View);
+        var holder = await CreateUserAsync(roleId);
+        var later = await CreateUserAsync();
+        var holderSession = await SessionForAsync(holder.Username);
+        var laterSession = await SessionForAsync(later.Username);
+        var faults = Service<SessionStoreFaults>();
+        faults.MakeUnrevocable(holder.Id);
+
+        await Revocation.RevokeNowOrLaterAsync(service => service.RevokeRoleHoldersAsync(roleId, CancellationToken.None));
+
+        var job = StoredRevocationJobs(roleId.ToString()).Should().ContainSingle().Subject;
+        await AssignRoleAsync(later.Id, roleId);
+        faults.MakeRevocable(holder.Id);
+        await AccountMailJobs.RunAsync(App.Services, job);
+
+        await AssertEndedAsync(holderSession);
+        await AssertEndedAsync(laterSession);
     }
 
     /// <summary>
@@ -146,5 +204,21 @@ public class SessionRevocationServiceTests(App app) : SessionRevocationTestsBase
 
             TimeSpan.FromSeconds(delays.Sum()).Should().BeGreaterThan(accessTokenValidity, member.Name);
         }
+    }
+
+    /// <summary>Deletes a role as the role screen does, which ends no session by itself.</summary>
+    private async Task DeleteRoleAsync(Guid roleId)
+    {
+        // As a request of its own, which has loaded no assignment: EF would delete the ones it tracks with the role.
+        DbContext.ChangeTracker.Clear();
+        DbContext.Roles.Remove(await DbContext.Roles.SingleAsync(role => role.Id == roleId, TestContext.Current.CancellationToken));
+        await DbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Gives an account a role beside the ones it holds, which ends no session by itself.</summary>
+    private async Task AssignRoleAsync(Guid userId, Guid roleId)
+    {
+        DbContext.UserRoles.Add(new UserRole { UserId = userId, RoleId = roleId });
+        await DbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 }
