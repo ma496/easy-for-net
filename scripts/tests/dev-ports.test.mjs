@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import net from "node:net";
-import { devApiPort, isPortFree, knownHolderHint, nextFreePort, parseDevPortLines, readDevPorts, webOriginOverrides } from "../lib/dev-ports.mjs";
+import { devApiPort, isBlockedPort, isPortFree, knownHolderHint, nextFreePort, parseDevPortLines, readDevPorts, webOriginOverrides } from "../lib/dev-ports.mjs";
 
 // --- reading the ports ---------------------------------------------------------------------
 
@@ -31,6 +31,12 @@ test("a value that is not a port is refused, naming the variable", () => {
   for (const value of ["abc", "0", "70000", "30.5"]) {
     assert.throws(() => readDevPorts({ env: { DEV_WEB_PORT: value }, envFile: null }), /DEV_WEB_PORT/);
   }
+});
+
+test("a port fetch and browsers refuse is refused, naming the variable, where it is set and the way out", () => {
+  assert.throws(() => readDevPorts({ env: { DEV_API_PORT: "5060" }, envFile: null }), /DEV_API_PORT=5060 \(from environment\).*refuse/);
+  assert.throws(() => readDevPorts({ env: {}, envFile: "DEV_PROXY_PORT=6000" }), /DEV_PROXY_PORT=6000 \(from \.env\).*worktree:setup/);
+  assert.equal(readDevPorts({ env: {}, envFile: "DEV_API_PORT=5060", allowBlocked: true }).api, 5060);
 });
 
 test("two ports set to the same number are refused", () => {
@@ -108,6 +114,30 @@ test("a port nothing holds is free, and the next free port skips the taken ones"
   assert.equal(await isPortFree(port), true);
   const next = await nextFreePort(port, { taken: [port + 1] });
   assert.ok(next !== null && next !== port + 1 && next > port);
+});
+
+test("every port Node's fetch refuses counts as blocked", async () => {
+  // Requests stop at this dispatcher, so nothing on the machine is contacted.
+  const dispatcher = {
+    dispatch() {
+      throw new Error("not blocked");
+    },
+  };
+  // The last port on the list is 10080.
+  const missed = [];
+  for (let port = 1; port <= 11_000; port++) {
+    const err = await fetch(`http://127.0.0.1:${port}/`, { dispatcher }).catch((e) => e);
+    if (err.cause?.message === "bad port" && !isBlockedPort(port)) missed.push(port);
+  }
+  assert.deepEqual(missed, []);
+  assert.deepEqual([5060, 5061, 6000, 10080].map(isBlockedPort), [true, true, true, true]);
+  assert.deepEqual([3000, 3001, 5000, 5062].map(isBlockedPort), [false, false, false, false]);
+});
+
+test("a blocked port is never free, and the next free port is past it", async () => {
+  assert.equal(await isPortFree(5060), false);
+  const next = await nextFreePort(5059);
+  assert.ok(next > 5061, String(next));
 });
 
 test("the AirPlay Receiver is named for 5000 on macOS only", () => {

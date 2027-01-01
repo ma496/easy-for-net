@@ -98,7 +98,8 @@ test("two worktrees set up at once share no database, prefix or port; a second r
   writeFileSync(join(main, source, "appsettings.json"), JSON.stringify({ Redis: { InstanceName: "app:" } }));
   const settings = { ConnectionStrings: { DefaultConnection: "Host=localhost;Port=5433;Database=app;Password=hunter2" } };
   for (const e of ["Development", "Testing"]) writeFileSync(join(main, source, `appsettings.${e}.json`), JSON.stringify(settings));
-  writeFileSync(join(main, ".env"), "JWT_KEY=production\nDEV_POSTGRES_PORT=5433\n");
+  // The first block would put an API on 5060, which fetch refuses.
+  writeFileSync(join(main, ".env"), "JWT_KEY=production\nDEV_POSTGRES_PORT=5433\nDEV_API_PORT=5050\n");
   git("init", "-q", "-b", "main");
   git("add", ".");
   git("commit", "-q", "-m", "x");
@@ -132,7 +133,8 @@ test("two worktrees set up at once share no database, prefix or port; a second r
   assert.equal(new Set(own.map((s) => s.Redis.InstanceName)).size, 4);
   assert.ok(own.every((s) => connectionParts(s.ConnectionStrings.DefaultConnection).password === "hunter2"));
   const ports = before.flatMap((w) => [...w.env.matchAll(/^DEV_(?:PROXY|WEB|API)_PORT=(\d+)$/gm)].map((m) => m[1]));
-  assert.equal(new Set([...ports, "3000", "3001", "5000"]).size, 9);
+  assert.equal(new Set([...ports, "3000", "3001", "5050"]).size, 9);
+  assert.ok(!ports.includes("5060"), ports.join(" "));
   for (const { env } of before) {
     assert.match(env, /^COMPOSE_PROJECT_NAME=main$/m);
     assert.match(env, /^DEV_POSTGRES_PORT=5433$/m);
@@ -142,6 +144,15 @@ test("two worktrees set up at once share no database, prefix or port; a second r
 
   run(paths[0], process.execPath, ["scripts/worktree.mjs", "setup", "--no-install"]);
   assert.deepEqual(read(paths[0]), before[0]);
+
+  // A worktree given a blocked port by an earlier version: the next run moves it, and changes nothing else.
+  writeFileSync(join(paths[0], ".env"), before[0].env.replace(/^DEV_API_PORT=.*$/m, "DEV_API_PORT=5060"));
+  assert.match(run(paths[0], process.execPath, ["scripts/worktree.mjs", "setup", "--no-install"]), /refuse port 5060/);
+  const moved = read(paths[0]);
+  const apiPort = /^DEV_API_PORT=(\d+)$/m.exec(moved.env)[1];
+  assert.ok(!["5050", "5060", ports[5]].includes(apiPort), apiPort);
+  assert.deepEqual(moved.settings, before[0].settings);
+
   assert.match(run(main, process.execPath, ["scripts/worktree.mjs", "clean", "--list"]), /nothing to clean/);
   assert.equal(spawnSync(process.execPath, ["scripts/worktree.mjs", "setup"], { cwd: main }).status, 1);
   assert.ok(!existsSync(join(main, ".git", "worktree-setup.lock")));

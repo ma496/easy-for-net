@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync,
 import { basename, join, resolve } from "node:path";
 import { linkSkills } from "./link-skills.mjs";
 import { readDotenvValues } from "./lib/deploy-vps.mjs";
-import { isPortFree, readDevPorts } from "./lib/dev-ports.mjs";
+import { isBlockedPort, isPortFree, readDevPorts } from "./lib/dev-ports.mjs";
 import { hasExecutable, isAlive, runSync, scriptArgs, sleepSync } from "./lib/proc.mjs";
 import { APPS, REPO_ROOT } from "./lib/project-config.mjs";
 import {
@@ -65,7 +65,7 @@ try {
 
 async function setup() {
   if (GIT_DIR === COMMON_DIR) fail("this is the main checkout. Run it in a worktree (git worktree add <path> -b <branch>).");
-  const mainPorts = readDevPorts({ env: {}, root: MAIN });
+  const mainPorts = readDevPorts({ env: {}, root: MAIN, allowBlocked: true });
   const sources = APPS.map((app) => ({
     app,
     defaults: readJson(join(REPO_ROOT, app.backend, "Source", "appsettings.json")),
@@ -80,11 +80,14 @@ async function setup() {
     const live = liveIds();
     const reserved = others.filter((r) => r !== mine && live.has(r.id)).map((r) => r.ports);
     const id = mine?.id ?? worktreeId(basename(REPO_ROOT));
+    const kept = mine && ownPorts(mine.ports);
+    const blocked = Object.values(kept ?? {}).filter(isBlockedPort);
+    if (blocked.length > 0) say(`browsers and Node's fetch refuse port ${blocked.join(" and ")}: giving this worktree other ports.`);
     const own = {
       id,
       path: REPO_ROOT,
-      // A second run keeps the ports, including any the developer has moved since.
-      ports: mine ? ownPorts(mine.ports) : await pickPortBlock(mainPorts, reserved, isPortFree),
+      // A second run keeps the ports, including any the developer has moved since, unless one is unusable.
+      ports: kept && blocked.length === 0 ? kept : await pickPortBlock(mainPorts, reserved, isPortFree),
       databases: mine?.databases ?? databaseNames(sources.map((s) => mainDatabase(s)), id),
     };
     if (own.databases.length !== APPS.length) throw new Error("the apps in agentic.config.json changed since this worktree was set up; make a new worktree.");
@@ -232,7 +235,7 @@ async function withLock(action) {
 
 /** The ports this worktree's `.env` names, or the recorded ones when it no longer says. */
 function ownPorts(recorded) {
-  const { proxy, web, api, sources } = readDevPorts({ env: {}, root: REPO_ROOT });
+  const { proxy, web, api, sources } = readDevPorts({ env: {}, root: REPO_ROOT, allowBlocked: true });
   const now = { proxy, web, api };
   return Object.fromEntries(Object.keys(now).map((k) => [k, sources[k] === ".env" ? now[k] : recorded[k]]));
 }
