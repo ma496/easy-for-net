@@ -44,3 +44,17 @@ export function workingTreePaths(cwd = process.cwd(), options = {}) {
   return parsePorcelainZ(res.stdout ?? "", options);
 }
 
+
+/**
+ * The apps a change touches, in the order the config lists them. A path inside an app's `backend` or
+ * `web` counts for that app; one outside every app is shared, and counts for them all.
+ *
+ * @param {string[]} paths repository-relative, forward slashes
+ * @param {{ name: string, backend: string, web: string }[]} apps
+ */
+export function appsTouched(paths, apps) {
+  const inside = (path, dir) => path.startsWith(`${dir.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "")}/`);
+  const holds = (app, path) => inside(path, app.backend) || inside(path, app.web);
+  const shared = paths.some((path) => !apps.some((app) => holds(app, path)));
+  return apps.filter((app) => shared || paths.some((path) => holds(app, path)));
+}

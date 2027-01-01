@@ -1,15 +1,22 @@
 #!/usr/bin/env node
 /**
- * Start the API on the port verify.mjs asks for, as the Development environment.
+ * Start the API on $PORT, as the Development environment. lib/local-api.mjs runs it for a live check.
  *
  *   PORT=5100 node scripts/serve-api.mjs           # a plain `dotnet run` of the build it starts with
  *   node scripts/serve-api.mjs --watch             # under `dotnet watch` — what `pnpm dev` runs
+ *
+ *   node scripts/serve-api.mjs --build-to <folder>  # built into that folder and run from it
  *
  * Without PORT it takes DEV_API_PORT (the environment, then the root .env), then 5000, as `pnpm dev` does.
  *
  * The launch profile is skipped on purpose: it pins the URL to :5000, and a live check that
  * starts its own service on a free port must actually get that port. The environment is set
  * here instead of by the profile, so the API still boots with its Development settings.
+ *
+ * `--build-to` is how lib/local-api.mjs starts an API while another holds the app's usual `bin/`. The
+ * build shares `obj/`, which a running API does not lock, and always runs: `SERVICE_PREBUILT` speaks of
+ * the usual `bin/`. The API runs in the project folder, so its content root, settings and uploads are
+ * the ones `dotnet run` uses.
  *
  * `--watch` is for a developer's interactive session only; verify, the gate and the
  * browser-check stack run the plain command, so what they check is one fixed build. Under it:
@@ -30,11 +37,12 @@
  * Under `--watch` the fingerprint follows the API: taken when `dotnet watch` starts applying an edit
  * or building, recorded once that has succeeded. The record goes when this launcher exits.
  */
-import { realpathSync } from "node:fs";
+import { readdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { backendFingerprint, removeApiRecord, writeApiRecord } from "./lib/api-freshness.mjs";
 import { devApiPort } from "./lib/dev-ports.mjs";
-import { isAlive, killTree, spawnPortable, scriptArgs, sleepSync } from "./lib/proc.mjs";
+import { stopTrees } from "./lib/local-api.mjs";
+import { spawnPortable, scriptArgs } from "./lib/proc.mjs";
 import { REPO_ROOT, appArg, selectApp } from "./lib/project-config.mjs";
 import { restartReason, watchLineEvent } from "./lib/watch-output.mjs";
 
@@ -48,6 +56,7 @@ const WATCH = args.includes("--watch");
 // tens of seconds to every live check. Anything else — a developer, a gate that skipped the
 // build — leaves `dotnet run` to build as usual.
 const prebuilt = !WATCH && process.env.SERVICE_PREBUILT === "1" ? ["--no-build"] : [];
+const buildTo = args.includes("--build-to") ? resolve(args[args.indexOf("--build-to") + 1]) : null;
 const project = join(REPO_ROOT, app.backend, "Source");
 const urls = ["--urls", `http://localhost:${port}`];
 const dotnetArgs = WATCH
@@ -79,6 +88,7 @@ const record = (fingerprint) =>
 process.on("exit", () => removeApiRecord(REPO_ROOT, port, process.pid));
 
 let child = null;
+let stopping = false;
 let restarting = false;
 // The fingerprint taken when dotnet watch began applying an edit or building; recorded on success.
 let pending = null;
@@ -126,15 +136,17 @@ function onLine(line) {
   }
 }
 
-/** Stop dotnet watch with the API under it, and start it again: the edit needs a fresh host. */
-function restart(reason) {
+/**
+ * Stop dotnet watch with the API under it, and start it again: the edit needs a fresh host. Both must have
+ * gone first, for the new one needs the port and the bin/ they hold.
+ */
+async function restart(reason) {
   if (restarting) return;
   restarting = true;
   console.log(`serve-api: restarting the API — hot reload applied an edit that takes effect only at startup${reason ? `: ${reason}` : ""}.`);
-  const old = child;
-  killTree(old.pid);
-  // Its port and its bin/ go with it; the new host needs both.
-  for (let i = 0; i < 40 && isAlive(old.pid); i++) sleepSync(250);
+  const left = await stopTrees([child.pid]);
+  if (stopping) process.exit(0);
+  if (left.length > 0) console.error(`serve-api: still running: ${left.join(", ")}. The API may not start beside it; stop it by hand.`);
   restarting = false;
   pending = null;
   start();
@@ -155,5 +167,31 @@ function forward(from, to, lineHandler) {
   });
 }
 
-start();
-for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => child?.kill(sig));
+/** Build the API into `buildTo`, then run it from there. What `dotnet build` prints is in this launcher's output. */
+function startSeparate() {
+  // Taken before the build, for the reason `start` gives.
+  record(backendFingerprint(REPO_ROOT, app));
+  const csproj = readdirSync(project).find((f) => f.endsWith(".csproj"));
+  if (!csproj) {
+    console.error(`serve-api: no project file in ${project}.`);
+    process.exit(1);
+  }
+  child = spawnPortable("dotnet", ["build", join(project, csproj), "-o", buildTo, "--nologo", "-v", "quiet"], { cwd: REPO_ROOT, stdio: "inherit", env });
+  child.on("exit", (built) => {
+    if (built !== 0 || stopping) {
+      if (!stopping) console.error("serve-api: the API did not build.");
+      process.exit(built || 1);
+    }
+    child = spawnPortable("dotnet", [join(buildTo, csproj.replace(/\.csproj$/, ".dll")), ...urls], { cwd: project, stdio: "inherit", env });
+    child.on("exit", (code) => process.exit(code ?? 1));
+  });
+}
+
+if (buildTo) startSeparate();
+else start();
+for (const sig of ["SIGINT", "SIGTERM"]) {
+  process.on(sig, () => {
+    stopping = true;
+    child?.kill(sig);
+  });
+}

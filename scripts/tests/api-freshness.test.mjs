@@ -145,3 +145,10 @@ test("freshness: no record, a dead process or no fingerprint proves nothing", ()
   assert.equal(freshnessVerdict({ pid: "1", fingerprint: "now" }, "now", () => true).verdict, "unknown");
   assert.equal(freshnessVerdict({ pid: 1 }, "now", () => true).verdict, "unknown");
 });
+
+test("freshness: the live API of another app is not the wanted one, whatever its source", () => {
+  const record = { pid: 1, app: "one", fingerprint: "now" };
+  assert.equal(freshnessVerdict(record, "now", () => true, "one").verdict, "fresh");
+  assert.equal(freshnessVerdict(record, "now", () => true, "two").verdict, "unknown");
+  assert.equal(freshnessVerdict(record, "later", () => true, "two").verdict, "unknown");
+});

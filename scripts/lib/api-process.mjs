@@ -1,7 +1,7 @@
 /**
  * Find the running processes that hold this checkout's API build output.
  *
- * A running API — a developer's `dotnet run`, a `dotnet watch`, a service a verify run left
+ * A running API — a developer's `dotnet run`, a `dotnet watch`, an API a verify run left
  * with `--keep-stack` — keeps its assemblies under `src/backend/Source/bin/` open, and on
  * Windows that is a lock: `dotnet build`, `dotnet test` and `dotnet ef migrations add` all
  * fail with MSB3027/MSB3021 until it stops. Whatever launched it, the process holding the
@@ -21,11 +21,22 @@ export function apiBinDir(repoRoot, app = { backend: join("src", "backend") }) {
   return join(repoRoot, app.backend, "Source", "bin");
 }
 
-/** Forward slashes, and lower case where the file system ignores case. */
-function normalize(path, windows) {
-  const p = String(path ?? "").replace(/\\/g, "/");
-  return windows ? p.toLowerCase() : p;
+/** Where the separate build folders of the apps' APIs are, relative to the checkout. */
+const SEPARATE_BIN = ".agent-runs/api-bin";
+
+/** The folder the API of `app` is built into and run from while a running one holds its `apiBinDir`. */
+export function separateBinDir(repoRoot, app) {
+  return join(repoRoot, SEPARATE_BIN, app.name);
 }
+
+/** A path or a command line to compare: forward slashes, and lower case where the file system ignores case. */
+export function comparable(text, windows = IS_WINDOWS) {
+  const s = String(text ?? "").replace(/\\/g, "/");
+  return windows ? s.toLowerCase() : s;
+}
+
+/** `text` as a regular expression that matches just it. */
+export const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
  * Pick the processes running from `binDir` out of a process listing.
@@ -35,13 +46,13 @@ function normalize(path, windows) {
  * @param {{ windows?: boolean, selfPid?: number }} [options]
  */
 export function matchApiProcesses(processes, binDir, { windows = IS_WINDOWS, selfPid = process.pid } = {}) {
-  const prefix = `${normalize(binDir, windows).replace(/\/+$/, "")}/`;
+  const prefix = `${comparable(binDir, windows).replace(/\/+$/, "")}/`;
   return processes.filter((p) => {
     if (!p.pid || p.pid === selfPid) return false;
-    if (normalize(p.exe, windows).startsWith(prefix)) return true;
+    if (comparable(p.exe, windows).startsWith(prefix)) return true;
     // Quoted or not, a path inside the bin directory anywhere on the command line: the
     // apphost as argv[0] on POSIX, or `dotnet <Name>.dll` on either.
-    return normalize(p.commandLine, windows).includes(prefix);
+    return comparable(p.commandLine, windows).includes(prefix);
   });
 }
 
@@ -66,23 +77,22 @@ export function apiSourceDir(repoRoot, app = { backend: join("src", "backend") }
  * @param {{ windows?: boolean, selfPid?: number }} [options]
  */
 export function matchWatchHosts(processes, sourceDir, { windows = IS_WINDOWS, selfPid = process.pid } = {}) {
-  const dir = normalize(sourceDir, windows).replace(/\/+$/, "");
+  const dir = comparable(sourceDir, windows).replace(/\/+$/, "");
   if (!dir) return [];
-  const escaped = dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   // The directory as a whole argument: after the start, a quote, a space or `=`, and before the
   // end, a quote, a space or a slash — so `/backup/repo/…` is not `/repo/…`, nor `Source2` `Source`.
-  const names = new RegExp(`(?:^|["'\\s=])${escaped}(?=$|["'\\s/])`);
+  const names = new RegExp(`(?:^|["'\\s=])${escapeRegExp(dir)}(?=$|["'\\s/])`);
   return processes.filter((p) => {
     if (!p.pid || p.pid === selfPid) return false;
-    const cmd = normalize(p.commandLine, windows);
+    const cmd = comparable(p.commandLine, windows);
     return /(?:^|[\s"'/])(?:dotnet-)?watch(?:\.dll)?(?=$|["'\s])/.test(cmd) && names.test(cmd);
   });
 }
 
 /**
  * Whether a listed process is one that recorded itself in `.agent-runs/api-<port>.json`: a
- * `serve-api.mjs` launcher of this checkout, or the API `stack.mjs` runs from
- * `.agent-runs/stack-api-bin/`. A record outlives a launcher that was killed outright, and the
+ * `serve-api.mjs` launcher of this checkout, or an API run from an app's separate build folder
+ * (`separateBinDir`). A record outlives a launcher that was killed outright, and the
  * system hands its pid to something else; a pid alone is never reason enough to stop a process.
  *
  * @param {{ pid: number, exe?: string, commandLine?: string } | undefined} p
@@ -91,14 +101,14 @@ export function matchWatchHosts(processes, sourceDir, { windows = IS_WINDOWS, se
  */
 export function isRecordedApiProcess(p, repoRoot, { windows = IS_WINDOWS } = {}) {
   if (!p?.pid) return false;
-  const root = normalize(repoRoot, windows).replace(/\/+$/, "");
+  const root = comparable(repoRoot, windows).replace(/\/+$/, "");
   if (!root) return false;
-  const cmd = normalize(p.commandLine, windows);
-  if (cmd.includes(`${root}/.agent-runs/stack-api-bin/`)) return true;
-  // The launcher by this checkout's absolute path (`pnpm dev`), or by the relative one a configured
-  // command uses from the checkout (`node scripts/serve-api.mjs`, verify's service), as a whole
-  // argument. An absolute path into another directory is someone else's.
-  const escaped = root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const cmd = comparable(p.commandLine, windows);
+  const escaped = escapeRegExp(root);
+  if (new RegExp(`(?:^|[\\s"'])${escaped}/${escapeRegExp(SEPARATE_BIN)}/`).test(cmd)) return true;
+  // The launcher by this checkout's absolute path (local-api, `pnpm dev`), or by the relative one
+  // used from the checkout (`node scripts/serve-api.mjs`, `pnpm serve:api`), as a whole argument.
+  // An absolute path into another directory is someone else's.
   return new RegExp(`(?:^|[\\s"'])(?:${escaped}/|\\./)?scripts/serve-api\\.mjs(?=$|["'\\s])`).test(cmd);
 }
 
@@ -120,7 +130,11 @@ export function recordedApiAlive(repoRoot) {
   };
 }
 
-/** Every process on the machine, as `{ pid, exe, commandLine }`. */
+/**
+ * Every running process on the machine, as `{ pid, ppid, pgid, exe, commandLine, exiting }`. Windows has no
+ * process groups, so no `pgid`. One that has exited and waits only for its parent to read its status
+ * is not running, and is left out.
+ */
 export function listProcesses() {
   if (IS_WINDOWS) {
     const res = spawnSync(
@@ -129,7 +143,7 @@ export function listProcesses() {
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        "Get-CimInstance Win32_Process | Select-Object ProcessId,ExecutablePath,CommandLine | ConvertTo-Json -Compress",
+        "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine | ConvertTo-Json -Compress",
       ],
       { encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024 },
     );
@@ -137,29 +151,48 @@ export function listProcesses() {
     const parsed = JSON.parse(res.stdout || "[]");
     return (Array.isArray(parsed) ? parsed : [parsed]).map((p) => ({
       pid: p.ProcessId,
+      ppid: p.ParentProcessId,
       exe: p.ExecutablePath ?? "",
       commandLine: p.CommandLine ?? "",
+      exiting: false,
     }));
   }
-  const res = spawnSync("ps", ["-eo", "pid=,args="], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  if (res.status !== 0) throw new Error(`could not list processes: ${res.stderr || res.error?.message}`);
-  return res.stdout
-    .split("\n")
-    .map((line) => line.trim().match(/^(\d+)\s+(.*)$/))
-    .filter(Boolean)
-    .map(([, pid, args]) => ({ pid: Number(pid), exe: "", commandLine: args }));
+  const res = spawnSync("ps", ["-ww", "-eo", "pid=,ppid=,pgid=,stat=,args="], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (res.status !== 0) throw new Error(`could not list processes: ${res.stderr || res.error?.message || `ps exited ${res.status}`}`);
+  return parseProcessList(res.stdout);
 }
 
 /**
- * verify.mjs records each service it starts in `.agent-runs/dev-service-<port>.json`, and every
- * script that starts an API records it in `.agent-runs/api-<port>.json` (lib/api-freshness.mjs).
+ * What `ps` printed as pid, ppid, pgid, stat and args, one process a line, as `listProcesses` gives it.
+ *
+ * `Z` is a process that has exited. Linux also shows it, as `Zl`, while only the first of several threads
+ * has: the others still run and its ports are still held. That one is listed, as `exiting`; its command
+ * line has already gone, so nothing tells what it was.
+ */
+export function parseProcessList(text) {
+  return text
+    .split("\n")
+    .map((line) => line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s*(.*)$/))
+    .filter((row) => row && !(row[4].startsWith("Z") && !row[4].includes("l")))
+    .map(([, pid, ppid, pgid, stat, args]) => ({
+      pid: Number(pid),
+      ppid: Number(ppid),
+      pgid: Number(pgid),
+      exe: "",
+      commandLine: args,
+      exiting: stat.startsWith("Z"),
+    }));
+}
+
+/**
+ * Every script that starts an API records it in `.agent-runs/api-<port>.json` (lib/api-freshness.mjs).
  * A record for this checkout whose process is now gone — killed outright, it never removed its
  * own — would only mislead the next run, so it is removed.
  */
-export function dropDeadServiceRecords(repoRoot) {
+export function dropDeadApiRecords(repoRoot) {
   const dir = join(repoRoot, ".agent-runs");
   if (!existsSync(dir)) return;
-  for (const file of readdirSync(dir).filter((f) => /^(?:dev-service|api)-\d+\.json$/.test(f))) {
+  for (const file of readdirSync(dir).filter((f) => /^api-\d+\.json$/.test(f))) {
     try {
       const record = JSON.parse(readFileSync(join(dir, file), "utf8"));
       if (normalizeRoot(record.repoRoot ?? "") === normalizeRoot(repoRoot) && !isAlive(record.pid)) {

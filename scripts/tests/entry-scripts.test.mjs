@@ -31,6 +31,7 @@ const ENTRIES = [
   { file: "deploy-vps.mjs", args: ["--help"] },
   { file: "dev-proxy.mjs", args: ["--help"] },
   { file: "stack.mjs", args: ["status"] },
+  { file: "local-api.mjs", args: [] },
   { file: "worktree.mjs", args: ["--help"] },
 ];
 
