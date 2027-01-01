@@ -27,11 +27,14 @@ import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { apiBinDir, apiSourceDir, dropDeadApiRecords, listProcesses, matchApiProcesses, matchWatchHosts } from "./lib/api-process.mjs";
 import { DEV_RUN_DIR, DEV_RUN_RECORD, STACK_RECORD, isAppProcessOf } from "./lib/dev-stack.mjs";
-import { stopTrees } from "./lib/local-api.mjs";
-import { isAlive, runSync } from "./lib/proc.mjs";
+import { processesOrNone, stopTrees, waitForExit } from "./lib/local-api.mjs";
+import { isAlive, killTree, runSync } from "./lib/proc.mjs";
 import { APPS, REPO_ROOT } from "./lib/project-config.mjs";
 
 const LIST_ONLY = process.argv.includes("--list") || process.argv.includes("--help");
+
+/** How long `pnpm dev` is left to stop everything itself before it is stopped like the rest. */
+const DEV_STOP_SECONDS = 10;
 
 const devRuns = liveDevRuns();
 const stackRecorded = existsSync(join(REPO_ROOT, STACK_RECORD));
@@ -72,8 +75,17 @@ if (LIST_ONLY) {
 }
 
 let stackFailed = false;
-// What ignores being told to stop, as `dotnet watch` does on Linux, is forced after 5 seconds.
-const survivors = await stopTrees([...targets.keys()], { processes });
+// `pnpm dev` stops what it started by itself, which takes 5 seconds when `dotnet watch` has to be forced.
+const launchers = devRuns.map((run) => run.pid).filter((pid) => targets.has(pid));
+for (const pid of launchers) killTree(pid);
+await waitForExit(launchers, DEV_STOP_SECONDS);
+if (launchers.length > 0) {
+  // Time has passed: what has gone since is not stopped by its pid, which may be another program's by now.
+  const now = processesOrNone();
+  processes = processes.filter((p) => now.some((q) => q.pid === p.pid && q.commandLine === p.commandLine));
+}
+// What is left is told to stop, and forced after 5 seconds when it ignores that.
+const survivors = await stopTrees(processes.map((p) => p.pid).filter((pid) => targets.has(pid)), { processes });
 let stopped = [...targets.keys()].filter((pid) => !survivors.includes(pid)).length;
 
 if (stackRecorded) {

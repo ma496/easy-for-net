@@ -27,7 +27,11 @@ by the user after the review. It changes what the spec's "Out of Scope" says of 
 - Checked with both real apps on Linux. After an edit to a feature's `AddServices` the old host and API had gone and
   the new code ran, 31 and 22 seconds after the edit, build included. Ctrl+C, `stop-api` and `stop-app` each left no
   process and no record, in 5.4 to 6 seconds: `dotnet watch` always uses up its 5 seconds.
-- `pnpm stop` can force `pnpm dev` itself, which is waiting for the same `dotnet watch`. It removes the records then.
+- On Linux, `stop-api` now ends a running `pnpm dev`, since its API's launcher ends with `dotnet watch`. So do the
+  gate's backend build and a second `pnpm dev`, which run it. Before, `pnpm dev` stayed up without its API. On
+  Windows the host was ended already.
+- Found in review and fixed: `pnpm stop` forced `pnpm dev` while it was stopping by itself, and `pnpm dev` left
+  `dotnet watch` behind when the launcher above it was killed outright.
 - No test covers a survivor of these commands, since nothing survives being forced in a test. `stack down` and
   `local-api down` have theirs, for a process that can no longer be proven ours.
 - Not checked on Windows. There, being told to stop already ends a process, and the new tests are skipped.

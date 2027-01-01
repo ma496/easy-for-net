@@ -426,7 +426,7 @@ export async function stopRecorded(recorded, { waitSeconds = STOP_SECONDS } = {}
  *   listing that proved them; taken now when left out
  * @returns {Promise<number[]>} the pids still running after `waitSeconds`
  */
-export async function stopTrees(pids, { processes = listOrNone(), waitSeconds = STOP_SECONDS } = {}) {
+export async function stopTrees(pids, { processes = processesOrNone(), waitSeconds = STOP_SECONDS } = {}) {
   const all = new Set();
   const told = new Set();
   for (const root of pids) {
@@ -449,7 +449,7 @@ export async function stopTrees(pids, { processes = listOrNone(), waitSeconds = 
 }
 
 /** Every process, or none when they cannot be listed. */
-function listOrNone() {
+export function processesOrNone() {
   try {
     return listProcesses();
   } catch {
@@ -496,7 +496,7 @@ function treeOf(pid, processes) {
 }
 
 /** Wait until every pid has gone; the ones still running after `seconds`. */
-async function waitForExit(pids, seconds) {
+export async function waitForExit(pids, seconds) {
   const deadline = Date.now() + seconds * 1000;
   // Never a blocking wait: a process this one started counts as alive until its exit has been read.
   for (let left = stillRunning(pids); ; left = stillRunning(left)) {

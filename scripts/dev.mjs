@@ -48,7 +48,7 @@ import { join } from "node:path";
 import { removeApiRecord } from "./lib/api-freshness.mjs";
 import { DEV_PORTS, describePortHolder, isPortFree, knownHolderHint, nextFreePort, readDevPorts, readWebSettings, webOriginOverrides } from "./lib/dev-ports.mjs";
 import { DEV_RUN_DIR, devRunRecordName, webEnv } from "./lib/dev-stack.mjs";
-import { stopTrees, waitForApi } from "./lib/local-api.mjs";
+import { processesOrNone, stopTrees, waitForApi } from "./lib/local-api.mjs";
 import { hasExecutable, IS_WINDOWS, runSync, sleepSync, spawnPortable, scriptArgs } from "./lib/proc.mjs";
 import { REPO_ROOT, appArg, positiveInt, selectApp } from "./lib/project-config.mjs";
 import { linkSkills } from "./link-skills.mjs";
@@ -222,7 +222,11 @@ function stopAll(code) {
 }
 
 async function stopChildrenAndExit(code) {
-  const left = await stopTrees(children.filter((c) => c.exitCode === null && c.signalCode === null).map((c) => c.pid));
+  const processes = processesOrNone();
+  const running = (c) => c.exitCode === null && c.signalCode === null;
+  // A child that has gone can leave what it ran behind, still in the process group it led.
+  const orphans = processes.filter((p) => children.some((c) => !running(c) && p.pgid === c.pid));
+  const left = await stopTrees([...children.filter(running), ...orphans].map((p) => p.pid), { processes });
   // A launcher that was forced could not remove its own record.
   const api = children[0];
   if (api && !left.includes(api.pid)) removeApiRecord(REPO_ROOT, PORTS.api, api.pid);

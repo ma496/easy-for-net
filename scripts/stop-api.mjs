@@ -11,7 +11,8 @@
  * processes running from this checkout's bin directory are touched (see lib/api-process.mjs),
  * and the `dotnet watch` hosts of this checkout's projects (`pnpm dev` runs the API under one):
  * a host left running would see its API exit and start it again, taking the lock straight back,
- * so the hosts are stopped first.
+ * so the hosts are stopped first. A `pnpm dev` whose API this stops ends too, as when any of its
+ * processes exits: start it again after the build.
  *
  * Exits 0 when nothing is left running — including when nothing was — and 1 when a process
  * survived being stopped, since the build that follows would fail on the same lock.

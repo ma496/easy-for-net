@@ -88,8 +88,18 @@ describe("a dotnet watch that ignores being told to stop", { concurrency: 4, ski
     await dev.until(WEB_STARTED);
     const { code, output } = await c.run("scripts/stop-app.mjs");
     assert.equal(code, 0, output);
-    await dev.ended;
+    // It was left to stop by itself, not forced.
+    assert.equal(await dev.ended, 0, dev.output());
     assert.deepEqual(await dev.left(), []);
     assert.equal(existsSync(apiRecord(c)), false);
+  });
+
+  test("is ended by pnpm dev when the launcher above it is killed outright", async (t) => {
+    const c = await scriptCheckout(t, { launcher: true });
+    const dev = c.dev("alpha");
+    await dev.until(WEB_STARTED);
+    process.kill(JSON.parse(readFileSync(apiRecord(c), "utf8")).pid, "SIGKILL");
+    assert.equal(await dev.ended, 1, dev.output());
+    assert.deepEqual(await dev.left(), []);
   });
 });
