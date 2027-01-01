@@ -323,16 +323,18 @@ export async function scriptCheckout(t, { apps = ["alpha", "beta"], checks, laun
         env: { ...env, ...extraEnv },
         detached: true,
         windowsHide: true,
-        stdio: ["ignore", "pipe", "ignore"],
+        stdio: ["ignore", "pipe", "pipe"],
       });
       spawned.add(child.pid);
       let printed = false;
+      let errors = "";
+      child.stderr.on("data", (d) => (errors += d));
       child.stdout.on("data", () => (printed = true));
       for (let i = 0; i < 100 && child.exitCode === null; i++) {
         if (printed) return child.pid;
         await sleep(100);
       }
-      throw new Error(`node ${args.join(" ")} did not start`);
+      throw new Error(`node ${args.join(" ")} did not start (exit ${child.exitCode ?? child.signalCode}): ${errors}`);
     },
     /** The apps whose settings the dependency was probed with, in order. */
     probed: () => (existsSync(join(root, ".agent-runs/probes.log")) ? readFileSync(join(root, ".agent-runs/probes.log"), "utf8").trim().split("\n") : []),
