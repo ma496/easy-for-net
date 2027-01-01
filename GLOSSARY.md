@@ -1,6 +1,6 @@
 # EasyForNet
 
-The language of the application templates.
+The language of the application templates, and of the tooling that runs and verifies them.
 
 ## Language
 
@@ -27,3 +27,21 @@ _Avoid_: Session tenant
 **Renewal**:
 Replacing a **Session** with a fresh one by redeeming its refresh token, without signing in again.
 _Avoid_: Refresh
+
+### Running an app
+
+**App**:
+One API and its web app. This repository holds one per template; a generated project has one.
+_Avoid_: Service, project, site
+
+**Local API**:
+The API of one **App**, running from this checkout.
+_Avoid_: Service, server, backend (when the running process is meant)
+
+**Adopt**:
+To use a **Local API** that is already running, once its checkout, **App** and source are all proven to be the wanted ones.
+_Avoid_: Reuse, attach, pick up
+
+**Stack**:
+A whole **App** (its **Local API**, web app and proxy) started for a browser check and stopped after it.
+_Avoid_: Environment, dev server

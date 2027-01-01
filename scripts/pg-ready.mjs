@@ -6,9 +6,9 @@
  *   node scripts/pg-ready.mjs Testing      # probes the one appsettings.Testing.json names
  *
  * Prints "ready host:port" and exits 0 when it is, prints nothing and exits 1 when it is not.
- * The printed line matters: verify.mjs reads a dependency as healthy when its
- * probe writes to stdout. Only a TCP connection is attempted — no credentials are read, so
- * the probe is safe to run on a timer and never touches the database's contents.
+ * The exit code is the answer (lib/dependencies.mjs); `pnpm dev` also shows the address. Only a TCP
+ * connection is attempted — no credentials are read, so the probe is safe to run on a timer and
+ * never touches the database's contents.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { connect } from "node:net";

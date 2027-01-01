@@ -13,6 +13,8 @@
  * Pure functions except where a name says otherwise; the process side is in `scripts/stack.mjs`.
  */
 import { normalizeRoot } from "./api-identity.mjs";
+import { comparable, escapeRegExp } from "./api-process.mjs";
+import { IS_WINDOWS, descendantsOf } from "./proc.mjs";
 
 /** Where the record of the running stack lives, relative to the checkout. */
 export const STACK_RECORD = ".agent-runs/stack.json";
@@ -23,6 +25,9 @@ export const STACK_RECORD = ".agent-runs/stack.json";
  * reviewed from code.
  */
 export const STACK_FAILURE = ".agent-runs/stack-failure.json";
+
+/** The processes of a stack, as its record names them. */
+export const STACK_PROCESSES = ["api", "proxy", "web"];
 
 /** How long a stack may live before `up` replaces it rather than reusing it. */
 export const DEFAULT_STACK_MAX_MINUTES = 30;
@@ -51,22 +56,23 @@ export function stackUrls(devHosts, proxyPort) {
 
 /**
  * Whether a recorded stack is one `up` may hand back instead of starting another: it was
- * started from this checkout, for this app, every process it names is alive, and it is younger
- * than `maxMinutes`. Returns the reason when it is not, for the log.
+ * started from this checkout, for this app, every process it names is running and still the one
+ * recorded, and it is younger than `maxMinutes`. Returns the reason when it is not, for the log.
  *
  * @param {unknown} record  the parsed `.agent-runs/stack.json`, or null
- * @param {{ repoRoot: string, app: string, isAlive: (pid: number) => boolean, now?: number, maxMinutes?: number }} opts
+ * @param {{ repoRoot: string, app: string, isOurs: (name: string) => boolean, now?: number, maxMinutes?: number }} opts
  * @returns {{ reuse: boolean, reason: string }}
  */
-export function stackReuseVerdict(record, { repoRoot, app, isAlive, now = Date.now(), maxMinutes = DEFAULT_STACK_MAX_MINUTES }) {
+export function stackReuseVerdict(record, { repoRoot, app, isOurs, now = Date.now(), maxMinutes = DEFAULT_STACK_MAX_MINUTES }) {
   if (!record || typeof record !== "object") return { reuse: false, reason: "no stack is recorded" };
   if (normalizeRoot(record.repoRoot) !== normalizeRoot(repoRoot)) {
     return { reuse: false, reason: `the recorded stack belongs to ${record.repoRoot}` };
   }
   if (record.app !== app) return { reuse: false, reason: `the recorded stack runs ${record.app}, not ${app}` };
-  const pids = Object.values(record.pids ?? {});
-  if (pids.length === 0 || !pids.every((pid) => Number.isInteger(pid) && isAlive(pid))) {
-    return { reuse: false, reason: "a process of the recorded stack is no longer running" };
+  // All three: a record can be left with the one process that would not stop.
+  const gone = STACK_PROCESSES.filter((name) => !Number.isInteger(record.pids?.[name]) || !isOurs(name));
+  if (gone.length > 0) {
+    return { reuse: false, reason: `the ${gone.join(" and ")} of the recorded stack ${gone.length === 1 ? "is" : "are"} no longer running` };
   }
   const started = Date.parse(record.startedAt);
   if (!Number.isFinite(started)) return { reuse: false, reason: "the recorded stack has no start time" };
@@ -122,17 +128,50 @@ export const DEV_RUN_RECORD = /^dev-run-\d+\.json$/;
  * root). Paths are compared with forward slashes, and without regard to case on Windows. A
  * `next build`, another checkout's app and the caller itself (`selfPids`) are never matched.
  */
-export function isAppProcessOf(p, { root, webDirs = [], windows = process.platform === "win32", selfPids = [] }) {
+export function isAppProcessOf(p, { root, webDirs = [], windows = IS_WINDOWS, selfPids = [] }) {
   if (!p?.pid || selfPids.includes(p.pid)) return false;
-  const norm = (value) => {
-    const s = String(value ?? "").replace(/\\/g, "/");
-    return windows ? s.toLowerCase() : s;
-  };
+  const norm = (text) => comparable(text, windows);
   const base = norm(root).replace(/\/+$/, "");
   if (!base) return false;
   const cmd = norm(p.commandLine);
   if (["dev.mjs", "dev-proxy.mjs", "serve-api.mjs"].some((name) => cmd.includes(`${base}/scripts/${name}`))) return true;
   const modules = webDirs.map((dir) => `${base}/${norm(dir).replace(/^\/+|\/+$/g, "")}/node_modules/`);
   if (!modules.some((m) => cmd.includes(m))) return false;
-  return /\/next\/dist\/bin\/next["']?\s+dev\b/.test(cmd) || cmd.includes("/next/dist/server/lib/start-server.js");
+  return isNextDev(cmd);
+}
+
+const isNextDev = (cmd) => /\/next\/dist\/bin\/next["']?\s+dev\b/.test(cmd) || cmd.includes("/next/dist/server/lib/start-server.js");
+
+/** Whether a listed process is the dev proxy `stack up` started from `root` on `port`. */
+export function isStackProxy(p, { root, port, windows = IS_WINDOWS }) {
+  const norm = (text) => comparable(text, windows);
+  const cmd = norm(p?.commandLine);
+  const script = `${norm(root).replace(/\/+$/, "")}/scripts/dev-proxy.mjs`;
+  const at = cmd.indexOf(script);
+  // What precedes the path is a space or a quote: `/backup/repo/…` is not `/repo/…`.
+  return at > 0 && /[\s"']/.test(cmd[at - 1]) && new RegExp(`^["']?\\s+--port\\s+${Number(port)}(?!\\d)`).test(cmd.slice(at + script.length));
+}
+
+/**
+ * Whether a listed process is the web app `stack up` started: a `next dev` whose package lies in a
+ * `node_modules` of `webDir` or of a folder above it within `root`, or the `pnpm dev` that runs one.
+ * The command line of `pnpm dev` names no checkout, so it is known by the `next dev` below it.
+ *
+ * @param {{ pid: number, commandLine?: string } | undefined} p
+ * @param {{ root: string, webDir: string, processes: { pid: number, ppid: number, commandLine?: string }[], windows?: boolean }} options
+ */
+export function isStackWeb(p, { root, webDir, processes, windows = IS_WINDOWS }) {
+  if (!p?.pid) return false;
+  const norm = (text) => comparable(text, windows);
+  const base = norm(root).replace(/\/+$/, "");
+  const segments = norm(webDir).split("/").filter(Boolean);
+  const modules = [...segments.keys(), segments.length].map((n) => `${[base, ...segments.slice(0, n)].join("/")}/node_modules/`);
+  const isOurNext = (q) => {
+    const cmd = norm(q?.commandLine);
+    return isNextDev(cmd) && modules.some((m) => new RegExp(`(?:^|[\\s"'])${escapeRegExp(m)}`).test(cmd));
+  };
+  if (isOurNext(p)) return true;
+  if (!/(?:^|[\s"'/])pnpm(?:\.\w+)?["']?\s+(?:run\s+)?dev\b/.test(norm(p.commandLine))) return false;
+  const below = new Set(descendantsOf(processes.map((q) => [q.pid, q.ppid]), p.pid));
+  return processes.some((q) => below.has(q.pid) && isOurNext(q));
 }
