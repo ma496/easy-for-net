@@ -1,6 +1,6 @@
 # One answer to "may this account open this screen, and if not, where does it go?"
 
-Status: ready-for-agent
+Status: resolved
 
 Terms in bold are defined in `GLOSSARY.md`.
 

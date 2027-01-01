@@ -6,7 +6,7 @@ Read `../spec.md` first: it holds the interface, the decisions and what is out o
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Inside a tenant, a tenant's update screen lands on the dashboard, for an ordinary member and for a platform account.
 - [x] An ordinary account with no usable tenant goes to the tenant picker from every tenancy screen, whether its session names no tenant or its tenant was lost.

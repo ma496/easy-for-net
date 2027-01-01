@@ -6,7 +6,7 @@ Read `../spec.md` first: it holds the interface, the decisions and what is out o
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The guard's decision and its tests live in a `screen-access` module among the shared utilities, with the same name, inputs and destinations, and no copy is left behind.
 - [x] The three menus use the module's `canOpenScreen`, and none of them assembles the lookup itself.
