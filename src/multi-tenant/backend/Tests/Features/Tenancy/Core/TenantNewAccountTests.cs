@@ -24,7 +24,7 @@ public class TenantNewAccountTests(App app) : TenancyTestsBase(app)
             UserRoles = [new UserRole { RoleId = roleId }]
         };
 
-        var failing = async () => await MembershipService.AddNewAccountAsync(tenant.Id, async userId =>
+        var failing = async () => await MembershipService.AddNewAccountAsync(tenant.Id, [roleId], async userId =>
         {
             await UserService.CreateAsync(NewAccount(userId), TestUsers.DefaultPassword);
             // Left unsaved, to show that a later save does not store it either.
@@ -39,7 +39,7 @@ public class TenantNewAccountTests(App app) : TenancyTestsBase(app)
         (await MembershipService.GetSeatsAsync(tenant.Id, cancellationToken)).Used.Should().Be(0);
 
         await MembershipService.AddNewAccountAsync(
-            tenant.Id, userId => UserService.CreateAsync(NewAccount(userId), TestUsers.DefaultPassword), cancellationToken);
+            tenant.Id, [roleId], userId => UserService.CreateAsync(NewAccount(userId), TestUsers.DefaultPassword), cancellationToken);
         var retried = await DbContext.Users.SingleAsync(account => account.Username == username, cancellationToken);
         (await MembershipService.IsMemberAsync(tenant.Id, retried.Id, cancellationToken))
             .Should().BeTrue("the username and email address are free to use again");

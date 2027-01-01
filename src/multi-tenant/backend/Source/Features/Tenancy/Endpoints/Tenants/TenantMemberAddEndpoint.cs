@@ -118,6 +118,23 @@ sealed class TenantMemberAddEndpoint(ITenantService tenantService,
         // every tenant is administrable from inside it from the moment anybody is in it.
         var result = await tenantMembershipService.AddAsync(request.TenantId, request.UserId, request.Roles, cancellationToken);
 
+        // Something checked above changed while the tenant's lock was waited for; it is refused as it would have
+        // been there.
+        if (result.Refusal is { } refusal)
+        {
+            if (refusal == ErrorCodes.DuplicateTenantMembership)
+            {
+                this.ThrowError(x => x.UserId, refusal);
+            }
+
+            if (refusal == ErrorCodes.ReferencedRecordNotFound)
+            {
+                this.ThrowError(x => x.Roles, refusal);
+            }
+
+            this.ThrowError(refusal);
+        }
+
         // Raised in the tenant the account joined rather than the one the caller acts in - a platform
         // administrator adds members from platform scope - so the new member finds it once they act in
         // that tenant. The membership is already committed, so nothing unsaved is flushed in this scope.

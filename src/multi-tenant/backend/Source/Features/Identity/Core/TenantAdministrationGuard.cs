@@ -109,36 +109,18 @@ public class TenantAdministrationGuard(AppDbContext dbContext, ITenantLock tenan
         return kept;
     }
 
-    private async Task<bool> TryChangeAsync(List<Guid> tenantIds, Func<Task> change, CancellationToken cancellationToken)
-    {
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        var before = await LockAndReadAdministratorsAsync(tenantIds, cancellationToken);
-
-        try
+    private Task<bool> TryChangeAsync(List<Guid> tenantIds, Func<Task> change, CancellationToken cancellationToken)
+        => dbContext.TryInTransactionAsync(async () =>
         {
+            var before = await LockAndReadAdministratorsAsync(tenantIds, cancellationToken);
+
             await change();
-        }
-        catch
-        {
-            // The transaction is rolled back as it is disposed; what it would have written goes with it, so that
-            // no later save stores it.
-            dbContext.ChangeTracker.Clear();
-            throw;
-        }
 
-        // Read back rather than worked out from the change, so what a change does to administration is known in
-        // no second place.
-        var after = await ReadAdministratorsAsync([.. before.Keys], cancellationToken);
-        if (before.Keys.Any(tenantId => !after.ContainsKey(tenantId)))
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            dbContext.ChangeTracker.Clear();
-            return false;
-        }
-
-        await transaction.CommitAsync(cancellationToken);
-        return true;
-    }
+            // Read back rather than worked out from the change, so what a change does to administration is known in
+            // no second place.
+            var after = await ReadAdministratorsAsync([.. before.Keys], cancellationToken);
+            return before.Keys.All(after.ContainsKey);
+        }, cancellationToken);
 
     /// <summary>
     /// The tenants the accounts are members of, not only the ones they administer: one may be made an

@@ -68,12 +68,15 @@ public interface ITenantMembershipService
     /// <param name="userId">The account being made a member.</param>
     /// <param name="roleIds">The roles the new member is to hold in that tenant.</param>
     /// <param name="cancellationToken">Token used to cancel the reads and the writes.</param>
-    /// <returns>The membership created, and the roles it was actually granted.</returns>
+    /// <returns>
+    /// The membership created and the roles it was actually granted, or the reason it was refused, in which case
+    /// nothing is written: <see cref="ErrorCodes.TenantNotFound"/>, <see cref="ErrorCodes.DuplicateTenantMembership"/>
+    /// or, for a role that is not the tenant's, <see cref="ErrorCodes.ReferencedRecordNotFound"/>.
+    /// </returns>
     /// <remarks>
-    /// The caller checks first that the account exists, that it is not already a member - with
-    /// <see cref="IsMemberAsync"/>, which is what keeps an earlier removed membership out of that
-    /// comparison - and that every role named belongs to this tenant, and refuses the request itself,
-    /// because each of those is a field-level validation failure on the request the caller owns.
+    /// The caller checks first that the account exists. The tenant, the membership and the roles are checked here
+    /// with the tenant locked, whatever the caller checked before, because each may change while the lock is
+    /// waited for.
     /// <para>
     /// A tenant that has no member yet gets one more role than was asked for: its system-created
     /// administrator role is added to the set, so that the first member of a tenant can always
@@ -95,21 +98,26 @@ public interface ITenantMembershipService
     /// its seat are stored together or not at all.
     /// </summary>
     /// <param name="tenantId">The tenant the new account joins.</param>
+    /// <param name="roleIds">The roles of the tenant the account is created with, checked with the tenant locked.</param>
     /// <param name="createAccount">
-    /// Creates and saves an ordinary account under the identifier it is given, with any roles it is to hold in the
-    /// tenant. It runs in the tenant's scope.
+    /// Creates and saves an ordinary account under the identifier it is given, holding the roles named and no
+    /// others. It runs in the tenant's scope.
     /// </param>
     /// <param name="cancellationToken">Token used to cancel the reads, the writes and the transaction.</param>
+    /// <returns>
+    /// <see langword="null"/> when the account was created, or the reason it was not:
+    /// <see cref="ErrorCodes.TenantNotFound"/> or <see cref="ErrorCodes.ReferencedRecordNotFound"/>.
+    /// </returns>
     /// <exception cref="FeatureLimitExceededException">Every seat the tenant's <c>Identity.MaxUserCount</c> limit allows is taken; the account was not created.</exception>
     /// <remarks>
     /// The creation runs in a transaction opened here, with the tenant locked, so two accounts created at the same
-    /// moment cannot both take the last seat. When anything fails it is all rolled back and this scope's
+    /// moment cannot both take the last seat. When it is refused or fails it is all rolled back and this scope's
     /// <see cref="AppDbContext"/> tracks nothing.
     /// <para>
     /// Unlike <see cref="AddAsync"/> it grants nothing of its own, not even to a tenant's first member.
     /// </para>
     /// </remarks>
-    Task AddNewAccountAsync(Guid tenantId, Func<Guid, Task> createAccount, CancellationToken cancellationToken = default);
+    Task<ErrorCode?> AddNewAccountAsync(Guid tenantId, IReadOnlyCollection<Guid> roleIds, Func<Guid, Task> createAccount, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Reports how many seats a tenant has taken and how many its <c>Identity.MaxUserCount</c> limit
@@ -228,8 +236,12 @@ public class TenantMembershipService(AppDbContext dbContext,
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
         // Every membership change of a tenant is serialized against the tenant's own row, so two
-        // accounts joining an empty tenant at the same moment cannot both be its first member.
-        await tenantLock.AcquireAsync([tenantId], cancellationToken);
+        // accounts joining an empty tenant at the same moment cannot both be its first member. What the caller
+        // checked may have changed while the lock was waited for, so it is asked here.
+        if (await LockForJoiningAsync(tenantId, roleIds, userId, cancellationToken) is { } refusal)
+        {
+            return new TenantMembershipAddResult { Refusal = refusal };
+        }
 
         // Counted inside the lock, so the seats counted cannot change before this membership is saved.
         if (!await tenantAuthorizationService.IsPlatformAccountAsync(userId, cancellationToken))
@@ -276,14 +288,18 @@ public class TenantMembershipService(AppDbContext dbContext,
     }
 
     /// <inheritdoc />
-    public async Task AddNewAccountAsync(Guid tenantId, Func<Guid, Task> createAccount, CancellationToken cancellationToken = default)
+    public async Task<ErrorCode?> AddNewAccountAsync(Guid tenantId, IReadOnlyCollection<Guid> roleIds, Func<Guid, Task> createAccount, CancellationToken cancellationToken = default)
     {
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-
-        try
+        ErrorCode? refusal = null;
+        await dbContext.TryInTransactionAsync(async () =>
         {
+            refusal = await LockForJoiningAsync(tenantId, roleIds, existingUserId: null, cancellationToken);
+            if (refusal is not null)
+            {
+                return false;
+            }
+
             // Counted inside the lock, so the seats counted cannot change before this membership is saved.
-            await tenantLock.AcquireAsync([tenantId], cancellationToken);
             await EnsureSeatAvailableAsync(tenantId, cancellationToken);
 
             using (tenantContext.BeginTenant(tenantId))
@@ -296,15 +312,10 @@ public class TenantMembershipService(AppDbContext dbContext,
                 await dbContext.SaveChangesAsync(cancellationToken);
             }
 
-            await transaction.CommitAsync(cancellationToken);
-        }
-        catch
-        {
-            // The transaction is rolled back as it is disposed; what it would have written goes with it, so that
-            // no later save stores it.
-            dbContext.ChangeTracker.Clear();
-            throw;
-        }
+            return true;
+        }, cancellationToken);
+
+        return refusal;
     }
 
     /// <inheritdoc />
@@ -445,6 +456,31 @@ public class TenantMembershipService(AppDbContext dbContext,
     }
 
     /// <summary>
+    /// Locks a tenant an account is joining, and only then checks what the joining rests on.
+    /// </summary>
+    /// <param name="tenantId">The tenant being joined.</param>
+    /// <param name="roleIds">The roles the account is to hold there.</param>
+    /// <param name="existingUserId">The account, or <see langword="null"/> when it is yet to be created.</param>
+    /// <param name="cancellationToken">Token used to cancel the reads.</param>
+    /// <returns>The reason to refuse, or <see langword="null"/> when there is none.</returns>
+    private async Task<ErrorCode?> LockForJoiningAsync(Guid tenantId, IReadOnlyCollection<Guid> roleIds, Guid? existingUserId, CancellationToken cancellationToken)
+    {
+        if ((await tenantLock.AcquireAsync([tenantId], cancellationToken)).Count == 0)
+        {
+            return ErrorCodes.TenantNotFound;
+        }
+
+        if (existingUserId is { } userId && await IsMemberAsync(tenantId, userId, cancellationToken))
+        {
+            return ErrorCodes.DuplicateTenantMembership;
+        }
+
+        return await tenantAuthorizationService.AllRolesBelongToTenantAsync(tenantId, roleIds, cancellationToken)
+            ? null
+            : ErrorCodes.ReferencedRecordNotFound;
+    }
+
+    /// <summary>
     /// The live memberships of one tenant. Tenant restriction is relaxed by name and the tenant is
     /// stated in the predicate instead, so this reads the same for a caller acting inside the tenant
     /// and for one acting on it from the platform; the soft-delete filter stays in force, so removed
@@ -487,6 +523,12 @@ public class TenantMembershipService(AppDbContext dbContext,
 /// </summary>
 public sealed class TenantMembershipAddResult
 {
+    /// <summary>
+    /// Gets the reason the account was not added, or <see langword="null"/> when it was. Nothing else here is set
+    /// when there is one.
+    /// </summary>
+    public ErrorCode? Refusal { get; init; }
+
     /// <summary>
     /// Gets the membership row that was created, carrying its assigned identity and audit values.
     /// </summary>

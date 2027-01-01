@@ -79,14 +79,26 @@ sealed class UserCreateEndpoint(IUserService userService,
         // is wrong anyway is told what is wrong with it rather than that the tenant is full.
         if (tenantContext.CurrentTenantId is { } tenantId)
         {
-            await tenantMembershipService.AddNewAccountAsync(
+            var refusal = await tenantMembershipService.AddNewAccountAsync(
                 tenantId,
+                requestedRoleIds,
                 async userId =>
                 {
                     entity.Id = userId;
                     await userService.CreateAsync(entity, request.Password);
                 },
                 cancellationToken);
+
+            // A role checked above, or the tenant itself, was deleted while the tenant's lock was waited for.
+            if (refusal == ErrorCodes.ReferencedRecordNotFound)
+            {
+                this.ThrowError(x => x.Roles, ErrorCodes.ReferencedRecordNotFound);
+            }
+
+            if (refusal is { } code)
+            {
+                this.ThrowError(code);
+            }
         }
         else
         {
