@@ -22,6 +22,10 @@
  * the port itself on each loopback address. The first catches a wildcard listener on every OS —
  * including the AirPlay Receiver macOS runs on 5000 — and the second a port the OS refuses
  * (the ranges Hyper-V reserves on Windows answer EACCES).
+ *
+ * A port `fetch` and browsers refuse to connect to (`isBlockedPort`) is of no use however free it is:
+ * the app would run there and nothing could reach it. `isPortFree` says no to those as well, so every
+ * search for a port passes them over, and `readDevPorts` refuses one set by hand.
  */
 import { existsSync, readFileSync } from "node:fs";
 import net from "node:net";
@@ -36,6 +40,17 @@ export const DEV_PORTS = Object.freeze([
   { key: "api", variable: "DEV_API_PORT", fallback: 5000, label: "the API" },
 ]);
 
+/** The "bad ports" of the WHATWG Fetch standard (https://fetch.spec.whatwg.org/#port-blocking). */
+const BLOCKED_PORTS = new Set([
+  0, 1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101, 102, 103, 104, 109, 110, 111, 113,
+  115, 117, 119, 123, 135, 137, 139, 143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532, 540, 548, 554, 556,
+  563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667,
+  6668, 6669, 6679, 6697, 10080,
+]);
+
+/** Whether Node's `fetch` and every browser refuse to connect to `port`, whatever listens there. */
+export const isBlockedPort = (port) => BLOCKED_PORTS.has(port);
+
 /** The values of the dev-port variables a `.env` file sets, by variable name; nothing else in it. */
 export function parseDevPortLines(text) {
   return readDotenvValues(text, DEV_PORTS.map((p) => p.variable));
@@ -43,13 +58,14 @@ export function parseDevPortLines(text) {
 
 /**
  * The three ports, with where each came from. Throws an Error naming the variable when a value is
- * not a port number, or when two of them are the same port.
+ * not a port number or is a blocked one (`isBlockedPort`), or when two of them are the same port.
  *
- * @param {{ env?: Record<string, string | undefined>, root?: string, envFile?: string | null }} [options]
- *   `envFile` is the `.env` text to read; left out, `<root>/.env` is read when it exists.
+ * @param {{ env?: Record<string, string | undefined>, root?: string, envFile?: string | null, allowBlocked?: boolean }} [options]
+ *   `envFile` is the `.env` text to read; left out, `<root>/.env` is read when it exists. `allowBlocked`
+ *   returns a blocked port instead of throwing, for the caller that replaces it.
  * @returns {{ proxy: number, web: number, api: number, sources: Record<string, "environment" | ".env" | "default"> }}
  */
-export function readDevPorts({ env = process.env, root, envFile } = {}) {
+export function readDevPorts({ env = process.env, root, envFile, allowBlocked = false } = {}) {
   let fileText = envFile;
   if (fileText === undefined && root) {
     const path = join(root, ".env");
@@ -68,6 +84,10 @@ export function readDevPorts({ env = process.env, root, envFile } = {}) {
     const value = source === "default" ? fallback : Number(raw);
     if (!Number.isInteger(value) || value < 1 || value > 65535) {
       throw new Error(`${variable}=${raw} (from ${source}) is not a port number between 1 and 65535.`);
+    }
+    if (!allowBlocked && isBlockedPort(value)) {
+      const fix = source === ".env" ? "Set another, or in a git worktree run `pnpm worktree:setup` again." : "Set another.";
+      throw new Error(`${variable}=${value} (from ${source}) is a port that browsers and Node's fetch refuse to connect to. ${fix}`);
     }
     ports[key] = value;
     ports.sources[key] = source;
@@ -114,10 +134,11 @@ function bindable(host, port) {
 }
 
 /**
- * Whether nothing on this machine holds `port` for a loopback listener: nothing answers on
- * 127.0.0.1 or ::1, and both addresses can be bound. See the header for why both are asked.
+ * Whether `port` can be used for a loopback listener: it is not a blocked one, nothing answers on
+ * 127.0.0.1 or ::1, and both addresses can be bound. See the header for why each is asked.
  */
 export async function isPortFree(port, { timeoutMs = 500 } = {}) {
+  if (isBlockedPort(port)) return false;
   const [v4, v6] = await Promise.all([answers("127.0.0.1", port, timeoutMs), answers("::1", port, timeoutMs)]);
   if (v4 || v6) return false;
   if ((await bindable("127.0.0.1", port)) !== true) return false;

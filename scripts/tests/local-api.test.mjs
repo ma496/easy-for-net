@@ -214,6 +214,9 @@ describe("local-api up", { concurrency: 4 }, () => {
     const c = await scriptCheckout(t);
     assert.match(reason(await c.localApi("up", "gamma")), /Unknown app "gamma"/);
     assert.match(reason(await c.localApi("up", "beta", ["--port", "x"])), /--port/);
+    for (const at of [["--port", "5060"], ["--url", "http://localhost:5060"]]) {
+      assert.match(reason(await c.localApi("up", "beta", at)), /port 5060 .*refuse/);
+    }
   });
 });
 

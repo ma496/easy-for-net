@@ -112,7 +112,7 @@ export function upsertDotenv(text, values) {
 }
 
 /**
- * The first block of ports no other checkout has reserved and nothing listens on.
+ * The first block of ports no other checkout has reserved and `isFree` accepts (lib/dev-ports.mjs `isPortFree`).
  *
  * @param {{ proxy: number, web: number, api: number }} main  the main checkout's ports
  * @param {{ proxy: number, web: number, api: number }[]} reserved  the other worktrees' ports

@@ -68,7 +68,8 @@ pnpm worktree:clean                      # drop the databases of worktrees that 
 ```
 
 `worktree:setup` copies the git-ignored settings from the main checkout and gives the worktree its own
-development and test databases, Redis key prefix and ports, which it prints. The new development database is
+development and test databases, Redis key prefix and ports, which it prints. It never picks a port that browsers and Node's `fetch` refuse to
+connect to, such as 5060; a worktree that has one gets new ports when it runs again. The new development database is
 migrated and seeded when the API first starts, so it holds the seeded accounts and none of the main checkout's
 data. PostgreSQL and Redis themselves are shared, so `docker compose down` in any checkout stops them for all.
 

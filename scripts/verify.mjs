@@ -63,7 +63,14 @@ const PINNED_API = argv.includes("--api") ? argOf("api", "").replace(/\/$/, "") 
 // A *preference*, not a guarantee: `up` moves to another port when something else holds this one.
 // DEV_API_PORT, from the environment or the root .env, is where `pnpm dev` puts this checkout's API,
 // so that is where an API worth adopting would be.
-const PREFERRED_PORT = Number(argOf("port", devApiPort({ root: ROOT, fallback: SERVICE?.port ?? 3000 })));
+const PREFERRED_PORT = (() => {
+  try {
+    return Number(argOf("port", devApiPort({ root: ROOT, fallback: SERVICE?.port ?? 3000 })));
+  } catch (err) {
+    console.error(`verify: ${err.message}`);
+    process.exit(1);
+  }
+})();
 
 // The branch a pull request would target. It defaulted to the work branch, which with
 // `project.branch` unset is the branch checked out — so on a feature branch the merge base

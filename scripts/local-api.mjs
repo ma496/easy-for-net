@@ -17,7 +17,7 @@
  * environment, then the root .env), then 5000. LOCAL_API_WAIT_SECONDS (300) is how long a started API
  * may take to answer, LOCAL_API_STOP_SECONDS (30) how long a stopped one may take to go.
  */
-import { devApiPort } from "./lib/dev-ports.mjs";
+import { devApiPort, isBlockedPort } from "./lib/dev-ports.mjs";
 import { STOP_SECONDS, WAIT_SECONDS, findOrStartApi, stopApi } from "./lib/local-api.mjs";
 import { scriptArgs } from "./lib/proc.mjs";
 import { REPO_ROOT, appArg, positiveInt, selectApp } from "./lib/project-config.mjs";
@@ -43,6 +43,8 @@ async function up(app) {
   if (url !== undefined && !/^https?:$/.test(URL.parse(url)?.protocol)) fail(`--url ${JSON.stringify(url)} is not a URL of a local API.`);
   const waitSeconds = positiveInt(process.env.LOCAL_API_WAIT_SECONDS, WAIT_SECONDS, "LOCAL_API_WAIT_SECONDS");
   const options = url === undefined ? { port: wantedPort(), adoptOnly: args.includes("--adopt-only") } : { url };
+  const port = options.port ?? Number(URL.parse(url).port);
+  if (port && isBlockedPort(port)) fail(`port ${port} is one that Node's fetch and browsers refuse to connect to; use another.`);
   const result = await findOrStartApi(REPO_ROOT, { app, ...options, waitSeconds, log: say });
   if (!result.ok) fail(result.reason);
   console.log(JSON.stringify({ url: result.url, port: result.port, started: result.started }));
