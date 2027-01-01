@@ -36,6 +36,16 @@ public interface IAuthTokenService
     Task<AuthToken> SaveTokenAsync(TokenResponse rsp, Guid? tenantId, string? sessionId, Guid securityStamp);
 
     /// <summary>
+    /// As <see cref="SaveTokenAsync(TokenResponse, Guid?, string?, Guid)"/>, for a pair <see cref="ISessionIssuer"/> created.
+    /// </summary>
+    /// <param name="tokens">The token pair that is about to be sent to the client.</param>
+    /// <param name="tenantId">The recorded tenant, or <see langword="null"/> for none.</param>
+    /// <param name="sessionId">The session the pair belongs to.</param>
+    /// <param name="securityStamp">The account's security stamp the pair was authorized under.</param>
+    /// <returns>The stored record.</returns>
+    Task<AuthToken> SaveTokenAsync(TokenPair tokens, Guid? tenantId, string? sessionId, Guid securityStamp);
+
+    /// <summary>
     /// Validates a refresh request against the stored pairs and consumes the matching one, so that a refresh
     /// token is usable exactly once.
     /// </summary>
@@ -156,18 +166,23 @@ public sealed class RefreshTokenConsumption
 [NoDirectUse]
 public class AuthTokenService(AppDbContext dbContext, ITenantContext tenantContext, ISessionStore sessionStore) : IAuthTokenService
 {
-    public async Task<AuthToken> SaveTokenAsync(TokenResponse rsp, Guid? tenantId, string? sessionId, Guid securityStamp)
+    public Task<AuthToken> SaveTokenAsync(TokenResponse rsp, Guid? tenantId, string? sessionId, Guid securityStamp)
+        => SaveTokenAsync(
+            new TokenPair(Guid.Parse(rsp.UserId), rsp.AccessToken, rsp.AccessExpiry, rsp.RefreshToken, rsp.RefreshExpiry),
+            tenantId, sessionId, securityStamp);
+
+    public async Task<AuthToken> SaveTokenAsync(TokenPair tokens, Guid? tenantId, string? sessionId, Guid securityStamp)
     {
         var authToken = new AuthToken
         {
-            AccessToken = HashToken(rsp.AccessToken),
-            AccessExpiry = rsp.AccessExpiry,
-            RefreshToken = HashToken(rsp.RefreshToken),
-            RefreshExpiry = rsp.RefreshExpiry,
+            AccessToken = HashToken(tokens.AccessToken),
+            AccessExpiry = tokens.AccessExpiry,
+            RefreshToken = HashToken(tokens.RefreshToken),
+            RefreshExpiry = tokens.RefreshExpiry,
             TenantId = tenantId,
             SessionId = sessionId,
             SecurityStamp = securityStamp,
-            UserId = Guid.Parse(rsp.UserId),
+            UserId = tokens.UserId,
         };
 
         // The session's own tenant is established for the write and nothing else, so the attribution

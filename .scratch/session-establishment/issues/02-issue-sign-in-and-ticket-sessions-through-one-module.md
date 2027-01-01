@@ -10,12 +10,12 @@ The old path stays beside the new one for renewal, switch and exit, which ticket
 
 **Status:** ready-for-agent
 
-- [ ] The issuer has the one issuing method the spec describes: a proven account, a scope, and optionally a replaced session. It takes no flag or "kind" argument. The pieces the old path still needs stay until ticket 03.
-- [ ] It follows the spec's seven steps in order, and refuses only with `emailNotVerified` (400) and `sessionAccessChanged` (401).
-- [ ] Sign-in and ticket redemption use it. Neither checks the email rule, records anything in the request's item bag, or writes a cookie itself.
-- [ ] Each keeps its own proof, host rules, error codes and audit entries, including the entry for a refused sign-in.
-- [ ] New test: a sign-in sets the auth cookie and the refresh-token cookie exactly once each.
-- [ ] New test: a sign-in withdrawn because the account's access changed answers 401 and sets neither cookie.
-- [ ] The sign-in JSON, token claims and lifetimes are unchanged.
-- [ ] The existing sign-in, ticket, issuance-race, store-outage, settings and audit suites pass with their expectations unchanged.
+- [x] The issuer has the one issuing method the spec describes: a proven account, a scope, and optionally a replaced session. It takes no flag or "kind" argument. The pieces the old path still needs stay until ticket 03.
+- [x] It follows the spec's seven steps in order, and refuses only with `emailNotVerified` (400) and `sessionAccessChanged` (401).
+- [x] Sign-in and ticket redemption use it. Neither checks the email rule, records anything in the request's item bag, or writes a cookie itself.
+- [x] Each keeps its own proof, host rules, error codes and audit entries, including the entry for a refused sign-in.
+- [x] New test: a sign-in sets the auth cookie and the refresh-token cookie exactly once each.
+- [x] New test: a sign-in withdrawn because the account's access changed answers 401 and sets neither cookie.
+- [x] The sign-in JSON, token claims and lifetimes are unchanged.
+- [x] The existing sign-in, ticket, issuance-race, store-outage, settings and audit suites pass with their expectations unchanged.
 - [ ] `pnpm verify --autostart` passes, and signing in was checked in the browser.

@@ -39,7 +39,7 @@ public class TokenService : RefreshTokenService<FastEndpoints.Security.TokenRequ
     /// pre-processor that recovers a refresh request from it, and the tenant switch that revokes the
     /// pair it names before issuing the one that replaces it.
     /// </summary>
-    public const string RefreshTokenCookieName = "refreshToken";
+    public const string RefreshTokenCookieName = RefreshTokenCookie.Name;
 
     /// <summary>
     /// Key under which the claims built for a renewal are carried, so that the cookie principal is re-signed
