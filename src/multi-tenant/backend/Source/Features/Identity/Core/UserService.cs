@@ -61,11 +61,41 @@ public interface IUserService
     /// <param name="user">The account, as loaded by this unit of work and then changed.</param>
     /// <exception cref="InvalidOperationException">The account was not loaded by this unit of work, so what changed on it is unknown.</exception>
     Task UpdateAsync(User user);
+
+    /// <summary>
+    /// Has the next save stamp a loaded account as updated, for a change that writes none of its columns, such as
+    /// one to its roles.
+    /// </summary>
+    /// <param name="user">The account, as loaded by this unit of work.</param>
+    void MarkUpdated(User user);
+
+    /// <summary>
+    /// Locks the account's row until the transaction in progress ends, so that changes decided by reading the
+    /// account and then writing it happen one at a time, and answers with its active state as stored then. Anything
+    /// else read before the lock may have changed while waiting for it: read again what the decision rests on.
+    /// </summary>
+    /// <param name="id">The account to lock.</param>
+    /// <param name="cancellationToken">Token used to cancel the statement.</param>
+    /// <returns>Whether the account is active, or <see langword="null"/> when it does not exist, or no longer does.</returns>
+    /// <exception cref="InvalidOperationException">No transaction is open, so the lock would protect nothing.</exception>
+    /// <remarks>
+    /// Any tenant rows the change needs are locked before it is called, never after: the opposite order can deadlock.
+    /// </remarks>
+    Task<bool?> LockAndReadActiveStateAsync(Guid id, CancellationToken cancellationToken = default);
     Task DeleteAsync(Guid id);
     Task DeleteAsync(User user);
     Task<bool> ValidatePasswordAsync(User user, string password);
 
     Task AssignRoleAsync(Guid userId, Guid roleId);
+
+    /// <summary>
+    /// The platform roles an account holds, read from the database as they stand now. The ones it holds in a tenant
+    /// are read through <see cref="ITenantAuthorizationService.GetTenantRoleIdsAsync"/>.
+    /// </summary>
+    /// <param name="userId">The account whose assignments are read.</param>
+    /// <param name="cancellationToken">Token used to cancel the read.</param>
+    /// <returns>The identifiers of the roles, deleted ones left out.</returns>
+    Task<List<Guid>> GetPlatformRoleIdsAsync(Guid userId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Replaces the platform roles an account holds, as part of a change the caller is already making through
@@ -184,6 +214,33 @@ public class UserService(AppDbContext dbContext,
         await dbContext.SaveChangesAsync();
     }
 
+    /// <inheritdoc />
+    public void MarkUpdated(User user)
+    {
+        // Both, because the save writes a column only when it is marked or its value differs from the one read, and
+        // the account may have been stamped by somebody else since.
+        var entry = dbContext.Entry(user);
+        entry.Property(u => u.UpdatedAt).IsModified = true;
+        entry.Property(u => u.UpdatedBy).IsModified = true;
+    }
+
+    /// <inheritdoc />
+    public async Task<bool?> LockAndReadActiveStateAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        // Outside a transaction the lock would end with the statement and protect nothing.
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("An account is locked inside a transaction.");
+        }
+
+        // Not FOR UPDATE, which would also hold up every insert of a row that refers to the account, such as a
+        // sign-in's token.
+        var states = await dbContext.Database
+            .SqlQuery<bool>($"""SELECT "IsActive" FROM identity."Users" WHERE "Id" = {id} FOR NO KEY UPDATE""")
+            .ToListAsync(cancellationToken);
+        return states.Count == 0 ? null : states[0];
+    }
+
     public async Task DeleteAsync(Guid id)
     {
         var user = await GetByIdAsync(id);
@@ -240,38 +297,28 @@ public class UserService(AppDbContext dbContext,
     }
 
     /// <inheritdoc />
+    public Task<List<Guid>> GetPlatformRoleIdsAsync(Guid userId, CancellationToken cancellationToken = default)
+        => PlatformRoles()
+            .Where(role => role.UserRoles.Any(assignment => assignment.UserId == userId))
+            .Select(role => role.Id)
+            .ToListAsync(cancellationToken);
+
+    /// <inheritdoc />
     public async Task<RoleReplacementOutcome> ReplacePlatformRolesAsync(Guid userId, IReadOnlyCollection<Guid> roleIds, IReadOnlyCollection<Guid> seenRoleIds, CancellationToken cancellationToken = default)
     {
-        // Outside a transaction the lock would end with the statement and protect nothing.
-        if (dbContext.Database.CurrentTransaction is null)
-        {
-            throw new InvalidOperationException("An account's platform roles are replaced inside a transaction.");
-        }
-
-        var locked = await dbContext.Database
-            .SqlQuery<Guid>($"""SELECT "Id" FROM identity."Users" WHERE "Id" = {userId} FOR NO KEY UPDATE""")
-            .ToListAsync(cancellationToken);
-        if (locked.Count == 0)
+        if (await LockAndReadActiveStateAsync(userId, cancellationToken) is null)
         {
             return RoleReplacementOutcome.AccountNotFound;
         }
 
         var requestedRoleIds = roleIds.ToHashSet();
-        var platformRoleIds = await dbContext.Roles
-            .AsNoTracking()
-            .AcrossAllTenants()
-            .Where(role => role.TenantId == null)
-            .Select(role => role.Id)
-            .ToListAsync(cancellationToken);
-        if (!requestedRoleIds.IsSubsetOf(platformRoleIds))
+        var found = await PlatformRoles().CountAsync(role => requestedRoleIds.Contains(role.Id), cancellationToken);
+        if (found != requestedRoleIds.Count)
         {
             return RoleReplacementOutcome.RoleNotFound;
         }
 
-        var held = await dbContext.UserRoles
-            .Where(assignment => assignment.UserId == userId && platformRoleIds.Contains(assignment.RoleId))
-            .ToListAsync(cancellationToken);
-        var heldRoleIds = held.Select(assignment => assignment.RoleId).ToHashSet();
+        var heldRoleIds = (await GetPlatformRoleIdsAsync(userId, cancellationToken)).ToHashSet();
         if (!heldRoleIds.SetEquals(seenRoleIds))
         {
             return RoleReplacementOutcome.ChangedMeanwhile;
@@ -279,7 +326,10 @@ public class UserService(AppDbContext dbContext,
 
         if (!heldRoleIds.SetEquals(requestedRoleIds))
         {
-            dbContext.UserRoles.RemoveRange(held.Where(assignment => !requestedRoleIds.Contains(assignment.RoleId)));
+            var withdrawnRoleIds = heldRoleIds.Except(requestedRoleIds).ToList();
+            dbContext.UserRoles.RemoveRange(await dbContext.UserRoles
+                .Where(assignment => assignment.UserId == userId && withdrawnRoleIds.Contains(assignment.RoleId))
+                .ToListAsync(cancellationToken));
             dbContext.UserRoles.AddRange(requestedRoleIds
                 .Except(heldRoleIds)
                 .Select(roleId => new UserRole { UserId = userId, RoleId = roleId }));
@@ -288,6 +338,12 @@ public class UserService(AppDbContext dbContext,
 
         return RoleReplacementOutcome.Applied;
     }
+
+    private IQueryable<Role> PlatformRoles()
+        => dbContext.Roles
+            .AsNoTracking()
+            .AcrossAllTenants()
+            .Where(role => role.TenantId == null);
 
     public async Task<bool> IsInRoleAsync(Guid userId, Guid roleId)
     {

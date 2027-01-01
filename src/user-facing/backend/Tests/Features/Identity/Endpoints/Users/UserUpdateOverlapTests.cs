@@ -85,10 +85,47 @@ public class UserUpdateOverlapTests(App app) : SessionRevocationTestsBase(app)
     }
 
     /// <summary>
-    /// Verifies that a save which did not touch the active state leaves a deactivation made meanwhile in place.
+    /// Verifies that a save is refused whole when somebody else activated or deactivated the account while it
+    /// waited, whether or not it asked for a change of that itself.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task A_Save_Overlapping_A_Change_Of_The_Active_State_Is_Refused_Whole(bool wasActive, bool requested)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var roleId = await CreateRoleAsync();
+        var otherRoleId = await CreateRoleAsync();
+        var administrator = await AdministratorAsync();
+        var target = await CreateUserAsync(roleId);
+        target.IsActive = wasActive;
+        await UserService.UpdateAsync(target);
+
+        await using var transaction = await DbContext.Database.BeginTransactionAsync(cancellationToken);
+        target.IsActive = !wasActive;
+        await UserService.UpdateAsync(target);
+        var update = administrator.PUTAsync<UserUpdateEndpoint, UserUpdateRequest, ProblemDetails>(
+            new() { Id = target.Id, FirstName = "Renamed", IsActive = requested, Roles = [roleId, otherRoleId] });
+        await WaitUntilBlockedByThisTestAsync(update);
+        await transaction.CommitAsync(cancellationToken);
+
+        var (response, problem) = await update;
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        problem.Errors.Select(error => error.Code).Should().Equal(ErrorCodes.ConcurrentModification.Value);
+        var stored = await StoredAsync(target.Id);
+        stored.IsActive.Should().Be(!wasActive, "the change that committed first stands");
+        stored.FirstName.Should().BeNull("a refused save stores nothing");
+        stored.UserRoles.Select(userRole => userRole.RoleId).Should().Equal(roleId);
+    }
+
+    /// <summary>
+    /// Verifies that a name somebody else changed while the save waited survives a save that left it alone, and is
+    /// what the save answers with.
     /// </summary>
     [Fact]
-    public async Task A_Save_Overlapping_A_Deactivation_Does_Not_Reactivate_The_Account()
+    public async Task A_Save_Answers_With_The_Profile_That_Is_Stored()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var roleId = await CreateRoleAsync();
@@ -96,17 +133,58 @@ public class UserUpdateOverlapTests(App app) : SessionRevocationTestsBase(app)
         var target = await CreateUserAsync(roleId);
 
         await using var transaction = await DbContext.Database.BeginTransactionAsync(cancellationToken);
-        target.IsActive = false;
-        await UserService.UpdateAsync(target);
-        var update = administrator.PUTAsync<UserUpdateEndpoint, UserUpdateRequest, ProblemDetails>(
-            new() { Id = target.Id, FirstName = "Renamed", IsActive = true, Roles = [roleId] });
+        await DbContext.Users
+            .Where(user => user.Id == target.Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(user => user.LastName, "Meanwhile"), cancellationToken);
+        var update = administrator.PUTAsync<UserUpdateEndpoint, UserUpdateRequest, UserUpdateResponse>(
+            new() { Id = target.Id, FirstName = "Renamed", LastName = target.LastName, IsActive = true, Roles = [roleId] });
         await WaitUntilBlockedByThisTestAsync(update);
         await transaction.CommitAsync(cancellationToken);
 
-        (await update).Response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var (response, updated) = await update;
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
         var stored = await StoredAsync(target.Id);
-        stored.FirstName.Should().Be("Renamed");
-        stored.IsActive.Should().BeFalse("the account was active when the save read it, so the save changed nothing there");
+        (stored.FirstName, stored.LastName).Should().Be(("Renamed", "Meanwhile"));
+        (updated.FirstName, updated.LastName).Should().Be(("Renamed", "Meanwhile"));
+    }
+
+    /// <summary>
+    /// Verifies that a role the account holds, deleted while the save waited, counts as a change to its roles; a
+    /// save that still names it is told so instead.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "concurrentModification")]
+    [InlineData(true, "referencedRecordNotFound")]
+    public async Task A_Held_Role_Deleted_While_The_Save_Waited_Refuses_It(bool namesDeletedRole, string code)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var keptRoleId = await CreateRoleAsync();
+        var deletedRoleId = await CreateRoleAsync();
+        var administrator = await AdministratorAsync();
+        var target = await CreateUserAsync(keptRoleId, deletedRoleId);
+
+        await using var transaction = await DbContext.Database.BeginTransactionAsync(cancellationToken);
+        await LockAccountAsync(target.Id);
+        var update = administrator.PUTAsync<UserUpdateEndpoint, UserUpdateRequest, ProblemDetails>(new()
+        {
+            Id = target.Id,
+            FirstName = "Renamed",
+            IsActive = false,
+            Roles = namesDeletedRole ? [keptRoleId, deletedRoleId] : [keptRoleId]
+        });
+        await WaitUntilBlockedByThisTestAsync(update);
+        // Deleting a role leaves its assignments behind, which a save through this test's context would not.
+        await DbContext.Roles
+            .Where(role => role.Id == deletedRoleId)
+            .ExecuteUpdateAsync(set => set.SetProperty(role => role.IsDeleted, true), cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        var (response, problem) = await update;
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        problem.Errors.Select(error => error.Code).Should().Equal(code);
+        var stored = await StoredAsync(target.Id);
+        stored.FirstName.Should().BeNull("a refused save stores nothing");
+        stored.IsActive.Should().BeTrue("a refused save stores nothing");
     }
 
     /// <summary>An administrator of this test's own, allowed to change and delete accounts.</summary>

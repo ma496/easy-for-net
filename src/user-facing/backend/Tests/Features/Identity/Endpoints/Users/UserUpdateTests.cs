@@ -159,6 +159,49 @@ public class UserUpdateTests(App app) : UsersTestsBase(app)
         after.SecurityStamp.Should().NotBe(before.SecurityStamp);
     }
 
+    /// <summary>
+    /// Verifies that the account says who changed it last and when after a save that changed only its roles, and
+    /// that a save changing nothing leaves that alone, on an inactive account too.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task A_Save_Stamps_The_Account_Only_When_It_Changes_Something(bool isActive, bool changesRoles)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var roleId = await CreateRoleAsync(Allow.User_Update);
+        var otherRoleId = await CreateRoleAsync();
+        var administrator = await CreateUserAsync(roleId);
+        var client = await ClientForAsync(administrator.Username);
+        var target = await CreateUserAsync(roleId);
+        await DbContext.Users
+            .Where(user => user.Id == target.Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(user => user.IsActive, isActive), cancellationToken);
+        var before = await StoredAsync(target.Id);
+
+        var (response, _) = await client.PUTAsync<UserUpdateEndpoint, UserUpdateRequest, UserUpdateResponse>(new()
+        {
+            Id = target.Id,
+            FirstName = target.FirstName,
+            LastName = target.LastName,
+            IsActive = isActive,
+            Roles = changesRoles ? [roleId, otherRoleId] : [roleId]
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var after = await StoredAsync(target.Id);
+        if (changesRoles)
+        {
+            after.UpdatedAt.Should().BeAfter(before.UpdatedAt!.Value);
+            after.UpdatedBy.Should().Be(administrator.Id);
+        }
+        else
+        {
+            (after.UpdatedAt, after.UpdatedBy, after.SecurityStamp).Should().Be((before.UpdatedAt, before.UpdatedBy, before.SecurityStamp));
+        }
+    }
+
     /// <summary>The status a sign-in with the given password answers with.</summary>
     private async Task<HttpStatusCode> SignInStatusAsync(string username, string password)
     {

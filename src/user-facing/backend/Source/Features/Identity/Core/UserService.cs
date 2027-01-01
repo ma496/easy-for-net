@@ -36,15 +36,30 @@ public interface IUserService
     Task UpdateAsync(User user);
 
     /// <summary>
+    /// Has the next save stamp a loaded account as updated, for a change that writes none of its columns, such as
+    /// one to its roles.
+    /// </summary>
+    /// <param name="user">The account, as loaded by this unit of work.</param>
+    void MarkUpdated(User user);
+
+    /// <summary>
     /// Locks the account's row until the transaction in progress ends, so that changes decided by reading the
-    /// account's roles and then writing them happen one at a time. What was read before the lock may have
-    /// changed while waiting for it: read again what the decision rests on.
+    /// account and then writing it happen one at a time, and answers with its active state as stored then. Anything
+    /// else read before the lock may have changed while waiting for it: read again what the decision rests on.
     /// </summary>
     /// <param name="id">The account to lock.</param>
     /// <param name="cancellationToken">Token used to cancel the statement.</param>
-    /// <returns><see langword="false"/> when the account does not exist, or no longer does.</returns>
+    /// <returns>Whether the account is active, or <see langword="null"/> when it does not exist, or no longer does.</returns>
     /// <exception cref="InvalidOperationException">No transaction is open, so the lock would protect nothing.</exception>
-    Task<bool> LockAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<bool?> LockAndReadActiveStateAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The roles an account holds, read from the database as they stand now.
+    /// </summary>
+    /// <param name="userId">The account whose assignments are read.</param>
+    /// <param name="cancellationToken">Token used to cancel the read.</param>
+    /// <returns>The identifiers of the roles, deleted ones left out.</returns>
+    Task<List<Guid>> GetRoleIdsAsync(Guid userId, CancellationToken cancellationToken = default);
     Task DeleteAsync(Guid id);
     Task DeleteAsync(User user);
     Task<bool> ValidatePasswordAsync(User user, string password);
@@ -113,7 +128,17 @@ public class UserService(AppDbContext dbContext,
     }
 
     /// <inheritdoc />
-    public async Task<bool> LockAsync(Guid id, CancellationToken cancellationToken = default)
+    public void MarkUpdated(User user)
+    {
+        // Both, because the save writes a column only when it is marked or its value differs from the one read, and
+        // the account may have been stamped by somebody else since.
+        var entry = dbContext.Entry(user);
+        entry.Property(u => u.UpdatedAt).IsModified = true;
+        entry.Property(u => u.UpdatedBy).IsModified = true;
+    }
+
+    /// <inheritdoc />
+    public async Task<bool?> LockAndReadActiveStateAsync(Guid id, CancellationToken cancellationToken = default)
     {
         // Outside a transaction the lock would end with the statement and protect nothing.
         if (dbContext.Database.CurrentTransaction is null)
@@ -121,11 +146,21 @@ public class UserService(AppDbContext dbContext,
             throw new InvalidOperationException("An account is locked inside a transaction.");
         }
 
-        var locked = await dbContext.Database
-            .SqlQuery<Guid>($"""SELECT "Id" FROM identity."Users" WHERE "Id" = {id} FOR UPDATE""")
+        // Not FOR UPDATE, which would also hold up every insert of a row that refers to the account, such as a
+        // sign-in's token.
+        var states = await dbContext.Database
+            .SqlQuery<bool>($"""SELECT "IsActive" FROM identity."Users" WHERE "Id" = {id} FOR NO KEY UPDATE""")
             .ToListAsync(cancellationToken);
-        return locked.Count == 1;
+        return states.Count == 0 ? null : states[0];
     }
+
+    /// <inheritdoc />
+    public Task<List<Guid>> GetRoleIdsAsync(Guid userId, CancellationToken cancellationToken = default)
+        => dbContext.Roles
+            .AsNoTracking()
+            .Where(role => role.UserRoles.Any(assignment => assignment.UserId == userId))
+            .Select(role => role.Id)
+            .ToListAsync(cancellationToken);
 
     public async Task DeleteAsync(Guid id)
     {

@@ -159,6 +159,106 @@ public class UserUpdateConcurrencyTests(App app) : SessionRevocationTestsBase(ap
         await AssertRefusedAsync(await memberSave, target.Id, Pick(roles, "A"), ErrorCodes.ReferencedRecordNotFound);
     }
 
+    /// <summary>
+    /// Verifies that a role the account holds, deleted while the save waited, counts as a change to its roles; a
+    /// save that still names it is told so instead.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "A", "concurrentModification")]
+    [InlineData(false, "AB", "referencedRecordNotFound")]
+    [InlineData(true, "A", "concurrentModification")]
+    [InlineData(true, "AB", "referencedRecordNotFound")]
+    public async Task A_Held_Role_Deleted_While_The_Save_Waited_Refuses_It(bool platformScope, string requested, string code)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var (tenantId, administrator) = await ArrangeTenantAsync();
+        var roles = await RolesAsync(() => platformScope ? CreatePlatformRoleAsync() : CreateTenantRoleAsync(tenantId));
+        var target = platformScope
+            ? await CreatePlatformAccountAsync(Pick(roles, "AB"))
+            : await CreateTenantUserAsync(tenantId, Pick(roles, "AB"));
+        var deletedRoleId = Pick(roles, "B").Single();
+        await SetPlatformAdminAuthTokenAsync();
+
+        await using var transaction = await DbContext.Database.BeginTransactionAsync(cancellationToken);
+        await Service<ITenantLock>().AcquireAsync([tenantId], cancellationToken);
+        await LockAccountAsync(target.Id);
+        var save = SaveAsync(platformScope ? Client : administrator, target.Id, isActive: false, Pick(roles, requested));
+        await WaitUntilBlockedByThisTestAsync(save);
+        // Deleting a role leaves its assignments behind, which a save through this test's context would not.
+        await DbContext.Roles.AcrossAllTenants()
+            .Where(role => role.Id == deletedRoleId)
+            .ExecuteUpdateAsync(set => set.SetProperty(role => role.IsDeleted, true), cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        await AssertRefusedAsync(await save, target.Id, Pick(roles, "AB"), new ErrorCode(code));
+    }
+
+    /// <summary>
+    /// Verifies that a save is refused whole when somebody else activated or deactivated the account while it
+    /// waited, whether or not it asked for a change of that itself.
+    /// </summary>
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    public async Task A_Save_Overlapping_A_Change_Of_The_Active_State_Is_Refused_Whole(bool platformScope, bool wasActive, bool requested)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var (tenantId, administrator) = await ArrangeTenantAsync();
+        var roles = await RolesAsync(() => platformScope ? CreatePlatformRoleAsync() : CreateTenantRoleAsync(tenantId));
+        var target = platformScope
+            ? await CreatePlatformAccountAsync(Pick(roles, "A"))
+            : await CreateTenantUserAsync(tenantId, Pick(roles, "A"));
+        await SetPlatformAdminAuthTokenAsync();
+        await SetActiveAsync(target.Id, wasActive);
+
+        // Only the account's row is held: activating an account locks no tenant.
+        await using var transaction = await DbContext.Database.BeginTransactionAsync(cancellationToken);
+        await SetActiveAsync(target.Id, !wasActive);
+        var save = SaveAsync(platformScope ? Client : administrator, target.Id, requested, Pick(roles, "AB"));
+        await WaitUntilBlockedByThisTestAsync(save);
+        await transaction.CommitAsync(cancellationToken);
+
+        var (response, problem) = await save;
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        problem.Errors.First().Code.Should().Be(ErrorCodes.ConcurrentModification.Value);
+        var stored = await DbContext.Users.AsNoTracking().SingleAsync(user => user.Id == target.Id, cancellationToken);
+        stored.IsActive.Should().Be(!wasActive, "the change that committed first stands");
+        stored.FirstName.Should().NotBe("Renamed", "a refused save stores nothing");
+        (await RoleIdsOfAsync(target.Id)).Should().BeEquivalentTo(Pick(roles, "A"));
+    }
+
+    /// <summary>
+    /// Verifies that a name somebody else changed while the save waited survives a save that left it alone, and is
+    /// what the save answers with.
+    /// </summary>
+    [Fact]
+    public async Task A_Save_Answers_With_The_Profile_That_Is_Stored()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var (tenantId, administrator) = await ArrangeTenantAsync();
+        var roles = await RolesAsync(() => CreateTenantRoleAsync(tenantId));
+        var target = await CreateTenantUserAsync(tenantId, Pick(roles, "A"));
+
+        await using var transaction = await DbContext.Database.BeginTransactionAsync(cancellationToken);
+        await DbContext.Users
+            .Where(user => user.Id == target.Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(user => user.LastName, "Meanwhile"), cancellationToken);
+        var save = administrator.PUTAsync<UserUpdateEndpoint, UserUpdateRequest, UserUpdateResponse>(
+            new() { Id = target.Id, FirstName = "Renamed", LastName = target.LastName, IsActive = true, Roles = [.. Pick(roles, "A")] });
+        await WaitUntilBlockedByThisTestAsync(save);
+        await transaction.CommitAsync(cancellationToken);
+
+        var (response, updated) = await save;
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var stored = await DbContext.Users.AsNoTracking().SingleAsync(user => user.Id == target.Id, cancellationToken);
+        (stored.FirstName, stored.LastName).Should().Be(("Renamed", "Meanwhile"));
+        (updated.FirstName, updated.LastName).Should().Be(("Renamed", "Meanwhile"));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -269,6 +369,11 @@ public class UserUpdateConcurrencyTests(App app) : SessionRevocationTestsBase(ap
     private static Task<TestResult<ProblemDetails>> SaveAsync(HttpClient client, Guid userId, bool isActive, params Guid[] roleIds)
         => client.PUTAsync<UserUpdateEndpoint, UserUpdateRequest, ProblemDetails>(
             new() { Id = userId, FirstName = "Renamed", IsActive = isActive, Roles = [.. roleIds] });
+
+    private async Task SetActiveAsync(Guid userId, bool isActive)
+        => await DbContext.Users
+            .Where(user => user.Id == userId)
+            .ExecuteUpdateAsync(set => set.SetProperty(user => user.IsActive, isActive), TestContext.Current.CancellationToken);
 
     /// <summary>Locks the account's row in the test's transaction, failing at once when somebody else holds it.</summary>
     private async Task LockAccountAsync(Guid userId)
