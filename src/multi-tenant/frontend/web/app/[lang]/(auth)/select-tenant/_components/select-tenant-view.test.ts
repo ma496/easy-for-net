@@ -9,9 +9,9 @@ import { describe, expect, it } from 'vitest'
  * address, and is told plainly when there are none - or when this installation gives tenants no
  * address at all - rather than shown an empty list.
  *
- * The chain runs across two files and there is no browser here to render either of them in, so it is
- * read from the sources. What has to hold is that the guard sends such a caller here at all, that the
- * screen links rather than switches, and that the screen's own messages are defined in every locale. A
+ * That such a caller is sent here at all is pinned by `lib/utils/screen-access.test.ts`. There is no
+ * browser here to render the screen in, so the rest is read from the sources. What has to hold is that
+ * the screen links rather than switches, and that its own messages are defined in every locale. A
  * message missing from one locale would show a raw key to the person reading it while every other test
  * stayed green.
  */
@@ -21,9 +21,6 @@ const webDirectory = fileURLToPath(new URL('../../../../../', import.meta.url))
 
 /** Where the backend ships its localization resource files. */
 const resourcesDirectory = fileURLToPath(new URL('../../../../../../../backend/Source/Features/Localization/Core/Resources', import.meta.url))
-
-/** The root guard that decides where a caller with no usable tenant lands. */
-const guardSource = readFileSync(join(webDirectory, 'App.tsx'), 'utf8')
 
 /** The list itself. */
 const listSource = readFileSync(join(webDirectory, 'app/[lang]/(auth)/select-tenant/_components/select-tenant-view.tsx'), 'utf8')
@@ -60,15 +57,9 @@ const listKeys = [
 
 describe('the tenant picker', () => {
   it('reads the files the chain runs through, so a moved one cannot pass this by being absent', () => {
-    expect(guardSource).toContain('isWithoutUsableTenant')
     expect(listSource).toContain('SelectTenantView')
     expect(signinSource).toContain('SigninForm')
     expect([...messages.keys()].length).toBeGreaterThanOrEqual(1)
-  })
-
-  it('is where the guard sends a caller whose session names no tenant', () => {
-    expect(guardSource, 'the one place this is decided, rather than each screen guessing').toContain('isWithoutUsableTenant(authState.user)')
-    expect(guardSource).toContain("go('/select-tenant')")
   })
 
   it('is not a landing at sign-in, where the host has already named the tenant', () => {

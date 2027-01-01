@@ -333,6 +333,7 @@ To offer only some options in a lazy select, pass `filters`: see the `ui-compone
   `ui-component` skill — not in the route's `_components/`.
 - Register list/create/update routes in `auth-urls.ts` (through the `admin(...)` helper, which adds
   `Admin.Access`), `nav-items.ts` and `searchable-items.ts` — see `frontend-page`.
+  `screen-declarations.test.ts` fails when they disagree.
 - The web gating only hides what the API would refuse; every endpoint behind the screens checks its
   own permission — see `permissions`.
 - `pnpm lint`, `pnpm exec tsc --noEmit`, `pnpm test` and `pnpm build` before calling it done.

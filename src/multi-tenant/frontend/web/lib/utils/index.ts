@@ -9,15 +9,8 @@ export { getErrorDigest } from './error-digest'
 export { holdDocumentTitle } from './hold-document-title'
 export { type RowAction, runRowAction } from './row-action'
 export { type BulkResult, type SkippedGroup, groupSkipped, showBulkResult } from './bulk-result'
-export {
-  isTenantScopedPath,
-  isActiveTenantStale,
-  isWithoutUsableTenant,
-  isPlatformAccessiblePath,
-  isPlatformWithoutTenant,
-  isPathAvailable,
-  resolvePlatformLanding,
-} from './tenant-routing'
+export { isPlatformWithoutTenant, resolvePlatformLanding } from './tenant-routing'
+export { canOpenScreen, screenRedirect } from './screen-access'
 export { planMegabytesToBytes, effectiveMaxUploadBytes, formatMegabytes } from './upload-limit'
 export { notificationVariables } from './notification-variables'
 export { formatRelativeTime } from './relative-time'

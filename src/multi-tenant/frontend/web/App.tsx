@@ -3,18 +3,17 @@ import { PropsWithChildren, useContext, useEffect, useState } from 'react'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { toggleRTL, toggleTheme, setDarkMode, setUserInfo } from '@/store/slices'
 import { AppLoading, ServiceUnavailableView, TranslationContext } from '@/components/layouts'
-import { i18nConfig, Locale } from '@/i18n'
+import { localeFromPathname, withLocale, withoutLocale } from '@/i18n'
 import { useLazyGetUserInfoQuery } from './store/api/identity'
-import { isAllowed, isPathAvailable, isTenantScopedPath, isUnmatchedRouteSegment, isWithoutUsableTenant, resolvePlatformLanding } from './lib/utils'
+import { isUnmatchedRouteSegment, screenRedirect } from './lib/utils'
 import { usePathname, useRouter, useSelectedLayoutSegment } from 'next/navigation'
-import { getMatchedAuthUrl } from './auth-urls'
 import { CookieConsentDialog } from '@/components/custom'
 import { useCookieConsent } from '@/hooks'
 import defaultThemeConfig from '@/theme.config'
 
 /**
- * Interactive client-side root component that loads the authenticated user, applies the persisted theme and direction, keeps the caller off screens they may not open - whether for want of a
- * permission or of a usable tenant - and conditionally renders the cookie consent dialog.
+ * Interactive client-side root component that loads the authenticated user, applies the persisted theme and direction, keeps the caller off screens they may not open
+ * (`screenRedirect`) and conditionally renders the cookie consent dialog.
  */
 function App({ children }: PropsWithChildren) {
   const themeConfig = useAppSelector((state) => state.theme)
@@ -52,49 +51,15 @@ function App({ children }: PropsWithChildren) {
     if (!isUserInfoSettled) return
     if (isUnmatchedPath) return
 
-    if (!authState.isAuthenticated || !authState.user) return
+    // Decided on the path without its locale segment, which is put back on the destination, so a redirect never drops the user out of the language they are reading the app in.
+    const destination = screenRedirect(authState, withoutLocale(pathname))
+    if (destination === null) return
 
-    const pathSegment = pathname.split('/')[1]
-    const lang = i18nConfig.locales.includes(pathSegment as Locale) ? pathSegment : i18nConfig.defaultLocale
-    const pathToCheck = i18nConfig.locales.includes(pathSegment as Locale) ? pathname.replace(`/${lang}`, '') || '/' : pathname
-    // Every redirect below is decided on the locale-stripped path and put back behind the locale segment here, so a guard never drops the user out of the language they are reading the app in.
-    const localized = (target: string) => (lang === i18nConfig.defaultLocale ? target : `/${lang}${target}`)
     // Typed routes cannot know a path that is only composed once the locale segment is put back, so
     // the resolved href is passed untyped - the escape hatch `useLocalizedRouter` uses for the same reason.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const go = (target: string) => router.replace(localized(target) as any)
-
-    // A platform administrator acting in no tenant needs none: users, roles and notifications answer about the platform's own, and the tenants screens and the dashboard read no tenant data, so the
-    // lack of a selection never sends them to the tenant picker (`/select-tenant`). Only a screen that genuinely needs a tenant - one not listed in tenant-routing - lands them on the dashboard instead. A tenant
-    // of theirs is another address, which the user menu links to.
-    const platformLanding = resolvePlatformLanding(authState.user)
-    if (platformLanding && !isPathAvailable(authState.user, pathToCheck)) {
-      go(platformLanding)
-      return
-    }
-
-    // Opening a screen that only means anything inside a tenant while the session names none - because the tenant it was working in was suspended, deleted or left, and the last renewal dropped it -
-    // lands on the tenant picker (`/select-tenant`), which links to the tenants still theirs at their own addresses, instead of a tenant-scoped screen with no tenant behind it. The renewal re-reads the account
-    // info, which is how the state below comes to be seen at all. Account self-service, the platform tenancy screens, /unauthorized and the public routes are not tenant-scoped, so they stay
-    // reachable throughout.
-    if (isTenantScopedPath(pathToCheck) && !platformLanding && isWithoutUsableTenant(authState.user)) {
-      go('/select-tenant')
-      return
-    }
-
-    // A screen belonging to the other scope is not a refusal but a wrong turn, so it lands on the dashboard rather than on /unauthorized: the permissions the platform's own screens declare are
-    // platform-scoped and a tenant session never carries them, so a caller acting in a tenant is not short of a grant anybody could give them; a link that opened the other scope's
-    // screen is answered with the dashboard of the scope this host gives.
-    if (!platformLanding && !isPathAvailable(authState.user, pathToCheck)) {
-      go('/')
-      return
-    }
-
-    const matchedUrl = getMatchedAuthUrl(pathToCheck)
-    if (matchedUrl?.permissions && matchedUrl.permissions.length > 0 && !isAllowed(authState, matchedUrl.permissions)) {
-      go('/unauthorized')
-    }
-  }, [pathname, authState, isUserInfoSettled, isServiceUnavailable, isUnmatchedPath, router, dispatch])
+    router.replace(withLocale(destination, localeFromPathname(pathname)) as any)
+  }, [pathname, authState, isUserInfoSettled, isServiceUnavailable, isUnmatchedPath, router])
 
   useEffect(() => {
     dispatch(toggleTheme(localStorage.getItem('theme') || defaultThemeConfig.theme))

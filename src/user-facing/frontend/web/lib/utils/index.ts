@@ -2,6 +2,7 @@ export { cn, setLocalStorageValue, getLocalStorageValue, shortName, isTranslatio
 export { toast, successToast, errorToast, sweetAlert, successAlert, errorAlert, warningAlert, infoAlert, confirmAlert, confirmDeleteAlert } from './notification'
 export { type ExportFormat, exportData } from './export'
 export { type AuthState, isAllowed, canUploadFile, hasAuthCookie } from './authentication-and-authorization'
+export { canOpenScreen, decideGuardRedirect } from './screen-access'
 export { constants } from './constants'
 export { type ApiError, type ValidationError, getApiErrorMessages, getErrorCode, getErrorReason, getRetryAfterSeconds } from './api-error-helpers'
 export { apiErrorAlert } from './api-error-alert'

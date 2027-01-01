@@ -1,14 +1,11 @@
 import { GetUserInfoResponse } from '@/store/api/identity'
 import { anonymousUrls } from '@/auth-urls'
 
-/** The platform-tier tenancy screens, which a platform account works with while acting in no tenant at all. */
-const platformScopedPathPrefix = '/tenants'
-
 /**
- * The screens that are not tenant-scoped: the account's own profile and password, the tenant picker,
- * the anonymous screens (which have no session to take a tenant from) and the platform tenancy screens.
+ * The screens that are not tenant-scoped: the account's own profile and password, the tenant picker
+ * and the anonymous screens (which have no session to take a tenant from).
  */
-const tenantFreePathPrefixes = ['/profile', '/change-password', '/select-tenant', ...anonymousUrls, platformScopedPathPrefix]
+const tenantFreePathPrefixes = ['/profile', '/change-password', '/select-tenant', ...anonymousUrls]
 
 /** Whether the path is the prefix itself or a path beneath it. */
 const matchesPrefix = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`)
@@ -20,12 +17,12 @@ const normalizePath = (pathname: string): string => {
 }
 
 /**
- * Returns true when the (locale-stripped) path names a screen that can only be
- * rendered while a tenant is active, so a caller without one must not be left on
- * it. Every screen qualifies, the dashboard included, except account
- * self-service (`/profile`, `/change-password`), the tenant picker, the
- * anonymous screens and the platform tenancy screens, which are gated by
- * platform permissions and stay reachable with no active tenant.
+ * Returns true when the (locale-stripped) path names a screen an ordinary account
+ * needs an active tenant for, so one without a tenant must not be left on it. Every
+ * screen qualifies, the dashboard and the tenancy screens included, except account
+ * self-service (`/profile`, `/change-password`), the tenant picker and the anonymous
+ * screens. A platform account acting in no tenant may open some of them all the same:
+ * see `isPlatformAccessiblePath`.
  */
 export const isTenantScopedPath = (pathname: string): boolean => {
   const path = normalizePath(pathname)
@@ -68,8 +65,8 @@ export const isActiveTenantStale = (user: GetUserInfoResponse | undefined): bool
 /**
  * Returns true when an ordinary account is signed in with no tenant it may still act in - the tenant
  * its session named was suspended, deleted or left it, so the last renewal dropped it, or the selection
- * it still carries has gone stale. Such a session can open no tenant-scoped screen on this host, so the
- * route guard sends it to the tenant picker (`/select-tenant`), which links to the tenants that are still its own (each
+ * it still carries has gone stale. Such a session can open no tenant-scoped screen on this host, so
+ * `screenRedirect` sends it to the tenant picker (`/select-tenant`), which links to the tenants that are still its own (each
  * at its own address) and says so plainly when there are none. It never signs the account out: losing
  * a tenant is a reason to point at another, not to end the session.
  *
@@ -102,7 +99,7 @@ const platformAccessiblePathPrefixes = [
   '/localization',
   '/settings',
   '/audit-log',
-  platformScopedPathPrefix,
+  '/tenants',
 ]
 
 /**
@@ -140,10 +137,10 @@ const platformOnlyPaths = ['/tenants']
 
 /**
  * The platform's own screens about one record, which a prefix cannot name because the record's id
- * comes before the screen: editing a tenant's entitlements is a platform act, not something a tenant
- * does to itself. `{id}` stands for exactly one path segment, as it does in `auth-urls.ts`.
+ * comes before the screen: editing a tenant or its entitlements is a platform act, not something a
+ * tenant does to itself. `{id}` stands for exactly one path segment, as it does in `auth-urls.ts`.
  */
-const platformOnlyPathPatterns = ['/tenants/{id}/features'].map(
+const platformOnlyPathPatterns = ['/tenants/{id}/features', '/tenants/{id}/update'].map(
   (pattern) => new RegExp(`^${pattern.replace(/\{[^}]+\}/g, '[^/]+')}(/|$)`),
 )
 
@@ -161,8 +158,8 @@ export const isPlatformOnlyPath = (pathname: string): boolean => {
 }
 
 /**
- * Returns true when the caller may open the screen at this path. Two scopes, two
- * ways to be in the wrong one:
+ * Returns false when the screen at this path is a wrong-scope one for the caller,
+ * whatever permissions they hold. Two scopes, two ways to be in the wrong one:
  *
  * - a platform account acting in no tenant cannot open a screen that needs one;
  * - anyone acting inside a tenant cannot open the platform's own screens, whose
@@ -170,9 +167,8 @@ export const isPlatformOnlyPath = (pathname: string): boolean => {
  *   session, however the caller's roles are granted.
  *
  * Neither is a caller short of a grant somebody could give them, so both are
- * answered with the dashboard rather than a refusal. Navigation and search use
- * this to leave out what would only redirect, and the route guard uses it to
- * land a caller who has followed a link into the wrong scope.
+ * answered with the dashboard rather than a refusal. This is one of the reasons
+ * `screenRedirect` weighs; ask that, or `canOpenScreen`, whether a screen opens.
  */
 export const isPathAvailable = (user: GetUserInfoResponse | undefined, pathname: string): boolean => {
   if (isPlatformWithoutTenant(user)) {

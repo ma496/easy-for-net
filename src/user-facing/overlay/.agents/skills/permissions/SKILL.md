@@ -94,9 +94,11 @@ constant there too.
   (`fallbackPermissions`). The signed-in visitor's own screens are `{ url: accountPath('/…') }` with
   no permission. `proxy.ts` only forces sign-in for `/admin` and `/account` (`isAuthRequired`);
   `AuthGuard` in the admin and account layouts sends a signed-in caller lacking the permissions to
-  `/unauthorized` (`decideGuardRedirect`). The public site (`app/[lang]/(site)`) is never gated.
-- The sidebar, global search and breadcrumbs hide entries whose `authUrls` permissions the caller
-  lacks, so an entry with no `authUrls` match shows to everyone in the admin area.
+  `/unauthorized` (`decideGuardRedirect` in `lib/utils/screen-access.ts`). The public site
+  (`app/[lang]/(site)`) is never gated.
+- The sidebar and global search list only the screens `canOpenScreen` (`@/lib/utils`) allows, and the
+  breadcrumbs link only to those. It follows the guard's rule, so an admin entry with no `authUrls`
+  match still needs `Admin.Access`.
 - **In-page checks:** `const canDelete = isAllowed(authState, [Allow.Invoice_Delete])` with
   `authState = useAppSelector((state) => state.auth)` and `isAllowed` from `@/lib/utils`. Wrap the
   button/link in `{canDelete && …}`. `isAllowed` requires **all** listed permissions. Links into the

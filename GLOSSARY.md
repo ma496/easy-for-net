@@ -28,6 +28,14 @@ _Avoid_: Login, token
 The tenant a **Session** works in now, if any.
 _Avoid_: Active tenant, current tenant
 
+**Acting scope**:
+Where a **Session** is working: inside its **Acting tenant**, or on the platform in none. It is the session's, not the account's: a platform account can work in either.
+_Avoid_: Mode
+
+**Wrong-scope screen**:
+A screen that the session's **Acting scope** cannot use, whatever permissions the account holds. Opening one is a wrong turn, not a refusal.
+_Avoid_: Forbidden screen, unauthorized screen
+
 **Recorded tenant**:
 The tenant a **Session** was established for, and returns to on **Renewal** if the account may act there again. It differs from the **Acting tenant** only while the account may not act there.
 _Avoid_: Session tenant

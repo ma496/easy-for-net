@@ -1,12 +1,11 @@
 'use client'
 
 import { NavItem, NavItemGroup, navItems } from '@/nav-items'
-import { authUrls } from '@/auth-urls'
 import { LocalizedLink as Link } from './localized-link'
 import { usePathname } from 'next/navigation'
 import { humanizeKey, useTranslation, withoutLocale } from '@/i18n'
 import { useAppSelector } from '@/store/hooks'
-import { AuthState, cn, isAllowed, isPathAvailable } from '@/lib/utils'
+import { canOpenScreen, cn } from '@/lib/utils'
 import { ChevronRight } from 'lucide-react'
 
 /**
@@ -42,23 +41,6 @@ const findActivePathItems = (items: (NavItem | NavItemGroup)[], pathname: string
   return result
 }
 
-/**
- * Returns true when the user may actually open the screen a breadcrumb entry points at: the permissions the route is
- * guarded with in `auth-urls` are granted, and the screen is one they can use with the tenant they are acting in.
- * This is the same pair of checks the sidebar filters its entries with, so a trail never offers a link that would only
- * land on /unauthorized or bounce the user somewhere else. An item with no url is no screen, so it is never opened.
- */
-const canOpen = (item: NavItem, authState: AuthState): item is NavItem & { url: string } => {
-  if (item.url === undefined) {
-    return false
-  }
-  const authUrl = authUrls.find((url) => url.url === item.url)
-  if (authUrl?.permissions && !isAllowed(authState, authUrl.permissions)) {
-    return false
-  }
-  return isPathAvailable(authState.user, item.url)
-}
-
 /** Props for the Breadcrumbs component, accepting optional extra styling on the list element. */
 interface BreadcrumbsProps {
   className?: string
@@ -66,7 +48,7 @@ interface BreadcrumbsProps {
 
 /**
  * Breadcrumbs renders the navigation trail for the current path, using a localized link to "/" as the home entry and translating each segment's title from the nav-items configuration.
- * An ancestor the user may not open is rendered as plain text, the same way the current page is, rather than as a link.
+ * An ancestor the user may not open is rendered as plain text, the same way the current page is, rather than as a link, and so is a heading with no address.
  * It is a client component that reads the current pathname with usePathname.
  */
 export function Breadcrumbs({ className }: BreadcrumbsProps) {
@@ -87,7 +69,7 @@ export function Breadcrumbs({ className }: BreadcrumbsProps) {
       {activePathItems.map((item, index) => (
         <li key={item.url ?? item.title} className="flex min-w-0 items-center gap-1.5">
           <ChevronRight size={14} className="shrink-0 text-subtle-foreground rtl:rotate-180" />
-          {index === activePathItems.length - 1 || !canOpen(item, authState) ? (
+          {index === activePathItems.length - 1 || item.url === undefined || !canOpenScreen(authState, item.url) ? (
             <span className={cn('truncate', index === activePathItems.length - 1 && 'font-medium text-foreground')}>{t(item.title) || humanizeKey(item.title)}</span>
           ) : (
             /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
