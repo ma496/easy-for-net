@@ -31,18 +31,17 @@
  *   name why there was no app to open.
  *
  * PostgreSQL and Redis must already answer (the probes verify uses); this starts no containers.
- * When an API from this checkout is already running (the developer's `pnpm dev`), its build output
- * is locked on Windows, so this stack's API is built into `.agent-runs/stack-api-bin/` and run from
- * there — the current code, never the other API's older build. One `up` runs at a time per
+ * The API is started, waited for and stopped by lib/local-api.mjs. While another API of this app is
+ * running (the developer's `pnpm dev`), it is built into the app's separate folder and run from
+ * there: the current code, never the other API's older build. One `up` runs at a time per
  * checkout (`.agent-runs/stack.lock`); a second waits and then reuses the first one's stack.
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { join } from "node:path";
-import { apiBinDir, listProcesses, matchApiProcesses, recordedApiAlive } from "./lib/api-process.mjs";
-import { backendFingerprint, freshnessVerdict, readApiRecord, writeApiRecord } from "./lib/api-freshness.mjs";
-import { apiAdoptionVerdict } from "./lib/api-identity.mjs";
+import { recordedApiAlive } from "./lib/api-process.mjs";
+import { backendFingerprint, freshnessVerdict, readApiRecord } from "./lib/api-freshness.mjs";
 import { ensureDependencies, taskDependencies } from "./lib/dependencies.mjs";
 import { DEV_PORTS, isPortFree, nextFreePort, readDevPorts, readWebSettings, webOriginOverrides } from "./lib/dev-ports.mjs";
 import {
@@ -60,7 +59,7 @@ import {
   webAnswered,
   webEnv,
 } from "./lib/dev-stack.mjs";
-import { STOP_SECONDS, recordedApi, stopRecorded } from "./lib/local-api.mjs";
+import { STOP_SECONDS, WAIT_SECONDS, recordedApi, startApi, stopRecorded, waitForApi } from "./lib/local-api.mjs";
 import { screenshotDir } from "./lib/mcp-connections.mjs";
 import { isAlive, runSync, scriptArgs, spawnPortable } from "./lib/proc.mjs";
 import { APPS, REPO_ROOT, appArg, config, positiveInt, selectApp } from "./lib/project-config.mjs";
@@ -70,7 +69,6 @@ const command = args.find((a) => !a.startsWith("--") && a !== appArg(args)) ?? "
 const RECORD = join(REPO_ROOT, STACK_RECORD);
 const FAILURE = join(REPO_ROOT, STACK_FAILURE);
 const RUNS = join(REPO_ROOT, ".agent-runs");
-const API_WAIT_SECONDS = 300;
 const WEB_WAIT_SECONDS = 300;
 const MAX_MINUTES = positiveInt(process.env.AGENT_STACK_MAX_MINUTES, DEFAULT_STACK_MAX_MINUTES, "AGENT_STACK_MAX_MINUTES");
 const MAX_STOP_SECONDS = positiveInt(process.env.AGENT_STACK_STOP_SECONDS, STOP_SECONDS, "AGENT_STACK_STOP_SECONDS");
@@ -104,7 +102,7 @@ switch (command) {
 async function up() {
   mkdirSync(RUNS, { recursive: true });
   const lockPath = join(REPO_ROOT, STACK_LOCK);
-  const deadline = Date.now() + (API_WAIT_SECONDS + WEB_WAIT_SECONDS + 120) * 1000;
+  const deadline = Date.now() + (WAIT_SECONDS + WEB_WAIT_SECONDS + 120) * 1000;
   for (let said = false; ; ) {
     try {
       writeFileSync(lockPath, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }), { flag: "wx" });
@@ -170,26 +168,14 @@ async function upLocked() {
   const record = { app: app.name, repoRoot, ports, pids: {}, urls, logs: {}, startedAt: new Date().toISOString() };
   const save = () => writeFileSync(RECORD, `${JSON.stringify(record, null, 2)}\n`);
 
-  // A running API of this checkout (a developer's `pnpm dev`) holds its bin/ on Windows, so a
-  // build there fails — and starting on that build would show the reviewers the backend as it was
-  // before the latest change. So the stack's API is then built into a folder of its own and run
-  // from there: the current code, with the developer's API left alone.
-  const binLocked = (() => {
-    try {
-      return matchApiProcesses(listProcesses(), apiBinDir(REPO_ROOT, app)).length > 0;
-    } catch {
-      return false;
-    }
-  })();
-  const apiEnv = {
-    PORT: String(ports.api),
-    ...webOriginOverrides(readWebSettings({ root: REPO_ROOT, backend: app.backend }), ports.proxy),
-  };
-  if (binLocked) {
-    say("an API of this checkout is already running, so this stack's API is built into a folder of its own.");
-    await startSeparateApi(record, app, apiEnv);
-  } else {
-    start(record, "api", "node", [join(REPO_ROOT, "scripts", "serve-api.mjs"), "--app", app.name], { cwd: REPO_ROOT, env: apiEnv });
+  // Never adopted from a developer: this stack's API has to trust this proxy's origins.
+  const logPath = join(RUNS, `stack-${ports.proxy}-api.log`);
+  const env = webOriginOverrides(readWebSettings({ root: REPO_ROOT, backend: app.backend }), ports.proxy);
+  try {
+    record.pids.api = (await startApi(REPO_ROOT, { app, port: ports.api, env, logPath, log: say })).pid;
+    record.logs.api = logPath;
+  } catch (err) {
+    failUp(`the API could not be started: ${err.message}.`);
   }
   start(record, "proxy", "node", [join(REPO_ROOT, "scripts", "dev-proxy.mjs"), "--port", String(ports.proxy), "--api", String(ports.api), "--web", String(ports.web)], {
     cwd: REPO_ROOT,
@@ -197,7 +183,7 @@ async function upLocked() {
   save();
 
   say(`waiting for the API on :${ports.api}…`);
-  const api = await waitForApi(ports.api, repoRoot, () => isAlive(record.pids.api));
+  const api = await waitForApi(REPO_ROOT, { app, port: ports.api, pid: record.pids.api });
   if (!api.ok) await failStarted(record, `the API did not come up: ${api.reason}`, "api");
 
   if (!existsSync(join(REPO_ROOT, app.web, "node_modules"))) {
@@ -270,71 +256,6 @@ function start(record, name, cmd, cmdArgs, { cwd, env = {} }) {
   child.unref();
   record.pids[name] = child.pid;
   record.logs[name] = logPath;
-}
-
-/**
- * Build the API into `.agent-runs/stack-api-bin/` and run it from there, for when the usual bin/
- * is held by another running API of this checkout. The build shares obj/ (which a running API
- * does not lock) and writes its output elsewhere; the host runs with the project folder as its
- * working directory, so its content root, settings and uploads are the ones `dotnet run` uses.
- */
-async function startSeparateApi(record, app, env) {
-  const source = join(REPO_ROOT, app.backend, "Source");
-  const project = readdirSync(source).find((f) => f.endsWith(".csproj"));
-  if (!project) failUp(`no project file in ${source}.`);
-  const out = join(RUNS, "stack-api-bin");
-  const logPath = join(RUNS, `stack-${record.ports.proxy}-api.log`);
-  // Taken before the build, as serve-api.mjs does: an edit made while it builds reads as stale.
-  const fingerprint = backendFingerprint(REPO_ROOT, app);
-  say("building the API…");
-  const build = runSync("dotnet", ["build", join(source, project), "-o", out, "--nologo", "-v", "quiet"], {
-    cwd: REPO_ROOT,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  writeFileSync(logPath, `${build.stdout ?? ""}${build.stderr ?? ""}`);
-  record.logs.api = logPath;
-  if (build.status !== 0) await failStarted(record, "the API did not build", "api");
-  const log = openSync(logPath, "a");
-  // dotnet is a real executable everywhere, so it is started directly and its pid is the host's.
-  const child = spawn("dotnet", [join(out, project.replace(/\.csproj$/, ".dll")), "--urls", `http://localhost:${env.PORT}`], {
-    cwd: source,
-    detached: true,
-    windowsHide: true,
-    stdio: ["ignore", log, log],
-    env: { ...process.env, EFN_APP: record.app, ASPNETCORE_ENVIRONMENT: process.env.ASPNETCORE_ENVIRONMENT || "Development", ...env },
-  });
-  child.unref();
-  record.pids.api = child.pid;
-  // serve-api.mjs records the API it starts; this one is started directly, so it is recorded here.
-  writeApiRecord(REPO_ROOT, {
-    pid: child.pid,
-    port: Number(env.PORT),
-    app: app.name,
-    repoRoot: realpathSync(REPO_ROOT),
-    watch: false,
-    fingerprint,
-    startedAt: new Date().toISOString(),
-  });
-}
-
-/** Wait for /health to answer as this checkout, for as long as the API process lives. */
-async function waitForApi(port, repoRoot, alive) {
-  const deadline = Date.now() + API_WAIT_SECONDS * 1000;
-  while (Date.now() < deadline) {
-    if (!alive()) return { ok: false, reason: "its process exited" };
-    try {
-      const res = await fetch(`http://localhost:${port}/health`, { signal: AbortSignal.timeout(2000) });
-      if (res.ok) {
-        const verdict = apiAdoptionVerdict(await res.json().catch(() => null), repoRoot);
-        return verdict.adopt ? { ok: true } : { ok: false, reason: `something else answered on :${port} — ${verdict.reason}` };
-      }
-    } catch {
-      // Not listening yet.
-    }
-    await sleep(2000);
-  }
-  return { ok: false, reason: `no answer within ${API_WAIT_SECONDS} seconds` };
 }
 
 /**

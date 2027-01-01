@@ -75,10 +75,10 @@ describe("stack down stops only what the stack started", { concurrency: 5 }, () 
     assert.equal(existsSync(join(c.root, `.agent-runs/api-${other.port}.json`)), true);
   });
 
-  test("an API run from the stack's own build folder is stopped", async (t) => {
+  test("an API run from an app's separate build folder is stopped", async (t) => {
     const c = await scriptCheckout(t);
-    c.write(".agent-runs/stack-api-bin/Backend.dll", IDLE);
-    const api = await c.spawnNode([join(c.root, ".agent-runs/stack-api-bin/Backend.dll"), "--urls", "http://localhost:1"]);
+    c.write(".agent-runs/api-bin/beta/Backend.dll", IDLE);
+    const api = await c.spawnNode([join(c.root, ".agent-runs/api-bin/beta/Backend.dll"), "--urls", "http://localhost:1"]);
     c.recordStack("beta", { api }, { api: 1 });
     const { code, output } = await c.stack(["down"]);
     assert.equal(code, 0, output);
@@ -102,9 +102,9 @@ describe("stack down stops only what the stack started", { concurrency: 5 }, () 
   // Windows ends a process outright, so nothing there can outlive being told to stop.
   test("a process that does not stop is named and stays recorded, and both commands fail", { skip: IS_WINDOWS }, async (t) => {
     const c = await scriptCheckout(t);
-    c.write(".agent-runs/stack-api-bin/Backend.dll", `process.on("SIGTERM", () => {}); ${IDLE}`);
+    c.write(".agent-runs/api-bin/beta/Backend.dll", `process.on("SIGTERM", () => {}); ${IDLE}`);
     const { pids, ports } = await startStackProcesses(c, "beta");
-    const api = await c.spawnNode([join(c.root, ".agent-runs/stack-api-bin/Backend.dll")]);
+    const api = await c.spawnNode([join(c.root, ".agent-runs/api-bin/beta/Backend.dll")]);
     c.recordStack("beta", { ...pids, api }, ports);
     const env = { AGENT_STACK_STOP_SECONDS: "1" };
     const down = await c.stack(["down"], env);
@@ -144,8 +144,8 @@ describe("stack down stops only what the stack started", { concurrency: 5 }, () 
   test("pnpm stop succeeds and counts the stack's processes once", async (t) => {
     const c = await scriptCheckout(t);
     const { pids, ports } = await startStackProcesses(c, "beta");
-    c.write(".agent-runs/stack-api-bin/Backend.dll", IDLE);
-    const api = await c.spawnNode([join(c.root, ".agent-runs/stack-api-bin/Backend.dll")]);
+    c.write(".agent-runs/api-bin/beta/Backend.dll", IDLE);
+    const api = await c.spawnNode([join(c.root, ".agent-runs/api-bin/beta/Backend.dll")]);
     c.recordStack("beta", { ...pids, api }, ports);
     const { code, output } = await c.run("scripts/stop-app.mjs");
     assert.equal(code, 0, output);

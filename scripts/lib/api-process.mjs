@@ -21,6 +21,14 @@ export function apiBinDir(repoRoot, app = { backend: join("src", "backend") }) {
   return join(repoRoot, app.backend, "Source", "bin");
 }
 
+/** Where the separate build folders of the apps' APIs are, relative to the checkout. */
+const SEPARATE_BIN = ".agent-runs/api-bin";
+
+/** The folder the API of `app` is built into and run from while a running one holds its `apiBinDir`. */
+export function separateBinDir(repoRoot, app) {
+  return join(repoRoot, SEPARATE_BIN, app.name);
+}
+
 /** Forward slashes, and lower case where the file system ignores case. */
 function normalize(path, windows) {
   const p = String(path ?? "").replace(/\\/g, "/");
@@ -81,8 +89,8 @@ export function matchWatchHosts(processes, sourceDir, { windows = IS_WINDOWS, se
 
 /**
  * Whether a listed process is one that recorded itself in `.agent-runs/api-<port>.json`: a
- * `serve-api.mjs` launcher of this checkout, or the API `stack.mjs` runs from
- * `.agent-runs/stack-api-bin/`. A record outlives a launcher that was killed outright, and the
+ * `serve-api.mjs` launcher of this checkout, or an API run from an app's separate build folder
+ * (`separateBinDir`). A record outlives a launcher that was killed outright, and the
  * system hands its pid to something else; a pid alone is never reason enough to stop a process.
  *
  * @param {{ pid: number, exe?: string, commandLine?: string } | undefined} p
@@ -94,11 +102,11 @@ export function isRecordedApiProcess(p, repoRoot, { windows = IS_WINDOWS } = {})
   const root = normalize(repoRoot, windows).replace(/\/+$/, "");
   if (!root) return false;
   const cmd = normalize(p.commandLine, windows);
-  if (cmd.includes(`${root}/.agent-runs/stack-api-bin/`)) return true;
+  const escaped = root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (new RegExp(`(?:^|[\\s"'])${escaped}/${SEPARATE_BIN.replaceAll(".", "\\.")}/`).test(cmd)) return true;
   // The launcher by this checkout's absolute path (local-api, `pnpm dev`), or by the relative one
   // used from the checkout (`node scripts/serve-api.mjs`, `pnpm serve:api`), as a whole argument.
   // An absolute path into another directory is someone else's.
-  const escaped = root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`(?:^|[\\s"'])(?:${escaped}/|\\./)?scripts/serve-api\\.mjs(?=$|["'\\s])`).test(cmd);
 }
 

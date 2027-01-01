@@ -22,7 +22,7 @@ import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { backendFingerprint, freshnessVerdict, readApiRecord, removeApiRecord } from "./api-freshness.mjs";
 import { apiAdoptionVerdict } from "./api-identity.mjs";
-import { isRecordedApiProcess, listProcesses, recordedApiAlive } from "./api-process.mjs";
+import { apiBinDir, isRecordedApiProcess, listProcesses, matchApiProcesses, recordedApiAlive, separateBinDir } from "./api-process.mjs";
 import { ensureDependencies, taskDependencies } from "./dependencies.mjs";
 import { isPortFree } from "./dev-ports.mjs";
 import { logTail } from "./dev-stack.mjs";
@@ -111,15 +111,20 @@ export async function findOrStartApi(repoRoot, { app, port, url: pinned, adoptOn
  * since a process still attached to its caller's console on Windows ends with it. The caller's
  * environment reaches it, `SERVICE_PREBUILT` included, with `env` on top.
  *
+ * While a running API holds the app's build output, a build there fails on Windows and changes files
+ * under that API elsewhere. This one is then built into the app's separate folder and run from it.
+ *
  * @param {string} repoRoot
- * @param {{ app: App, port: number, env?: Record<string, string>, logPath?: string }} options
+ * @param {{ app: App, port: number, env?: Record<string, string>, logPath?: string, log?: (message: string) => void }} options
  * @returns {Promise<{ pid: number, logPath: string }>}
  */
-export async function startApi(repoRoot, { app, port, env = {}, logPath = join(repoRoot, ".agent-runs", `api-${port}.log`) }) {
+export async function startApi(repoRoot, { app, port, env = {}, logPath = join(repoRoot, ".agent-runs", `api-${port}.log`), log = () => {} }) {
+  const buildTo = chooseBuildFolder(repoRoot, app);
+  if (buildTo) log(`a running API holds the build output of ${app.name}, so this one is built into ${buildTo}.`);
   mkdirSync(dirname(logPath), { recursive: true });
   const out = openSync(logPath, "w");
   try {
-    const child = spawn(process.execPath, [join(repoRoot, "scripts", "serve-api.mjs"), "--app", app.name], {
+    const child = spawn(process.execPath, [join(repoRoot, "scripts", "serve-api.mjs"), "--app", app.name, ...(buildTo ? ["--build-to", buildTo] : [])], {
       cwd: repoRoot,
       detached: true,
       windowsHide: true,
@@ -132,6 +137,27 @@ export async function startApi(repoRoot, { app, port, env = {}, logPath = join(r
   } finally {
     closeSync(out);
   }
+}
+
+/**
+ * The separate folder to build the API of `app` into, or null when its usual build output is free.
+ * Throws when both are held: a build would break one of the APIs running from them.
+ */
+function chooseBuildFolder(repoRoot, app) {
+  let processes;
+  try {
+    processes = listProcesses();
+  } catch {
+    return null; // Nothing says it is held, and a build that fails on it says so itself.
+  }
+  if (matchApiProcesses(processes, apiBinDir(repoRoot, app)).length === 0) return null;
+  const folder = separateBinDir(repoRoot, app);
+  const holders = matchApiProcesses(processes, folder);
+  if (holders.length > 0) {
+    throw new Error(`running APIs hold both its build output and ${folder} (pid ${holders.map((p) => p.pid).join(", ")}); stop one of them`);
+  }
+  // Ends in a slash so that a launcher still building there is found as a holder, like the API it will run.
+  return `${folder}/`;
 }
 
 /**
@@ -187,7 +213,7 @@ export async function stopApi(repoRoot, { app, port, waitSeconds = STOP_SECONDS 
 async function startAndWait(repoRoot, { app, port, waitSeconds, log }) {
   let started;
   try {
-    started = await startApi(repoRoot, { app, port });
+    started = await startApi(repoRoot, { app, port, log });
   } catch (err) {
     return { ok: false, portLost: false, reason: `the API of ${app.name} could not be started: ${err.message}.` };
   }

@@ -78,7 +78,8 @@ test("a recorded API is still this checkout's launcher, by its absolute path or 
   assert.equal(isRecordedApiProcess(p('"C:\\Program Files\\nodejs\\node.exe" D:\\Projects\\app\\scripts\\serve-api.mjs --watch'), "d:/projects/app", { windows: true }), true);
   assert.equal(isRecordedApiProcess(p("node scripts/serve-api.mjs"), "/repo", { windows: false }), true);
   assert.equal(isRecordedApiProcess(p("node ./scripts/serve-api.mjs"), "/repo", { windows: false }), true);
-  assert.equal(isRecordedApiProcess(p('dotnet "/repo/.agent-runs/stack-api-bin/Backend.dll" --urls http://localhost:5002'), "/repo", { windows: false }), true);
+  assert.equal(isRecordedApiProcess(p('dotnet "/repo/.agent-runs/api-bin/beta/Backend.dll" --urls http://localhost:5002'), "/repo", { windows: false }), true);
+  assert.equal(isRecordedApiProcess(p('dotnet "D:\\Projects\\app\\.agent-runs\\api-bin\\app\\Backend.dll" --urls http://localhost:5002'), "d:/projects/app", { windows: true }), true);
 });
 
 test("a pid since taken by something else, or another checkout's launcher, is not the recorded API", () => {
@@ -87,5 +88,6 @@ test("a pid since taken by something else, or another checkout's launcher, is no
   assert.equal(isRecordedApiProcess(p("node /other/scripts/serve-api.mjs"), "/repo", { windows: false }), false);
   assert.equal(isRecordedApiProcess(p("node /repo/scripts/serve-api.mjs.bak"), "/repo", { windows: false }), false);
   assert.equal(isRecordedApiProcess(p("dotnet /repo/src/backend/Source/bin/Debug/net10.0/Backend.dll"), "/repo", { windows: false }), false);
+  assert.equal(isRecordedApiProcess(p("dotnet /backup/repo/.agent-runs/api-bin/app/Backend.dll"), "/repo", { windows: false }), false);
   assert.equal(isRecordedApiProcess(undefined, "/repo", { windows: false }), false);
 });

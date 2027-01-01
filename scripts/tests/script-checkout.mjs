@@ -8,9 +8,9 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import { randomInt } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { listProcesses } from "../lib/api-process.mjs";
 import { isPortFree } from "../lib/dev-ports.mjs";
@@ -58,6 +58,42 @@ const server = createServer((_, res) => {
 setTimeout(() => server.listen(port, "localhost", () => console.log("listening")), existsSync("slow-start") ? 2000 : 0);
 // Never outlives a test run that was itself killed.
 setTimeout(() => process.exit(1), 120_000);
+`;
+
+/**
+ * `dotnet` for the real launcher: `build` and `run` compile \`Program.cs\` to an API that serves that source and says
+ * which file it runs from, and a dll is run as it stands. \`build-fails\` makes the build fail.
+ */
+const STUB_DOTNET = `#!/usr/bin/env node
+const { spawn } = require("node:child_process");
+const { existsSync, mkdirSync, readFileSync, writeFileSync } = require("node:fs");
+const { dirname, join } = require("node:path");
+const [verb, ...rest] = process.argv.slice(2);
+const after = (flag) => rest[rest.indexOf(flag) + 1];
+const root = join(__dirname, "..");
+function build(source, out) {
+  if (existsSync(join(root, "build-fails"))) {
+    console.error("Program.cs(1,1): error CS1002: ; expected");
+    process.exit(1);
+  }
+  mkdirSync(out, { recursive: true });
+  const text = JSON.stringify(readFileSync(join(source, "Program.cs"), "utf8"));
+  writeFileSync(join(out, "Backend.dll"), "const source = " + text + ", root = " + JSON.stringify(root) + ";(" + api + ")();");
+}
+function api() {
+  const port = Number(new URL(process.argv[process.argv.indexOf("--urls") + 1]).port);
+  require("node:fs").appendFileSync(root + ${JSON.stringify(`/${STUB_LOG}`)}, JSON.stringify({ app: process.env.EFN_APP, port, pid: process.pid }) + "\\n");
+  const body = { status: "ok", repoRoot: root, app: process.env.EFN_APP, source, from: __filename, cwd: process.cwd(), domain: process.env.Web__DefaultDomain };
+  require("node:http").createServer((_, res) => res.end(JSON.stringify(body))).listen(port, "localhost", () => console.log("listening"));
+  setTimeout(() => process.exit(1), 120_000);
+}
+if (verb === "build") build(dirname(rest[0]), after("-o"));
+else if (verb === "run") {
+  const source = after("--project");
+  const out = join(source, "bin/Debug");
+  if (!rest.includes("--no-build")) build(source, out);
+  spawn(process.execPath, [join(out, "Backend.dll"), "--urls", after("--urls")], { stdio: "inherit" }).on("exit", (code) => process.exit(code ?? 1));
+} else require(verb);
 `;
 
 /** The live check: says which app answered, and fails while \`fail-<app>\` exists. */
@@ -145,11 +181,13 @@ function cleanEnv() {
  * Make a checkout, committed on `main`, and remove it with everything it started when the test ends.
  *
  * @param {import("node:test").TestContext} t
- * @param {{ apps?: string[], checks?: object[] }} [options] `checks` replaces the one live check
+ * @param {{ apps?: string[], checks?: object[], launcher?: boolean }} [options] `checks` replaces the one live
+ *   check; `launcher` keeps the real `serve-api.mjs`, over a stub `dotnet` that Windows cannot start
  */
-export async function scriptCheckout(t, { apps = ["alpha", "beta"], checks } = {}) {
+export async function scriptCheckout(t, { apps = ["alpha", "beta"], checks, launcher = false } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "efn-scripts-")));
   const env = { ...cleanEnv(), LOCAL_API_WAIT_SECONDS: "20" };
+  if (launcher) env.PATH = `${join(root, "bin")}${delimiter}${env.PATH}`;
   const port = await freePort();
 
   const write = (path, text) => {
@@ -218,11 +256,17 @@ export async function scriptCheckout(t, { apps = ["alpha", "beta"], checks } = {
   });
 
   cpSync(join(REPO_ROOT, "scripts"), join(root, "scripts"), { recursive: true, filter: (from) => from !== join(REPO_ROOT, "scripts", "tests") });
-  write("scripts/serve-api.mjs", STUB_LAUNCHER);
+  if (launcher) {
+    write("bin/dotnet", STUB_DOTNET);
+    chmodSync(join(root, "bin/dotnet"), 0o755);
+    for (const app of apps) write(`${appEntry(app).backend}/Source/Backend.csproj`, "<Project />\n");
+  } else {
+    write("scripts/serve-api.mjs", STUB_LAUNCHER);
+  }
   write("live-check.mjs", LIVE_CHECK);
   write("gate.mjs", GATE);
   write("probe.mjs", PROBE);
-  write(".gitignore", ".agent-runs/\n");
+  write(".gitignore", ".agent-runs/\n**/Source/bin/\n");
   write("package.json", "{}\n");
   for (const app of apps) write(sourceOf(app), "// first\n");
   write(
