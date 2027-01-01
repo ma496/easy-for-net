@@ -9,6 +9,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { setDefaultAutoSelectFamilyAttemptTimeout } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -17,6 +18,14 @@ import { isPortFree } from "../lib/dev-ports.mjs";
 import { STACK_RECORD } from "../lib/dev-stack.mjs";
 import { IS_WINDOWS, descendantsOf, isAlive } from "../lib/proc.mjs";
 import { REPO_ROOT, config } from "../lib/project-config.mjs";
+
+/**
+ * How long a connection to one address of `localhost` may take before Node tries the next. The stubs
+ * listen on the first address only, where a real API listens on both, so Node's own limit (250 ms on some
+ * versions) fails a request on a machine that is merely busy.
+ */
+const ADDRESS_TIMEOUT_MS = 10_000;
+setDefaultAutoSelectFamilyAttemptTimeout(ADDRESS_TIMEOUT_MS);
 
 /** Every stub API that started, one JSON line each: what the clean-up stops and `running()` reads. */
 const STUB_LOG = ".agent-runs/stubs.jsonl";
@@ -208,6 +217,7 @@ function cleanEnv() {
 export async function scriptCheckout(t, { apps = ["alpha", "beta"], checks, launcher = false } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "efn-scripts-")));
   const env = { ...cleanEnv(), LOCAL_API_WAIT_SECONDS: "20" };
+  env.NODE_OPTIONS = `${env.NODE_OPTIONS ?? ""} --network-family-autoselection-attempt-timeout=${ADDRESS_TIMEOUT_MS}`.trim();
   if (launcher) env.PATH = `${join(root, "bin")}${delimiter}${env.PATH}`;
   const port = await freePort();
 
