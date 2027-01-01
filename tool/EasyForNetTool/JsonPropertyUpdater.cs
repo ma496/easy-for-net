@@ -15,7 +15,7 @@ public static class JsonPropertyUpdater
     /// </summary>
     /// <param name="filePath">The path to the JSON file.</param>
     /// <param name="propertyPath">Dot-separated path to the property (e.g., "ConnectionStrings.DefaultConnection").</param>
-    /// <param name="value">The new value to set (auto-detected as bool, number, null, or string).</param>
+    /// <param name="value">The new value, always written as a JSON string.</param>
     public static async Task UpdateJsonPropertyAsync(string filePath, string propertyPath, string value)
     {
         if (!File.Exists(filePath))
@@ -26,7 +26,7 @@ public static class JsonPropertyUpdater
         if (!IsPropertyExist(json, propertyPath))
             return;
 
-        SetProperty(json, propertyPath, ConvertValue(value));
+        SetProperty(json, propertyPath, value);
         await WriteAsync(filePath, text, json);
     }
 
@@ -100,33 +100,6 @@ public static class JsonPropertyUpdater
             output += "\n";
 
         await File.WriteAllTextAsync(filePath, output);
-    }
-
-    /// <summary>
-    /// Converts a raw string value to a JSON value, auto-detecting boolean, integer, long, double, null or string.
-    /// </summary>
-    private static JsonValue? ConvertValue(string raw)
-    {
-        // Try boolean
-        if (bool.TryParse(raw, out var boolVal))
-            return JsonValue.Create(boolVal);
-
-        // Try number (int, long, double)
-        if (int.TryParse(raw, out var intVal))
-            return JsonValue.Create(intVal);
-
-        if (long.TryParse(raw, out var longVal))
-            return JsonValue.Create(longVal);
-
-        if (double.TryParse(raw, out var doubleVal))
-            return JsonValue.Create(doubleVal);
-
-        // Try null
-        if (raw.Equals("null", StringComparison.OrdinalIgnoreCase))
-            return null;
-
-        // Default = string
-        return JsonValue.Create(raw);
     }
 
     /// <summary>

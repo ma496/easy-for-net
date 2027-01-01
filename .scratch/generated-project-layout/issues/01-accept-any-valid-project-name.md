@@ -6,8 +6,8 @@
 
 **Status:** ready-for-agent
 
-- [ ] The JSON updater writes `true`, `null`, `nan`, `infinity` and digits as strings, each covered by a test
-- [ ] The updater still leaves a missing property missing and untouched values as written
-- [ ] The updater's documentation no longer says it detects types
-- [ ] Creating projects named `true` and `nan` by hand succeeds, with the name a string in both `package.json` files and in `agentic.config.json`
-- [ ] The tool tests pass
+- [x] The JSON updater writes `true`, `null`, `nan`, `infinity` and digits as strings, each covered by a test
+- [x] The updater still leaves a missing property missing and untouched values as written
+- [x] The updater's documentation no longer says it detects types
+- [x] Creating projects named `true` and `nan` by hand succeeds, with the name a string in both `package.json` files and in `agentic.config.json`
+- [x] The tool tests pass
