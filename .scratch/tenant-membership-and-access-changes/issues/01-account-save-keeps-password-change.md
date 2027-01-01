@@ -4,14 +4,14 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] In each template, a test overlaps an account update with a password change: the new password signs in, the old one is refused, and the administrator's edit is stored. It fails before the fix.
-- [ ] The security stamp set by the password change survives the overlapping save.
-- [ ] The lockout columns are still never written by an account save.
-- [ ] Password change, password reset, email verification and the seeder still store what they set.
-- [ ] Deactivating an account still renews its security stamp and ends its sessions.
-- [ ] `pnpm verify --autostart` passes.
+- [x] In each template, a test overlaps an account update with a password change: the new password signs in, the old one is refused, and the administrator's edit is stored. It fails before the fix.
+- [x] The security stamp set by the password change survives the overlapping save.
+- [x] The lockout columns are still never written by an account save.
+- [x] Password change, password reset, email verification and the seeder still store what they set.
+- [x] Deactivating an account still renews its security stamp and ends its sessions.
+- [x] `pnpm verify --autostart` passes.
 
 ## Notes
 
