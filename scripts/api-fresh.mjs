@@ -4,6 +4,7 @@
  *
  *   node scripts/api-fresh.mjs --port 5000           # exit 0 fresh, 1 stale, 5 unknown — with the reason
  *   node scripts/api-fresh.mjs --port 5000 --stop    # stop the API recorded there and drop its record
+ *   node scripts/api-fresh.mjs --port 5000 --app web # the same questions of one app's API only
  *
  * Every script that starts an API records it in `.agent-runs/api-<port>.json` (serve-api.mjs,
  * and stack.mjs for the API it runs from its own build folder); lib/api-freshness.mjs holds the
@@ -11,7 +12,8 @@
  * check (`verify.service.freshness` in agentic.config.json), the browser-check stack — asks this
  * first: a stale one is stopped and replaced, and one nothing recorded is never adopted.
  *
- * The app is the record's own (`app`), else `--app <name>`, else EFN_APP, else the first one.
+ * With `--app <name>` the API must be that app's: another app's is unknown, and `--stop` leaves it
+ * running and exits 1. Without it the app is the record's own.
  */
 import { backendFingerprint, freshnessVerdict, readApiRecord, removeApiRecord } from "./lib/api-freshness.mjs";
 import { recordedApiAlive } from "./lib/api-process.mjs";
@@ -27,12 +29,18 @@ if (!Number.isInteger(port) || port <= 0) {
 }
 
 const record = readApiRecord(REPO_ROOT, port);
+// An unknown name throws here rather than being compared with the record and quietly never matching.
+const wanted = appArg(args) ? selectApp(appArg(args)) : null;
 // Alive, and still the process that wrote the record: a launcher killed outright leaves its record
 // behind, and its pid may since belong to an unrelated program, which is neither judged nor stopped.
 const isRecordedApi = recordedApiAlive(REPO_ROOT);
 
 if (args.includes("--stop")) {
   if (record && Number.isInteger(record.pid) && isRecordedApi(record.pid)) {
+    if (wanted && record.app !== wanted.name) {
+      console.log(`api-fresh: the API on :${port} is of ${record.app}, not of ${wanted.name}; leaving it alone.`);
+      process.exit(1);
+    }
     killTree(record.pid);
     for (let i = 0; i < 20 && isAlive(record.pid); i++) sleepSync(250);
     if (isAlive(record.pid)) {
@@ -49,8 +57,8 @@ if (args.includes("--stop")) {
   process.exit(0);
 }
 
-const app = APPS.find((a) => a.name === record?.app) ?? selectApp(appArg(args));
-const { verdict, reason } = freshnessVerdict(record, backendFingerprint(REPO_ROOT, app), isRecordedApi);
+const app = wanted ?? APPS.find((a) => a.name === record?.app) ?? selectApp();
+const { verdict, reason } = freshnessVerdict(record, backendFingerprint(REPO_ROOT, app), isRecordedApi, wanted?.name);
 console.log(`api-fresh: the API on :${port} is ${verdict} — ${reason}.`);
 // stale (1) is worth stopping and replacing on the same port; unknown (5) names nothing to stop.
 process.exit({ fresh: 0, stale: 1 }[verdict] ?? 5);

@@ -152,19 +152,24 @@ export function removeApiRecord(repoRoot, port, pid) {
  * - `stale`: a record exists and its process is alive, but the source has changed since it
  *   started — the caller stops it (the record names the pid) and starts its own.
  * - `unknown`: no usable record, or its process is gone — nothing proves what it serves, so it
- *   is not adopted; there is also nothing recorded to stop.
+ *   is not adopted; there is also nothing recorded to stop. So is a live API of another app than
+ *   `app`, when one is given: it is not the caller's to adopt or to stop.
  *
  * @param {unknown} record                 the parsed record, or null
  * @param {string} currentFingerprint
  * @param {(pid: number) => boolean} isAlive
+ * @param {string} [app]                   the name of the app wanted
  * @returns {{ verdict: "fresh" | "stale" | "unknown", reason: string }}
  */
-export function freshnessVerdict(record, currentFingerprint, isAlive) {
+export function freshnessVerdict(record, currentFingerprint, isAlive, app) {
   if (!record || typeof record !== "object") {
     return { verdict: "unknown", reason: "no record says which source it was started on (started by hand?)" };
   }
   if (!Number.isInteger(record.pid) || !isAlive(record.pid)) {
     return { verdict: "unknown", reason: "the recorded process is no longer running" };
+  }
+  if (app && record.app !== app) {
+    return { verdict: "unknown", reason: `it is the API of ${record.app ?? "an app its record does not name"}, not of ${app}` };
   }
   if (typeof record.fingerprint !== "string" || !record.fingerprint) {
     return { verdict: "unknown", reason: "its record carries no source fingerprint" };
