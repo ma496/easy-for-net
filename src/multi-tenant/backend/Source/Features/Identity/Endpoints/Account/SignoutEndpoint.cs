@@ -46,7 +46,7 @@ sealed class SignoutEndpoint(ICurrentUserService currentUserService,
         // A pair stored before rows named their session is reached through the refresh token the browser
         // presents instead.
         if (userId.HasValue
-            && HttpContext.Request.Cookies.TryGetValue(TokenService.RefreshTokenCookieName, out var cookieValue)
+            && HttpContext.Request.Cookies.TryGetValue(RefreshTokenCookie.Name, out var cookieValue)
             && !string.IsNullOrWhiteSpace(cookieValue))
         {
             var separatorIndex = cookieValue.IndexOf(':');
@@ -62,7 +62,7 @@ sealed class SignoutEndpoint(ICurrentUserService currentUserService,
         }
 
         await CookieAuth.SignOutAsync();
-        HttpContext.Response.Cookies.Delete("refreshToken");
+        HttpContext.Response.Cookies.Delete(RefreshTokenCookie.Name);
 
         if (userId.HasValue)
         {

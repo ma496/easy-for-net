@@ -17,7 +17,7 @@ public interface IAuthTokenService
     /// <summary>
     /// Stores an issued token pair for later refresh validation.
     /// </summary>
-    /// <param name="rsp">The token pair that is about to be sent to the client.</param>
+    /// <param name="tokens">The token pair that is about to be sent to the client.</param>
     /// <param name="tenantId">
     /// The tenant the session acts in, or <see langword="null"/> when it acts in none - the state of a user
     /// who holds no active membership, or who holds several and has not chosen between them. Every issuance
@@ -32,16 +32,6 @@ public interface IAuthTokenService
     /// The account's security stamp the pair was authorized under. A refresh carries it forward and is
     /// refused once the account's stamp has moved on, which is what ends a chain across a password change.
     /// </param>
-    /// <returns>The stored record.</returns>
-    Task<AuthToken> SaveTokenAsync(TokenResponse rsp, Guid? tenantId, string? sessionId, Guid securityStamp);
-
-    /// <summary>
-    /// As <see cref="SaveTokenAsync(TokenResponse, Guid?, string?, Guid)"/>, for a pair <see cref="ISessionIssuer"/> created.
-    /// </summary>
-    /// <param name="tokens">The token pair that is about to be sent to the client.</param>
-    /// <param name="tenantId">The recorded tenant, or <see langword="null"/> for none.</param>
-    /// <param name="sessionId">The session the pair belongs to.</param>
-    /// <param name="securityStamp">The account's security stamp the pair was authorized under.</param>
     /// <returns>The stored record.</returns>
     Task<AuthToken> SaveTokenAsync(TokenPair tokens, Guid? tenantId, string? sessionId, Guid securityStamp);
 
@@ -166,11 +156,6 @@ public sealed class RefreshTokenConsumption
 [NoDirectUse]
 public class AuthTokenService(AppDbContext dbContext, ITenantContext tenantContext, ISessionStore sessionStore) : IAuthTokenService
 {
-    public Task<AuthToken> SaveTokenAsync(TokenResponse rsp, Guid? tenantId, string? sessionId, Guid securityStamp)
-        => SaveTokenAsync(
-            new TokenPair(Guid.Parse(rsp.UserId), rsp.AccessToken, rsp.AccessExpiry, rsp.RefreshToken, rsp.RefreshExpiry),
-            tenantId, sessionId, securityStamp);
-
     public async Task<AuthToken> SaveTokenAsync(TokenPair tokens, Guid? tenantId, string? sessionId, Guid securityStamp)
     {
         var authToken = new AuthToken

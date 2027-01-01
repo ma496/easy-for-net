@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using Backend.Features.Identity.Core.Entities;
@@ -9,8 +7,7 @@ using Backend.Features.Tenancy.Core;
 namespace Backend.Features.Identity.Core.Sessions;
 
 /// <summary>
-/// Issues sessions. Sign-in and ticket redemption get a session with its token pair from the first method;
-/// renewal and tenant switch or exit still go through the other two and <c>TokenService</c>.
+/// Issues every session: at sign-in, when a sign-in ticket is redeemed, at a renewal and on tenant switch or exit.
 /// </summary>
 public interface ISessionIssuer
 {
@@ -36,32 +33,11 @@ public interface ISessionIssuer
     /// caller going away leaves no half-issued session.
     /// </param>
     /// <returns>The stored session and its token pair.</returns>
-    /// <exception cref="SessionStoreUnavailableException">The session store could not be reached.</exception>
+    /// <exception cref="SessionStoreUnavailableException">
+    /// The session store could not be reached. No new session is left. The replaced one is, when it is the one that
+    /// could not be ended, though nothing can renew it any more.
+    /// </exception>
     Task<IssuedSession> IssueAsync(User account, SessionScope scope, ReplacedSession? replaced = null, CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Creates and stores a session for an account acting in one tenant, and issues no tokens for it.
-    /// </summary>
-    /// <param name="user">The account the session belongs to.</param>
-    /// <param name="tenantId">The tenant the session acts in, or <see langword="null"/> for none.</param>
-    /// <param name="tenantIdentifier">
-    /// That tenant's normalized identifier, taken from the read the caller already made to authorize
-    /// entering it; ignored when <paramref name="tenantId"/> is <see langword="null"/>.
-    /// </param>
-    /// <param name="cancellationToken">Token used to cancel the reads and the write.</param>
-    /// <returns>The stored session.</returns>
-    /// <exception cref="SessionStoreUnavailableException">The session could not be stored.</exception>
-    Task<SessionRecord> IssueAsync(User user, Guid? tenantId, string? tenantIdentifier, CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Whether a session just minted still describes what its account may do. Asked once the session and its
-    /// refresh-token row are both stored: a change to the roles, permissions, plan, membership or tenant that committed before then may
-    /// have ended the account's sessions before this one could be found, and one that commits afterwards finds it.
-    /// </summary>
-    /// <param name="session">The session just minted.</param>
-    /// <param name="cancellationToken">Token used to cancel the reads.</param>
-    /// <returns><see langword="false"/> when the session must be withdrawn.</returns>
-    Task<bool> IsCurrentAsync(SessionRecord session, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -93,22 +69,33 @@ public sealed class SessionIssuer(AppDbContext dbContext,
         var generalSettings = await settingProvider.GetAsync<GeneralSettings>(scope.TenantId, cancellationToken);
         if (generalSettings.IsEmailVerificationRequired && !account.IsEmailVerified)
         {
-            Refuse(httpContext, ErrorCodes.EmailNotVerified, StatusCodes.Status400BadRequest);
+            httpContext.ThrowError(ErrorCodes.EmailNotVerified, StatusCodes.Status400BadRequest);
         }
 
-        var session = await IssueAsync(account, scope.TenantId, scope.TenantIdentifier, cancellationToken);
-
-        // Refresh rows first and the store record second, so nothing can renew the session if the store fails in between.
-        if (replaced?.SessionId is { } replacedSessionId)
-        {
-            await authTokenService.RevokeSessionAsync(account.Id, replacedSessionId, CancellationToken.None);
-            await sessionStore.DeleteAsync(replacedSessionId, CancellationToken.None);
-        }
-
+        var session = await StoreSessionAsync(account, scope, cancellationToken);
         var claims = SessionClaims.ForToken(account.Id, session.SessionId);
-        var tokens = CreateTokens(account.Id, claims);
+        TokenPair tokens;
+        bool current;
+        try
+        {
+            await EndReplacedAsync(account.Id, replaced?.SessionId);
+            tokens = CreateTokens(account.Id, claims);
+            current = await StoreTokensAsync(session, tokens, scope.RecordedTenantId, replaced?.SecurityStamp ?? account.SecurityStamp);
+        }
+        catch
+        {
+            // The store may have failed to end the replaced session, an account deleted meanwhile refuses the row
+            // after its sessions were swept, and a read that failed has confirmed nothing. Nobody was told of this
+            // session, nor of a row left behind.
+            await WithdrawAsync(session.SessionId);
+            throw;
+        }
 
-        await StoreTokensAsync(httpContext, session, tokens, scope.RecordedTenantId, replaced?.SecurityStamp ?? account.SecurityStamp);
+        if (!current)
+        {
+            await WithdrawAsync(session.SessionId);
+            httpContext.ThrowError(ErrorCodes.SessionAccessChanged, StatusCodes.Status401Unauthorized);
+        }
 
         // Only now does the session stand, so a refused issuance has set no cookie.
         await CookieAuth.SignInAsync(user => user.Claims.AddRange(claims));
@@ -123,10 +110,12 @@ public sealed class SessionIssuer(AppDbContext dbContext,
         return new IssuedSession(session, tokens);
     }
 
-    /// <inheritdoc />
-    public async Task<SessionRecord> IssueAsync(User user, Guid? tenantId, string? tenantIdentifier, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Reads what the account may do in the scope and stores a session that grants it.
+    /// </summary>
+    private async Task<SessionRecord> StoreSessionAsync(User user, SessionScope scope, CancellationToken cancellationToken)
     {
-        var grants = await SessionGrants.ReadAsync(dbContext, permissionFeatureFilter, user.Id, tenantId, user.IsPlatform, cancellationToken);
+        var grants = await SessionGrants.ReadAsync(dbContext, permissionFeatureFilter, user.Id, scope.TenantId, user.IsPlatform, cancellationToken);
 
         var now = DateTimeOffset.UtcNow;
         var session = new SessionRecord
@@ -136,8 +125,8 @@ public sealed class SessionIssuer(AppDbContext dbContext,
             Username = user.Username,
             Email = user.Email,
             IsPlatform = user.IsPlatform,
-            TenantId = tenantId,
-            TenantIdentifier = tenantId is null ? null : tenantIdentifier?.Trim().ToLowerInvariant(),
+            TenantId = scope.TenantId,
+            TenantIdentifier = scope.TenantId is null ? null : scope.TenantIdentifier?.Trim().ToLowerInvariant(),
             Roles = grants.Roles,
             Permissions = grants.Permissions,
             SecurityStamp = user.SecurityStamp,
@@ -150,17 +139,20 @@ public sealed class SessionIssuer(AppDbContext dbContext,
         return session;
     }
 
-    /// <inheritdoc />
-    public async Task<bool> IsCurrentAsync(SessionRecord session, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Whether a session still describes what its account may do: its tenant can still be acted in, under the same
+    /// identifier, and its roles and permissions are the ones the account holds there now.
+    /// </summary>
+    private async Task<bool> IsCurrentAsync(SessionRecord session)
     {
         if (session.TenantId is { } tenantId
-            && !string.Equals(await SessionGrants.UsableTenantIdentifierAsync(dbContext, session.UserId, tenantId, cancellationToken),
+            && !string.Equals(await SessionGrants.UsableTenantIdentifierAsync(dbContext, session.UserId, tenantId, CancellationToken.None),
                               session.TenantIdentifier, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
 
-        var grants = await SessionGrants.ReadAsync(dbContext, permissionFeatureFilter, session.UserId, session.TenantId, session.IsPlatform, cancellationToken);
+        var grants = await SessionGrants.ReadAsync(dbContext, permissionFeatureFilter, session.UserId, session.TenantId, session.IsPlatform, CancellationToken.None);
 
         return grants.Roles.ToHashSet(StringComparer.Ordinal).SetEquals(session.Roles)
                && grants.Permissions.ToHashSet(StringComparer.Ordinal).SetEquals(session.Permissions);
@@ -192,44 +184,45 @@ public sealed class SessionIssuer(AppDbContext dbContext,
     }
 
     /// <summary>
-    /// Stores the refresh row of a session just stored, and withdraws both when the account's access changed
-    /// since the issuance was authorized or when that cannot be settled.
+    /// Ends the session being replaced, if there is one. Refresh rows first and the store record second, so
+    /// nothing can renew it if the store fails in between.
     /// </summary>
-    private async Task StoreTokensAsync(HttpContext httpContext, SessionRecord session, TokenPair tokens, Guid? recordedTenantId, Guid authorizingStamp)
+    private async Task EndReplacedAsync(Guid userId, string? sessionId)
     {
-        bool current;
-        try
+        if (sessionId is null)
         {
-            await authTokenService.SaveTokenAsync(tokens, recordedTenantId, session.SessionId, authorizingStamp);
-
-            // The stamp and the grants are read again now that the row and the session both exist. A change that
-            // committed after this issuance was authorized may have swept the account's rows and sessions before
-            // these two were written. When both still match, the two were stored before any such change
-            // committed, and the revocation that follows it reaches them.
-            var currentStamp = await dbContext.Users
-                .AsNoTracking()
-                .Where(user => user.Id == session.UserId)
-                .Select(user => (Guid?)user.SecurityStamp)
-                .FirstOrDefaultAsync(CancellationToken.None);
-            current = currentStamp == authorizingStamp && await IsCurrentAsync(session, CancellationToken.None);
-            if (!current)
-            {
-                await authTokenService.RevokeSessionAsync(session.UserId, session.SessionId, CancellationToken.None);
-            }
-        }
-        catch
-        {
-            // An account deleted meanwhile refuses the row after its sessions were swept, and a read that failed
-            // has confirmed nothing. A row left behind was never handed to the client.
-            await WithdrawAsync(session.SessionId);
-            throw;
+            return;
         }
 
-        if (!current)
+        await authTokenService.RevokeSessionAsync(userId, sessionId, CancellationToken.None);
+        await sessionStore.DeleteAsync(sessionId, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Stores the refresh row of a session just stored, and takes it back when the account's access has changed
+    /// since the issuance was authorized.
+    /// </summary>
+    /// <returns><see langword="false"/> when it has, and the session must be withdrawn.</returns>
+    private async Task<bool> StoreTokensAsync(SessionRecord session, TokenPair tokens, Guid? recordedTenantId, Guid authorizingStamp)
+    {
+        await authTokenService.SaveTokenAsync(tokens, recordedTenantId, session.SessionId, authorizingStamp);
+
+        // The stamp and the grants are read again now that the row and the session both exist. A change that
+        // committed after this issuance was authorized may have swept the account's rows and sessions before
+        // these two were written. When both still match, the two were stored before any such change
+        // committed, and the revocation that follows it reaches them.
+        var currentStamp = await dbContext.Users
+            .AsNoTracking()
+            .Where(user => user.Id == session.UserId)
+            .Select(user => (Guid?)user.SecurityStamp)
+            .FirstOrDefaultAsync(CancellationToken.None);
+        if (currentStamp == authorizingStamp && await IsCurrentAsync(session))
         {
-            await WithdrawAsync(session.SessionId);
-            Refuse(httpContext, ErrorCodes.SessionAccessChanged, StatusCodes.Status401Unauthorized);
+            return true;
         }
+
+        await authTokenService.RevokeSessionAsync(session.UserId, session.SessionId, CancellationToken.None);
+        return false;
     }
 
     /// <summary>
@@ -237,15 +230,4 @@ public sealed class SessionIssuer(AppDbContext dbContext,
     /// </summary>
     private Task WithdrawAsync(string sessionId)
         => sessionRevocationService.RevokeNowOrLaterAsync(service => service.EndSessionsAsync(new List<string> { sessionId }, CancellationToken.None));
-
-    /// <summary>
-    /// Raises a coded error on the endpoint answering the request.
-    /// </summary>
-    [DoesNotReturn]
-    private static void Refuse(HttpContext httpContext, ErrorCode code, int statusCode)
-    {
-        ValidationContext.Instance.AddError(httpContext.ResolveEnglishFallback(code), code.Value);
-        ValidationContext.Instance.ThrowIfAnyErrors(statusCode);
-        throw new UnreachableException("ThrowIfAnyErrors returned with an error recorded.");
-    }
 }

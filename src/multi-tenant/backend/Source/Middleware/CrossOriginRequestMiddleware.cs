@@ -1,4 +1,4 @@
-using RefreshTokenIssuer = Backend.Features.Identity.Endpoints.Account.TokenService;
+using Backend.Features.Identity.Core.Sessions;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Net.Http.Headers;
@@ -86,7 +86,7 @@ public sealed class CrossOriginRequestMiddleware(RequestDelegate next)
         // An Authorization header excuses nothing: a CORS-allowed origin may send one alongside the cookies,
         // and an endpoint such as the refresh reads the cookie whatever the header says.
         var hasAuthCookie = authCookieName is not null && request.Cookies.ContainsKey(authCookieName);
-        if (!hasAuthCookie && !request.Cookies.ContainsKey(RefreshTokenIssuer.RefreshTokenCookieName))
+        if (!hasAuthCookie && !request.Cookies.ContainsKey(RefreshTokenCookie.Name))
         {
             return false;
         }

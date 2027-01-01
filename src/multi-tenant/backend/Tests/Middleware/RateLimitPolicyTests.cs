@@ -50,8 +50,7 @@ public class RateLimitPolicyTests(RateLimitedApp app) : RateLimitedAppTestsBase(
     }
 
     /// <summary>
-    /// Verifies that the refresh-token endpoint, configured through the refresh-token service rather than
-    /// an endpoint class, is counted under <c>auth-strict</c> too.
+    /// Verifies that the refresh-token endpoint is counted under <c>auth-strict</c> too.
     /// </summary>
     [Fact]
     public async Task Refresh_Is_Refused_Past_Auth_Strict()
