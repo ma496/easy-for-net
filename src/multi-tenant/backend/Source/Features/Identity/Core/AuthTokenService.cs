@@ -60,7 +60,8 @@ public interface IAuthTokenService
 
     /// <summary>
     /// Deletes the stored pairs of one session, ending it and no other: the account's sessions on other
-    /// hosts and devices carry on. This is what signing out of one host does.
+    /// hosts and devices carry on. This is what signing out of one host does, and what a tenant switch or
+    /// exit does to the session it replaces.
     /// </summary>
     /// <param name="userId">The account the session belongs to.</param>
     /// <param name="sessionId">The session whose pairs are revoked.</param>
@@ -69,9 +70,8 @@ public interface IAuthTokenService
 
     /// <summary>
     /// Deletes the one stored pair a refresh token belongs to, ending that session and no other. This
-    /// is how a session that is being replaced in place - the tenant it acts in has changed, so a new
-    /// pair is issued for the same signed-in account - stops the pair it replaces from being refreshed
-    /// afterwards, while the account's sessions on other devices carry on untouched.
+    /// is how an issuance that is refused withdraws the pair it just stored, and how signing out reaches a
+    /// pair whose row names no session.
     /// </summary>
     /// <param name="userId">The account the token belongs to.</param>
     /// <param name="refreshToken">The refresh token whose stored pair is revoked.</param>

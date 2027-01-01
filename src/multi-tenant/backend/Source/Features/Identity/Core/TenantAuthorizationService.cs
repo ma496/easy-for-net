@@ -172,10 +172,10 @@ public interface ITenantAuthorizationService
     /// that tenant alone, its roles and permissions read from the membership and role assignments as
     /// they stand at this moment; the session being replaced is deleted, the cookie principal is re-signed
     /// naming the new session, a fresh access/refresh pair naming it is issued, and the tenant is recorded on the refresh-token row so that a later refresh
-    /// re-establishes this tenant rather than the one the account was acting in before. The pair the
-    /// request arrived with is revoked as the new one is issued, so the refresh token the caller held a
-    /// moment ago cannot afterwards be redeemed for a session back in the previous tenant; the
-    /// account's sessions on other devices are untouched. Entering a scope is held to that scope's
+    /// re-establishes this tenant rather than the one the account was acting in before. The replaced
+    /// session's own pair is revoked as the new one is issued, whether or not the client uses cookies, so
+    /// the refresh token the caller held a moment ago cannot afterwards be redeemed for a session back in
+    /// the previous tenant; the account's sessions on other devices are untouched. Entering a scope is held to that scope's
     /// <see cref="GeneralSettings"/> exactly as signing in to it is: an account whose email is unverified is
     /// refused with <c>emailNotVerified</c> when the scope requires verification, and nothing is replaced.
     /// </summary>
@@ -589,13 +589,9 @@ public class TenantAuthorizationService(AppDbContext dbContext,
         // redeemable until it expired, and every switch would leave another such row behind. Its pair goes
         // first and its record second - the order every way of ending a session keeps - so nothing can renew it
         // if the store fails in between. Neither is cancellable: a caller going away must not leave half of it.
-        if (httpContextAccessor.HttpContext is { } replacing)
-        {
-            await RevokeSupersededSessionAsync(userId, replacing, CancellationToken.None);
-        }
-
         if (replacedSessionId is not null)
         {
+            await authTokenService.RevokeSessionAsync(userId, replacedSessionId, CancellationToken.None);
             await sessionStore.DeleteAsync(replacedSessionId, CancellationToken.None);
         }
 
@@ -653,33 +649,4 @@ public class TenantAuthorizationService(AppDbContext dbContext,
                 AuditAction.TenantEntered, account, session.TenantId, SessionAuditFields.Entered(session)));
         }
     }
-
-    /// <summary>
-    /// Revokes the stored token pair the request arrived with, so that the session being replaced
-    /// cannot be refreshed after its successor has been issued.
-    /// </summary>
-    /// <param name="userId">The account whose session is being replaced.</param>
-    /// <param name="httpContext">The request the replacement is being issued on.</param>
-    /// <param name="cancellationToken">Token used to cancel the delete.</param>
-    /// <remarks>
-    /// The refresh token is read from the cookie the browser carries it in, which holds it as
-    /// <c>UserId:RefreshToken</c>. A request that carries no such cookie - a client holding its token
-    /// pair itself rather than in cookies - leaves nothing to revoke here, and its old pair stays
-    /// valid until it expires or is next refreshed. The delete names the account as well as the token,
-    /// so a cookie belonging to somebody else revokes nothing.
-    /// </remarks>
-    private async Task RevokeSupersededSessionAsync(Guid userId, HttpContext httpContext, CancellationToken cancellationToken)
-    {
-        if (!httpContext.Request.Cookies.TryGetValue(RefreshTokenIssuer.RefreshTokenCookieName, out var cookieValue)
-            || string.IsNullOrWhiteSpace(cookieValue))
-        {
-            return;
-        }
-
-        var separatorIndex = cookieValue.IndexOf(':');
-        var refreshToken = separatorIndex >= 0 ? cookieValue[(separatorIndex + 1)..] : cookieValue;
-
-        await authTokenService.RevokeRefreshTokenAsync(userId, refreshToken, cancellationToken);
-    }
-
 }
