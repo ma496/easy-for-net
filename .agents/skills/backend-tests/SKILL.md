@@ -121,6 +121,7 @@ abstract `<Area>TestsBase` on top of the closest of these.
 | `SwitchTenantAsync(tenantId)` | re-mints the signed-in caller's session in another tenant it belongs to |
 | `MarkAsPlatformAccountAsync(userId)` | sets `User.IsPlatform` on an account the test created |
 | `ClearAuthToken()` | test the unauthenticated path |
+| `WaitUntilBlockedByThisTestAsync(request)` | overlap two changes: open a transaction on `DbContext`, take the lock, start the request, wait here until it is held up, make the competing change, commit, then await the request; `requests: 2` waits for a second request queued behind the first |
 | `CreateAdminUserAsync(username, password)` | a fresh administrator of the default tenant (throws if it already exists) |
 
 A token holds only the account and `sid`; roles, permissions and the tenant live in the session the
@@ -257,7 +258,16 @@ Worth knowing before changing the fixtures, because each of these is load-bearin
 - a permission requiring an undeclared feature, or a `Platform`-scoped permission requiring any
   (`PermissionFeatureDeclarationTests`);
 - a file that can take a tenant administrator away without calling `ITenantAdministrationGuard`, unless it is
-  in the written exemption list (`TenantAdministrationTests`).
+  in the written exemption list (`TenantAdministrationTests`);
+- a file that makes an access change (the table in `docs/architecture/backend.md` lists them) without revoking the
+  sessions it affects, unless it is in the written exemption list with its reason
+  (`AccessChangeRevocationTests`). Exempt a file only when its callers revoke, when no session can be left holding
+  the old access, or when it is the startup seeding, whose changes reach a session when it is next replaced. The
+  test works per file, so a second change in a file that already revokes needs its own behaviour test.
+
+A new service operation that makes an access change is added to the calls `AccessChangeRevocationTests` looks for,
+with a sample. One that changes roles or memberships is added to the calls `TenantAdministrationTests` looks for
+too, with a sample: each test keeps its own list.
 
 `Tests/Architect/Features/Feature{A,B}` are deliberate violations used as fixtures — leave them
 alone.

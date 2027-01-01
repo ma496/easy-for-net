@@ -3,7 +3,6 @@ using Backend.Features.Audit.Core;
 using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Entities;
 using Backend.Features.Identity.Core.Sessions;
-using Backend.Features.Settings.Core;
 using Backend.Middleware;
 
 namespace Backend.Features.Identity.Endpoints.Account;
@@ -20,10 +19,8 @@ namespace Backend.Features.Identity.Endpoints.Account;
 /// </remarks>
 sealed class TokenEndpoint(IUserService userService,
                            ISessionIssuer sessionIssuer,
-                           ISettingProvider settingProvider,
                            IAccountLockoutService accountLockoutService,
-                           IAuditRecorder auditRecorder,
-                           IOptions<AuthSetting> authSetting) : Endpoint<TokenRequest, TokenResponse>
+                           IAuditRecorder auditRecorder) : Endpoint<TokenRequest, TokenResponse>
 {
     public override void Configure()
     {
@@ -102,42 +99,10 @@ sealed class TokenEndpoint(IUserService userService,
         if (!user.IsActive)
             this.ThrowError(ErrorCodes.UserNotActive);
 
-        var generalSettings = await settingProvider.GetAsync<GeneralSettings>(c);
-        if (generalSettings.IsEmailVerificationRequired && !user.IsEmailVerified)
-            this.ThrowError(ErrorCodes.EmailNotVerified);
-
-        // The session is what every request made with the token below is authorized on, until it is
-        // renewed, revoked or replaced by a new sign-in. The token and the cookie carry only the account
-        // and the session's identifier.
-        var session = await sessionIssuer.IssueAsync(user, c);
-        TokenService.RecordSession(HttpContext, session, user.SecurityStamp);
-
-        var claims = SessionClaims.ForToken(user.Id, session.SessionId);
-
-        // for cookie authentication
-        await CookieAuth.SignInAsync(u =>
-        {
-            u.Claims.AddRange(claims);
-        });
-
-        // for jwt authentication
-        Response = await CreateTokenWith<TokenService>(user.Id.ToString(), u =>
-        {
-            u.Claims.AddRange(claims);
-        });
-
-        // Store refresh token in cookie
-        if (Response.RefreshToken != null)
-        {
-            var cookieOptions = new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = HttpContext.Request.IsHttps,
-                SameSite = SameSiteMode.Strict,
-                Expires = DateTime.UtcNow.AddHours(authSetting.Value.RefreshTokenValidity)
-            };
-            HttpContext.Response.Cookies.Append("refreshToken", $"{Response.UserId}:{Response.RefreshToken}", cookieOptions);
-        }
+        // The session is what every request made with its token is authorized on, until it is renewed, revoked
+        // or replaced by a new sign-in.
+        var issued = await sessionIssuer.IssueAsync(user, cancellationToken: c);
+        Response = issued.Tokens.ToResponse();
 
         await auditRecorder.RecordAsync(AuditEvent.InSession(
             AuditAction.SignedIn, AccountOf(user)));

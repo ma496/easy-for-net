@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Backend.Features.Identity.Core;
 using Backend.Features.Identity.Core.Sessions;
@@ -7,6 +8,7 @@ using Backend.Features.Tenancy.Endpoints.Tenants;
 using Backend.Tests.Features.Tenancy;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.Extensions.Options;
+using Microsoft.Net.Http.Headers;
 using TokenRequest = Backend.Features.Identity.Endpoints.Account.TokenRequest;
 
 namespace Backend.Tests.Features.Identity.Sessions;
@@ -55,6 +57,61 @@ public class SessionTokenTests(App app) : TenancyTestsBase(app)
         ticket.Principal.FindFirst(ClaimTypes.NameIdentifier)!.Value.Should().Be(TestUsers.TenantAdminUserId.ToString());
         ticket.Principal.FindFirst("sid")!.Value.Should().Be(TestsHelper.PayloadOf(tokens.AccessToken)["sid"].GetString(),
             "the cookie and the token of one sign-in name the same session");
+    }
+
+    /// <summary>
+    /// Verifies a sign-in sets the auth cookie and the refresh-token cookie, once each.
+    /// </summary>
+    [Fact]
+    public async Task Sign_In_Sets_Each_Cookie_Once()
+    {
+        var (response, tokens) = await SignInAsync(TestUsers.TenantAdminUsername, TestUsers.AdminPassword);
+
+        var cookies = response.Headers.GetValues("Set-Cookie").Select(header => header.Split(';')[0]).ToList();
+
+        cookies.Should().HaveCount(2);
+        cookies.Should().ContainSingle(cookie => cookie.StartsWith(AuthCookieName + "=", StringComparison.Ordinal));
+        cookies.Should().ContainSingle(cookie => cookie.StartsWith("refreshToken=", StringComparison.Ordinal))
+            .Which.Should().Be($"refreshToken={Uri.EscapeDataString($"{tokens.UserId}:{tokens.RefreshToken}")}");
+    }
+
+    /// <summary>
+    /// Verifies a sign-in answers the account and its token pair and nothing more, and that the access token,
+    /// the refresh-token row and the refresh-token cookie last as long as the settings say.
+    /// </summary>
+    [Fact]
+    public async Task Sign_In_Answers_A_Pair_With_The_Configured_Lifetimes()
+    {
+        var setting = Service<IOptions<AuthSetting>>().Value;
+        var before = DateTimeOffset.UtcNow;
+
+        var (response, tokens) = await SignInAsync(TestUsers.TenantAdminUsername, TestUsers.AdminPassword);
+
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        using var json = JsonDocument.Parse(body);
+        json.RootElement.EnumerateObject().Select(property => property.Name)
+            .Should().BeEquivalentTo(["userId", "accessToken", "refreshToken"]);
+        tokens.RefreshToken.Should().MatchRegex("^[0-9a-f]{32}$");
+
+        var tolerance = TimeSpan.FromMinutes(1);
+        var payload = TestsHelper.PayloadOf(tokens.AccessToken);
+        payload["iss"].GetString().Should().Be(setting.Jwt.Issuer);
+        payload["aud"].GetString().Should().Be(setting.Jwt.Audience);
+        DateTimeOffset.FromUnixTimeSeconds(payload["exp"].GetInt64())
+            .Should().BeCloseTo(before.AddMinutes(setting.AccessTokenValidity), tolerance);
+
+        var sessionId = payload["sid"].GetString();
+        var row = await DbContext.AuthTokens.AsNoTracking().AcrossAllTenants()
+            .SingleAsync(token => token.SessionId == sessionId, TestContext.Current.CancellationToken);
+        var refreshExpiry = before.AddHours(setting.RefreshTokenValidity);
+        new DateTimeOffset(row.AccessExpiry, TimeSpan.Zero).Should().BeCloseTo(before.AddMinutes(setting.AccessTokenValidity), tolerance);
+        new DateTimeOffset(row.RefreshExpiry, TimeSpan.Zero).Should().BeCloseTo(refreshExpiry, tolerance);
+
+        var cookie = SetCookieHeaderValue.Parse(
+            response.Headers.GetValues("Set-Cookie").Last(header => header.StartsWith("refreshToken=", StringComparison.Ordinal)));
+        cookie.HttpOnly.Should().BeTrue();
+        cookie.SameSite.Should().Be(Microsoft.Net.Http.Headers.SameSiteMode.Strict);
+        cookie.Expires!.Value.Should().BeCloseTo(refreshExpiry, tolerance);
     }
 
     /// <summary>

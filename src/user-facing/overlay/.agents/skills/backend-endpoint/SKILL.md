@@ -176,8 +176,7 @@ AllowAnonymous();
 ```
 
 - `AuthStrict` — sign-in and anything that redeems a one-time secret (reset, verify, confirm,
-  refresh), per address (an IPv6 address by its `/64`). The refresh endpoint is configured in `TokenService`'s
-  `o.Endpoint(..., ep => ep.Options(...))`.
+  refresh), per address (an IPv6 address by its `/64`).
 - `EmailSend` — anything that mails an address the caller names, per address the request came from.
   Its handler also asks `EmailAddressRateLimiter` (injected) for the address it mails, after
   validation and before any lookup that differs between a known and an unknown address, and returns
@@ -215,8 +214,9 @@ public page — so it returns only what every visitor may see, and the same answ
 ## Access changes revoke sessions
 
 A session is created with the account's roles and permissions and read on every request, so an
-endpoint that changes what a session may do — an account's activity or credentials, its roles, a
-role's permissions, a role's deletion — ends the affected sessions **after** the change is saved,
+endpoint that makes an access change ends the affected sessions **after** the change is saved. The
+table in `docs/architecture/backend.md` ("An access change revokes the affected sessions at once") lists
+every such change and whose sessions it ends; read it before changing an account or a role. The call goes
 through `ISessionRevocationService` (`Backend.Features.Identity.Core.Sessions`):
 
 ```csharp
@@ -229,10 +229,13 @@ await sessionRevocationService.RevokeNowOrLaterAsync(service => service.RevokeUs
 most changes cannot be repeated to end what the outage left. Its arguments are stored with the job: pass a plain
 `List<Guid>`, and never the request's own token.
 
-`RevokeUsersAsync(holderIds, ...)` ends every holder of a role (`ChangePermissionsEndpoint`,
-`RoleDeleteEndpoint`); `RevokeUserExceptAsync(userId, currentSessionId, ...)` keeps the caller's own
-session (`ChangePasswordEndpoint`). It refuses to run inside an open transaction, so commit first.
-Profile fields (username, email, names) revoke nothing.
+`RevokeRoleHoldersAsync(roleId, ...)` looks up a role's holders and ends the sessions of each
+(`ChangePermissionsEndpoint`, `RoleDeleteEndpoint`); `RevokeUserExceptAsync(userId, currentSessionId, ...)`
+keeps the caller's own session (`ChangePasswordEndpoint`). Each refuses to run
+inside an open transaction, so commit first.
+Profile fields (username, names) revoke nothing; a confirmed change of email does.
+
+`Tests/Architect/AccessChangeRevocationTests` fails on a file that makes such a change and does not revoke.
 
 ## Errors and status codes
 

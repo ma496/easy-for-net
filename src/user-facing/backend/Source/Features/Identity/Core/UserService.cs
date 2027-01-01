@@ -26,13 +26,45 @@ public interface IUserService
     /// <returns>The created account.</returns>
     Task<User> CreateAsync(User user, string password);
 
+    /// <summary>
+    /// Saves what was changed on a loaded account, and nothing else: a column the caller left alone is not
+    /// written, so a change somebody else made to it since the account was read survives. The lockout columns
+    /// are never written from here.
+    /// </summary>
+    /// <param name="user">The account, as loaded by this unit of work and then changed.</param>
+    /// <exception cref="InvalidOperationException">The account was not loaded by this unit of work, so what changed on it is unknown.</exception>
     Task UpdateAsync(User user);
+
+    /// <summary>
+    /// Has the next save stamp a loaded account as updated, for a change that writes none of its columns, such as
+    /// one to its roles.
+    /// </summary>
+    /// <param name="user">The account, as loaded by this unit of work.</param>
+    void MarkUpdated(User user);
+
+    /// <summary>
+    /// Locks the account's row until the transaction in progress ends, so that changes decided by reading the
+    /// account and then writing it happen one at a time, and answers with its active state as stored then. Anything
+    /// else read before the lock may have changed while waiting for it: read again what the decision rests on.
+    /// </summary>
+    /// <param name="id">The account to lock.</param>
+    /// <param name="cancellationToken">Token used to cancel the statement.</param>
+    /// <returns>Whether the account is active, or <see langword="null"/> when it does not exist, or no longer does.</returns>
+    /// <exception cref="InvalidOperationException">No transaction is open, so the lock would protect nothing.</exception>
+    Task<bool?> LockAndReadActiveStateAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The roles an account holds, read from the database as they stand now.
+    /// </summary>
+    /// <param name="userId">The account whose assignments are read.</param>
+    /// <param name="cancellationToken">Token used to cancel the read.</param>
+    /// <returns>The identifiers of the roles, deleted ones left out.</returns>
+    Task<List<Guid>> GetRoleIdsAsync(Guid userId, CancellationToken cancellationToken = default);
     Task DeleteAsync(Guid id);
     Task DeleteAsync(User user);
     Task<bool> ValidatePasswordAsync(User user, string password);
 
     Task AssignRoleAsync(Guid userId, Guid roleId);
-    Task RemoveRoleAsync(Guid userId, Guid roleId);
     Task<bool> IsInRoleAsync(Guid userId, Guid roleId);
     Task<User> UpdatePasswordAsync(User user, string password);
     Task UpdateLastSigninAsync(Guid userId);
@@ -79,16 +111,56 @@ public class UserService(AppDbContext dbContext,
 
     public async Task UpdateAsync(User user)
     {
-        var entry = dbContext.Users.Update(user);
+        // Never Users.Update(user): it marks every column modified, which writes back what the row held when it
+        // was read and so undoes a password change made meanwhile. The change tracker knows what changed.
+        var entry = dbContext.Entry(user);
+        if (entry.State == EntityState.Detached)
+        {
+            throw new InvalidOperationException("An account is updated through the context it was loaded by.");
+        }
 
-        // Update marks every column modified, and the lockout columns change under a loaded row whenever
-        // the account signs in: writing them back from here could restore a count or lift a lockout. They
-        // are written in SQL alone (IAccountLockoutService), never through this method.
+        // The lockout columns are written in SQL alone (IAccountLockoutService), so that concurrent sign-ins
+        // all count: a value set on the loaded row is not saved.
         entry.Property(u => u.AccessFailedCount).IsModified = false;
         entry.Property(u => u.LockoutEnd).IsModified = false;
         entry.Property(u => u.ConsecutiveLockouts).IsModified = false;
         await dbContext.SaveChangesAsync();
     }
+
+    /// <inheritdoc />
+    public void MarkUpdated(User user)
+    {
+        // Both, because the save writes a column only when it is marked or its value differs from the one read, and
+        // the account may have been stamped by somebody else since.
+        var entry = dbContext.Entry(user);
+        entry.Property(u => u.UpdatedAt).IsModified = true;
+        entry.Property(u => u.UpdatedBy).IsModified = true;
+    }
+
+    /// <inheritdoc />
+    public async Task<bool?> LockAndReadActiveStateAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        // Outside a transaction the lock would end with the statement and protect nothing.
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("An account is locked inside a transaction.");
+        }
+
+        // Not FOR UPDATE, which would also hold up every insert of a row that refers to the account, such as a
+        // sign-in's token.
+        var states = await dbContext.Database
+            .SqlQuery<bool>($"""SELECT "IsActive" FROM identity."Users" WHERE "Id" = {id} FOR NO KEY UPDATE""")
+            .ToListAsync(cancellationToken);
+        return states.Count == 0 ? null : states[0];
+    }
+
+    /// <inheritdoc />
+    public Task<List<Guid>> GetRoleIdsAsync(Guid userId, CancellationToken cancellationToken = default)
+        => dbContext.Roles
+            .AsNoTracking()
+            .Where(role => role.UserRoles.Any(assignment => assignment.UserId == userId))
+            .Select(role => role.Id)
+            .ToListAsync(cancellationToken);
 
     public async Task DeleteAsync(Guid id)
     {
@@ -143,17 +215,6 @@ public class UserService(AppDbContext dbContext,
         var userRole = new UserRole { UserId = userId, RoleId = roleId };
         dbContext.UserRoles.Add(userRole);
         await dbContext.SaveChangesAsync();
-    }
-
-    public async Task RemoveRoleAsync(Guid userId, Guid roleId)
-    {
-        var userRole = await dbContext.UserRoles
-            .FirstOrDefaultAsync(ur => ur.UserId == userId && ur.RoleId == roleId);
-        if (userRole != null)
-        {
-            dbContext.UserRoles.Remove(userRole);
-            await dbContext.SaveChangesAsync();
-        }
     }
 
     public async Task<bool> IsInRoleAsync(Guid userId, Guid roleId)

@@ -119,6 +119,7 @@ abstract `<Area>TestsBase` on top of the closest of these.
 | `DbContext` | direct EF access for arranging/asserting state, in the same scope |
 | `SetAuthTokenAsync(username, password)` | sets the Bearer header; defaults to the seeded administrator `admin` with `TestUsers.AdminPassword` |
 | `ClearAuthToken()` | test the unauthenticated path |
+| `WaitUntilBlockedByThisTestAsync(request)` | overlap two changes: open a transaction on `DbContext`, take the lock, start the request, wait here until it is held up, make the competing change, commit, then await the request |
 | `SessionOfAsync(accessToken)` | the `SessionRecord` a token names |
 | `OverlaySetting(client, settingName, values)` | that client's requests see `values` as the stored overrides of one setting; no other request does |
 | `AllowSignup(client)` / `SignupVisitorClient()` | a client whose requests see `General.IsSignupEnabled` on |
@@ -259,7 +260,13 @@ Worth knowing before changing the fixtures, because each of these is load-bearin
 ## Architecture tests
 
 `Tests/Architect` runs with the same suite and fails on cross-feature dependencies
-(`FeatureDependencyTests`) and direct use of a `[NoDirectUse]` class (`NoDirectUseTests`).
+(`FeatureDependencyTests`), direct use of a `[NoDirectUse]` class (`NoDirectUseTests`), and a file that makes an
+access change (the table in `docs/architecture/backend.md` lists them) without revoking the sessions it affects,
+unless it is in the written exemption list with its reason (`AccessChangeRevocationTests`). Exempt a file only when
+its callers revoke, when no session can be left holding the old access, or when it is the startup seeding, whose
+changes reach a session when it is next replaced. That test
+works per file, so a second change in a file that already revokes needs its own behaviour test. A new service
+operation that makes such a change is added to the calls the test looks for, with a sample.
 
 `Tests/Architect/Features/Feature{A,B}` are deliberate violations used as fixtures — leave them
 alone.

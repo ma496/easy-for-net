@@ -80,6 +80,26 @@ public class AuditRecordingTests(App app) : AuditTestsBase(app)
     }
 
     [Fact]
+    public async Task Changing_Only_A_Users_Roles_Records_Only_The_Roles()
+    {
+        await SignInAsAdministratorAsync();
+        var held = await CreateRoleAsync();
+        var given = await CreateRoleAsync();
+        var user = await CreateMemberAsync(held.Id);
+
+        await UpdateUserAsync(user.Id, user.FirstName, held.Id);
+        (await EntriesAsync<User>(user.Id)).Should().BeEmpty("a save that changes nothing records nothing");
+        await UpdateUserAsync(user.Id, user.FirstName, held.Id, given.Id);
+
+        var entry = (await EntriesAsync<User>(user.Id)).Should().ContainSingle().Subject;
+        entry.Action.Should().Be(AuditAction.Updated);
+        entry.EntityName.Should().Be(user.Username);
+        var fields = FieldsOf(entry);
+        fields.Keys.Should().Equal("roles");
+        fields["roles"].Added.Should().Equal(given.Name);
+    }
+
+    [Fact]
     public async Task An_Update_That_Changes_Nothing_Is_Not_Recorded()
     {
         await SignInAsAdministratorAsync();
@@ -259,7 +279,7 @@ public class AuditRecordingTests(App app) : AuditTestsBase(app)
         await AssertNowhereInTheLogAsync(DbContext, newPassword, oldHash, stored.PasswordHash, stored.SecurityStamp.ToString());
     }
 
-    private async Task UpdateUserAsync(Guid id, string firstName, params Guid[] roleIds)
+    private async Task UpdateUserAsync(Guid id, string? firstName, params Guid[] roleIds)
     {
         var (response, _) = await Client.PUTAsync<UserUpdateEndpoint, UserUpdateRequest, UserUpdateResponse>(
             new() { Id = id, FirstName = firstName, IsActive = true, Roles = [.. roleIds] });

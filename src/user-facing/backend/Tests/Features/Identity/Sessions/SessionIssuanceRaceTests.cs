@@ -115,4 +115,24 @@ public class SessionIssuanceRaceTests(App app) : SessionRevocationTestsBase(app)
                 .AnyAsync(row => row.SessionId == issuedSessionId, TestContext.Current.CancellationToken))
             .Should().BeFalse("the pair is withdrawn with its session");
     }
+
+    /// <summary>
+    /// Verifies a sign-in refused because the account's access changed while its session was issued answers 401
+    /// and sets no cookie: an auth cookie would name a session already withdrawn.
+    /// </summary>
+    [Fact]
+    public async Task A_Withdrawn_Sign_In_Sets_No_Cookie()
+    {
+        var account = await CreateUserAsync();
+        Service<SessionStoreFaults>().AfterNextCreate(account.Id, _ => DbContext.Users
+            .Where(user => user.Id == account.Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(user => user.SecurityStamp, Guid.NewGuid()), TestContext.Current.CancellationToken));
+
+        var (response, problem) = await App.CreateClient(new ClientOptions { HandleCookies = false }).POSTAsync<TokenEndpoint, TokenRequest, ProblemDetails>(
+            new() { Username = account.Username, Password = TestUsers.DefaultPassword });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        problem.Errors.Should().ContainSingle().Which.Code.Should().Be(ErrorCodes.SessionAccessChanged.Value);
+        response.Headers.Contains("Set-Cookie").Should().BeFalse("no session stands for a cookie to name");
+    }
 }

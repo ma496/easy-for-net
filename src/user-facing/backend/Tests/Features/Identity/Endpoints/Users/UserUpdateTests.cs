@@ -1,5 +1,9 @@
+using AwesomeAssertions.Execution;
 using Backend.Features.Identity.Core;
+using Backend.Features.Identity.Core.Entities;
+using Backend.Features.Identity.Endpoints.Account;
 using Backend.Features.Identity.Endpoints.Users;
+using TokenRequest = Backend.Features.Identity.Endpoints.Account.TokenRequest;
 
 namespace Backend.Tests.Features.Identity.Endpoints.Users;
 
@@ -97,4 +101,116 @@ public class UserUpdateTests(App app) : UsersTestsBase(app)
         res.Errors.First().Code.Should().Be(ErrorCodes.SystemCreatedUserCannotBeUpdated.Value);
     }
 
+    /// <summary>
+    /// Verifies that an update which read the account before its holder changed the password, and saves after,
+    /// stores the administrator's edit and leaves the new password and its security stamp in place.
+    /// </summary>
+    /// <remarks>
+    /// The password change, not committed yet, holds the account's row: the update reads the account as it was
+    /// before the change, then has to wait for it to save.
+    /// </remarks>
+    [Fact]
+    public async Task An_Update_Overlapping_A_Password_Change_Keeps_The_New_Password()
+    {
+        const string newPassword = "Changed#123";
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var roleId = await CreateRoleAsync(Allow.User_Update);
+        var administrator = await ClientForAsync((await CreateUserAsync(roleId)).Username);
+        var target = await CreateUserAsync(roleId);
+
+        await using var transaction = await DbContext.Database.BeginTransactionAsync(cancellationToken);
+        var changedStamp = (await UserService.UpdatePasswordAsync(target, newPassword)).SecurityStamp;
+        var update = administrator.PUTAsync<UserUpdateEndpoint, UserUpdateRequest, UserUpdateResponse>(
+            new() { Id = target.Id, FirstName = "Renamed", IsActive = true, Roles = [roleId] });
+        await WaitUntilBlockedByThisTestAsync(update);
+        await transaction.CommitAsync(cancellationToken);
+        var (response, _) = await update;
+
+        var stored = await StoredAsync(target.Id);
+        var newPasswordStatus = await SignInStatusAsync(target.Username, newPassword);
+        var oldPasswordStatus = await SignInStatusAsync(target.Username, TestUsers.DefaultPassword);
+
+        using var _ = new AssertionScope();
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        stored.FirstName.Should().Be("Renamed", "the administrator's edit is stored");
+        stored.SecurityStamp.Should().Be(changedStamp, "the stamp the password change set still ends the old sessions");
+        newPasswordStatus.Should().Be(HttpStatusCode.OK);
+        oldPasswordStatus.Should().Be(HttpStatusCode.BadRequest, "a password its holder replaced never works again");
+    }
+
+    /// <summary>
+    /// Verifies that deactivating an account renews its security stamp, which is what refuses a renewal
+    /// racing the revocation.
+    /// </summary>
+    [Fact]
+    public async Task Deactivating_An_Account_Renews_Its_Security_Stamp()
+    {
+        var roleId = await CreateRoleAsync(Allow.User_Update);
+        var administrator = await ClientForAsync((await CreateUserAsync(roleId)).Username);
+        var target = await CreateUserAsync(roleId);
+        var before = await StoredAsync(target.Id);
+
+        var (response, _) = await administrator.PUTAsync<UserUpdateEndpoint, UserUpdateRequest, UserUpdateResponse>(
+            new() { Id = target.Id, IsActive = false, Roles = [roleId] });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var after = await StoredAsync(target.Id);
+        after.IsActive.Should().BeFalse();
+        after.SecurityStamp.Should().NotBe(before.SecurityStamp);
+    }
+
+    /// <summary>
+    /// Verifies that the account says who changed it last and when after a save that changed only its roles, and
+    /// that a save changing nothing leaves that alone, on an inactive account too.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task A_Save_Stamps_The_Account_Only_When_It_Changes_Something(bool isActive, bool changesRoles)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var roleId = await CreateRoleAsync(Allow.User_Update);
+        var otherRoleId = await CreateRoleAsync();
+        var administrator = await CreateUserAsync(roleId);
+        var client = await ClientForAsync(administrator.Username);
+        var target = await CreateUserAsync(roleId);
+        await DbContext.Users
+            .Where(user => user.Id == target.Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(user => user.IsActive, isActive), cancellationToken);
+        var before = await StoredAsync(target.Id);
+
+        var (response, _) = await client.PUTAsync<UserUpdateEndpoint, UserUpdateRequest, UserUpdateResponse>(new()
+        {
+            Id = target.Id,
+            FirstName = target.FirstName,
+            LastName = target.LastName,
+            IsActive = isActive,
+            Roles = changesRoles ? [roleId, otherRoleId] : [roleId]
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var after = await StoredAsync(target.Id);
+        if (changesRoles)
+        {
+            after.UpdatedAt.Should().BeAfter(before.UpdatedAt!.Value);
+            after.UpdatedBy.Should().Be(administrator.Id);
+        }
+        else
+        {
+            (after.UpdatedAt, after.UpdatedBy, after.SecurityStamp).Should().Be((before.UpdatedAt, before.UpdatedBy, before.SecurityStamp));
+        }
+    }
+
+    /// <summary>The status a sign-in with the given password answers with.</summary>
+    private async Task<HttpStatusCode> SignInStatusAsync(string username, string password)
+    {
+        var visitor = App.CreateClient(new ClientOptions { HandleCookies = false });
+        var (response, _) = await visitor.POSTAsync<TokenEndpoint, TokenRequest, ProblemDetails>(
+            new() { Username = username, Password = password });
+        return response.StatusCode;
+    }
+
+    private async Task<User> StoredAsync(Guid userId)
+        => await DbContext.Users.AsNoTracking().SingleAsync(user => user.Id == userId, TestContext.Current.CancellationToken);
 }

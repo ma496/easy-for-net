@@ -123,6 +123,11 @@ Formik — the filter panels use the bare `Select` — and a `Form*` version bou
 bare, since they upload on selection and report through `onUploaded` (see `file-storage`). Add both
 variants when you add an ordinary field type.
 
+The two lazy fields load their options themselves: page, page size, search and the lookup of preselected
+values. A caller that needs more passes only that, as `filters={{ isActive: true }}`; the type refuses the fields
+the loader sets. Write it inline: filters are compared by content, and a change starts the list over without
+touching the form value. Fix loading in `form/option-loader.ts`, never in a field.
+
 ```tsx
 'use client'
 

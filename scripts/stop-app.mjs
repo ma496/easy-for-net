@@ -20,16 +20,21 @@
  *
  * Prints `stop-app: stopped N process(es).` when anything was stopped, and exits 1 when something
  * survived being stopped (`stop-app: still running: <pids>`), since a surviving API's bin/ lock
- * fails the next build and it keeps serving the old code.
+ * fails the next build and it keeps serving the old code. It exits 1 too when `stack down` does,
+ * and passes on what that left running.
  */
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { apiBinDir, apiSourceDir, dropDeadServiceRecords, listProcesses, matchApiProcesses, matchWatchHosts } from "./lib/api-process.mjs";
+import { apiBinDir, apiSourceDir, dropDeadApiRecords, listProcesses, matchApiProcesses, matchWatchHosts } from "./lib/api-process.mjs";
 import { DEV_RUN_DIR, DEV_RUN_RECORD, STACK_RECORD, isAppProcessOf } from "./lib/dev-stack.mjs";
-import { isAlive, killTree, runSync, sleepSync } from "./lib/proc.mjs";
+import { processesOrNone, stopTrees, waitForExit } from "./lib/local-api.mjs";
+import { isAlive, killTree, runSync } from "./lib/proc.mjs";
 import { APPS, REPO_ROOT } from "./lib/project-config.mjs";
 
 const LIST_ONLY = process.argv.includes("--list") || process.argv.includes("--help");
+
+/** How long `pnpm dev` is left to stop everything itself before it is stopped like the rest. */
+const DEV_STOP_SECONDS = 10;
 
 const devRuns = liveDevRuns();
 const stackRecorded = existsSync(join(REPO_ROOT, STACK_RECORD));
@@ -37,8 +42,9 @@ const stackRecorded = existsSync(join(REPO_ROOT, STACK_RECORD));
 /** pid → what it is, every process to stop, each once. */
 const targets = new Map();
 let listed = false;
+let processes = [];
 try {
-  const processes = listProcesses();
+  processes = listProcesses();
   listed = true;
   // A record is taken at its word only when its pid is still a dev launcher: a launcher that
   // crashed leaves its record behind, and the pid may since belong to something else entirely.
@@ -58,7 +64,7 @@ try {
     if (!targets.has(p.pid)) targets.set(p.pid, (p.commandLine || p.exe).slice(0, 200));
   }
 } catch (err) {
-  console.log(`stop-app: ${err.message}; only the browser-check stack can be stopped.`);
+  console.log(`stop-app: ${err.message}; so nothing can be proven to be this checkout's.`);
 }
 
 for (const [pid, what] of targets) console.log(`stop-app: ${LIST_ONLY ? "would stop" : "stopping"} pid ${pid} — ${what}`);
@@ -68,15 +74,19 @@ if (LIST_ONLY) {
   process.exit(0);
 }
 
-let stopped = 0;
-for (const pid of targets.keys()) {
-  if (isAlive(pid)) killTree(pid);
+let stackFailed = false;
+// `pnpm dev` stops what it started by itself, which takes 5 seconds when `dotnet watch` has to be forced.
+const launchers = devRuns.map((run) => run.pid).filter((pid) => targets.has(pid));
+for (const pid of launchers) killTree(pid);
+await waitForExit(launchers, DEV_STOP_SECONDS);
+if (launchers.length > 0) {
+  // Time has passed: what has gone since is not stopped by its pid, which may be another program's by now.
+  const now = processesOrNone();
+  processes = processes.filter((p) => now.some((q) => q.pid === p.pid && q.commandLine === p.commandLine));
 }
-// taskkill and SIGTERM return before the process is gone, and its file handles go with it.
-let survivors = [...targets.keys()];
-for (let i = 0; i < 20 && survivors.some(isAlive); i++) sleepSync(250);
-survivors = survivors.filter(isAlive);
-stopped += targets.size - survivors.length;
+// What is left is told to stop, and forced after 5 seconds when it ignores that.
+const survivors = await stopTrees(processes.map((p) => p.pid).filter((pid) => targets.has(pid)), { processes });
+let stopped = [...targets.keys()].filter((pid) => !survivors.includes(pid)).length;
 
 if (stackRecorded) {
   const stack = runSync("node", [join(REPO_ROOT, "scripts", "stack.mjs"), "down"], { cwd: REPO_ROOT, encoding: "utf8", stdio: "pipe" });
@@ -85,15 +95,24 @@ if (stackRecorded) {
   for (const [, pid] of `${stack.stdout ?? ""}`.matchAll(/stopped \S+ \(pid (\d+)\)/g)) {
     if (!targets.has(Number(pid))) stopped++;
   }
+  stackFailed = stack.status !== 0;
+  // What it says of a process it left running is the user's to act on.
+  for (const line of `${stack.stdout ?? ""}${stack.stderr ?? ""}`.split(/\r?\n/)) {
+    if (line && !/^stack: (?:stopped \S+ \(pid \d+\)|.* was no longer running)\.$/.test(line)) console.log(line);
+  }
 }
 
 // A launcher killed outright never removes its own record; nor does one whose pid was reused.
 for (const run of devRuns) if (!isAlive(run.pid) || (listed && !targets.has(run.pid))) rmSync(run.file, { force: true });
-dropDeadServiceRecords(REPO_ROOT);
+dropDeadApiRecords(REPO_ROOT);
 
 if (stopped) console.log(`stop-app: stopped ${stopped} process(es).`);
 if (survivors.length) {
   console.log(`stop-app: still running: ${survivors.join(", ")}. Stop it by hand (\`pnpm stop\`) before building.`);
+  process.exit(1);
+}
+if (stackFailed) {
+  console.log("stop-app: the browser-check stack was not fully stopped.");
   process.exit(1);
 }
 if (!stopped) console.log("stop-app: nothing of this checkout was running.");

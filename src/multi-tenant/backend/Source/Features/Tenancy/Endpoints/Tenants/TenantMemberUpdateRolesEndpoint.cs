@@ -28,8 +28,7 @@ namespace Backend.Features.Tenancy.Endpoints.Tenants;
 /// </para>
 /// <para>
 /// Two administrators re-roling the same member at once cannot interleave into a set neither of them
-/// asked for: the replacement writes the membership row, whose <c>xmin</c> concurrency token makes the
-/// later save fail rather than overwrite a set its caller never saw, and that failure is reported as
+/// asked for, whether they use this endpoint or the user update: the later change is refused with
 /// <see cref="ErrorCodes.ConcurrentModification"/> so the loser can re-read and decide again.
 /// </para>
 /// </remarks>
@@ -114,30 +113,34 @@ sealed class TenantMemberUpdateRolesEndpoint(ITenantService tenantService,
         // The replacement, the membership row it touches and the last-administrator count all happen in
         // one transaction inside the service, so the tenant is never briefly left unadministered and a
         // refused change leaves the member's roles exactly as they stood before the request.
-        try
+        var outcome = await tenantMembershipService.ReplaceRolesAsync(request.TenantId, request.UserId, roleIds, cancellationToken);
+
+        // The membership was removed between the read above and the replacement: the answer is the
+        // one that read would have given had it happened a moment later.
+        if (outcome == TenantMembershipChangeOutcome.MembershipNotFound)
         {
-            var outcome = await tenantMembershipService.ReplaceRolesAsync(request.TenantId, request.UserId, roleIds, cancellationToken);
-
-            // The membership was removed between the read above and the replacement: the answer is the
-            // one that read would have given had it happened a moment later.
-            if (outcome == TenantMembershipChangeOutcome.MembershipNotFound)
-            {
-                await Send.NotFoundAsync(cancellationToken);
-                return;
-            }
-
-            // A tenant is never left with nobody able to administer it, whether the administration
-            // being withdrawn is this member's own or the last one held anywhere in the tenant.
-            if (outcome == TenantMembershipChangeOutcome.LastTenantAdministrator)
-            {
-                this.ThrowError(ErrorCodes.LastTenantAdministrator);
-            }
+            await Send.NotFoundAsync(cancellationToken);
+            return;
         }
-        catch (DbUpdateConcurrencyException)
+
+        // A tenant is never left with nobody able to administer it, whether the administration
+        // being withdrawn is this member's own or the last one held anywhere in the tenant.
+        if (outcome == TenantMembershipChangeOutcome.LastTenantAdministrator)
         {
-            // The membership's concurrency token was stale, so another request replaced this member's
-            // roles while this one was working. Nothing of this request was persisted, and the caller is
-            // told to look again rather than left believing a set nobody ever saw whole is in force.
+            this.ThrowError(ErrorCodes.LastTenantAdministrator);
+        }
+
+        // A role named was deleted between the check above and the replacement.
+        if (outcome == TenantMembershipChangeOutcome.RoleNotFound)
+        {
+            this.ThrowError(x => x.Roles, ErrorCodes.ReferencedRecordNotFound);
+        }
+
+        // Another request changed this member while this one was working. Nothing of this request was
+        // persisted, and the caller is told to look again rather than left believing a set nobody ever
+        // saw whole is in force.
+        if (outcome == TenantMembershipChangeOutcome.ChangedMeanwhile)
+        {
             this.ThrowError(ErrorCodes.ConcurrentModification);
         }
 

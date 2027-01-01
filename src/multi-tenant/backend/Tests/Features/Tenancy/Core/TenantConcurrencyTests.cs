@@ -1,5 +1,6 @@
 using Backend.ShareData.Entities;
 using Backend.Features.Identity.Core.Entities;
+using Backend.Features.Localization.Core;
 using Backend.Features.Tenancy.Core.Entities;
 using Backend.Features.Tenancy.Endpoints.Tenants;
 using Backend.Features.Tenancy.Core;
@@ -277,6 +278,36 @@ public class TenantConcurrencyTests(App app) : TenancyTestsBase(app)
             "the two removals are decided one after the other, so the second one is the one that would leave the tenant unadministered and is refused");
 
         (await AdministratorIdsAsync(tenant.Id)).Should().ContainSingle("whichever removal survived, the tenant still has a member who can administer it");
+    }
+
+    /// <summary>
+    /// Verifies that a concurrency failure no endpoint catches - here a removal whose membership row was written
+    /// while it waited - is answered as the coded refusal, in the caller's language, and not as a server error.
+    /// </summary>
+    [Fact]
+    public async Task A_Concurrency_Failure_Nobody_Catches_Is_A_Localized_Refusal()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var arrangement = await ArrangeMemberWithFourRolesAsync();
+        var resources = Service<ILocalizationResourceStore>();
+        var culture = resources.ShippedCultures.Contains("ar") ? "ar" : "en";
+        var caller = await PlatformAdministratorClientAsync();
+        caller.DefaultRequestHeaders.AcceptLanguage.Add(new(culture));
+
+        await using var transaction = await DbContext.Database.BeginTransactionAsync(cancellationToken);
+        await Service<ITenantLock>().AcquireAsync([arrangement.TenantId], cancellationToken);
+        var removal = caller.DELETEAsync<TenantMemberRemoveEndpoint, TenantMemberRemoveRequest, ProblemDetails>(
+            new() { TenantId = arrangement.TenantId, UserId = arrangement.Member.Id });
+        await WaitUntilBlockedByThisTestAsync(removal);
+        DbContext.TenantMemberships.Update(await LoadMembershipAsync(DbContext, arrangement.TenantId, arrangement.Member.Id));
+        await DbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        var (response, problem) = await removal;
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var error = problem.Errors.Should().ContainSingle().Which;
+        error.Code.Should().Be(ErrorCodes.ConcurrentModification.Value);
+        error.Reason.Should().Be(resources.GetResources(culture)!["error.server.concurrentModification"]);
     }
 
     /// <summary>

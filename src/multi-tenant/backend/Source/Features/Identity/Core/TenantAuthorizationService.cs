@@ -3,7 +3,6 @@ using Backend.Features.Identity.Core.Entities;
 using Backend.Features.Identity.Core.Sessions;
 using Backend.Features.Settings.Core;
 using Backend.Features.Tenancy.Core;
-using RefreshTokenIssuer = Backend.Features.Identity.Endpoints.Account.TokenService;
 
 namespace Backend.Features.Identity.Core;
 
@@ -54,6 +53,15 @@ public interface ITenantAuthorizationService
     /// <param name="cancellationToken">Token used to cancel the reads and the writes.</param>
     /// <returns>The identifier of the tenant's administrator role.</returns>
     Task<Guid> ProvisionTenantAdministratorRoleAsync(Guid tenantId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The roles of one tenant an account is assigned, read from the database as they stand now.
+    /// </summary>
+    /// <param name="tenantId">The tenant whose roles are meant.</param>
+    /// <param name="userId">The account whose assignments are read.</param>
+    /// <param name="cancellationToken">Token used to cancel the read.</param>
+    /// <returns>The identifiers of the roles, deleted ones left out.</returns>
+    Task<List<Guid>> GetTenantRoleIdsAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Replaces a member's role assignments inside one tenant with exactly the roles supplied,
@@ -172,12 +180,14 @@ public interface ITenantAuthorizationService
     /// that tenant alone, its roles and permissions read from the membership and role assignments as
     /// they stand at this moment; the session being replaced is deleted, the cookie principal is re-signed
     /// naming the new session, a fresh access/refresh pair naming it is issued, and the tenant is recorded on the refresh-token row so that a later refresh
-    /// re-establishes this tenant rather than the one the account was acting in before. The pair the
-    /// request arrived with is revoked as the new one is issued, so the refresh token the caller held a
-    /// moment ago cannot afterwards be redeemed for a session back in the previous tenant; the
-    /// account's sessions on other devices are untouched. Entering a scope is held to that scope's
+    /// re-establishes this tenant rather than the one the account was acting in before. The replaced
+    /// session's own pair is revoked as the new one is issued, whether or not the client uses cookies, so
+    /// the refresh token the caller held a moment ago cannot afterwards be redeemed for a session back in
+    /// the previous tenant; the account's sessions on other devices are untouched. Entering a scope is held to that scope's
     /// <see cref="GeneralSettings"/> exactly as signing in to it is: an account whose email is unverified is
     /// refused with <c>emailNotVerified</c> when the scope requires verification, and nothing is replaced.
+    /// A caller whose own session has ended meanwhile is refused with <c>sessionAccessChanged</c> before anything
+    /// is issued.
     /// </summary>
     /// <param name="userId">The account whose session is re-established.</param>
     /// <param name="tenantId">The tenant the session is to act in, or <see langword="null"/> for none.</param>
@@ -204,12 +214,9 @@ public class TenantAuthorizationService(AppDbContext dbContext,
                                         IPermissionDefinitionService permissionDefinitionService,
                                         ITenantContext tenantContext,
                                         IHttpContextAccessor httpContextAccessor,
-                                        IAuthTokenService authTokenService,
-                                        RefreshTokenIssuer refreshTokenIssuer,
                                         ITenantMembershipQuery tenantMembershipQuery,
                                         ISessionIssuer sessionIssuer,
                                         ISessionStore sessionStore,
-                                        ISettingProvider settingProvider,
                                         IAuditRecorder auditRecorder) : ITenantAuthorizationService
 {
     /// <summary>
@@ -295,6 +302,15 @@ public class TenantAuthorizationService(AppDbContext dbContext,
             return administratorRoleId;
         }
     }
+
+    /// <inheritdoc />
+    public Task<List<Guid>> GetTenantRoleIdsAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken = default)
+        => dbContext.Roles
+            .AsNoTracking()
+            .AcrossAllTenants()
+            .Where(role => role.TenantId == tenantId && role.UserRoles.Any(assignment => assignment.UserId == userId))
+            .Select(role => role.Id)
+            .ToListAsync(cancellationToken);
 
     /// <inheritdoc />
     public async Task ReplaceTenantRoleAssignmentsAsync(Guid tenantId, Guid userId, IReadOnlyCollection<Guid> roleIds, CancellationToken cancellationToken = default)
@@ -553,95 +569,45 @@ public class TenantAuthorizationService(AppDbContext dbContext,
         var account = await userService.GetByIdAsync(userId)
             ?? throw new InvalidOperationException($"A session cannot be re-established for the unknown account '{userId}'.");
 
-        // Entering a scope is held to the sign-in setting of the scope being entered - the target tenant's,
-        // or the platform's when leaving for no tenant - exactly as signing in to it is, so an unverified
-        // account cannot sign in where verification is not required and then switch to where it is. Asked
-        // before anything is issued or replaced, so a refusal leaves the caller's session as it was.
-        var generalSettings = await settingProvider.GetAsync<GeneralSettings>(tenantId, cancellationToken);
-        if (generalSettings.IsEmailVerificationRequired && !account.IsEmailVerified)
-        {
-            var code = ErrorCodes.EmailNotVerified;
-            ValidationContext.Instance.ThrowError(httpContextAccessor.HttpContext?.ResolveEnglishFallback(code) ?? code.Value, code.Value);
-        }
-
-        // The pair issued below is authorized by the session it replaces, not by the account as it stands
-        // now, so it carries that session's security stamp: when a password change has committed since that
-        // session was minted, the stamps differ and the issuer withdraws the new pair and refuses it. A
-        // session already gone - revoked while this request was in flight - authorizes nothing, and a stamp
-        // no account holds is recorded so the issuance is refused the same way.
-        var replacedSessionId = httpContextAccessor.HttpContext is { } caller && SessionClaims.ReadUserId(caller.User) == userId
-            ? SessionClaims.ReadSessionId(caller.User)
+        // Only a session that still stands authorizes its successor: one revoked while this request was in flight
+        // starts nothing. Its security stamp, and not the account's, is what the issuer checks, so a password
+        // changed since it was issued refuses the new one too.
+        var httpContext = httpContextAccessor.HttpContext
+            ?? throw new InvalidOperationException("A session is re-established only while a request is being answered.");
+        var current = SessionClaims.ReadSessionId(httpContext.User) is { } sessionId
+            ? await sessionStore.GetAsync(sessionId, cancellationToken)
             : null;
-        var replacedSession = replacedSessionId is null ? null : await sessionStore.GetAsync(replacedSessionId, cancellationToken);
-        var authorizedStamp = replacedSessionId is null
-            ? account.SecurityStamp
-            : replacedSession?.SecurityStamp ?? Guid.NewGuid();
-
-        // What the re-established session may do is read from current data for the tenant being
-        // established and never copied from the session it replaces: the role assignments and the
-        // roles' permissions as they stand at this moment decide it, so authority the caller held in
-        // the tenant they acted in a moment ago is not carried into this one.
-        var session = await sessionIssuer.IssueAsync(account, tenantId, tenantIdentifier, cancellationToken);
-
-        // The session being replaced is deleted once its successor exists, so the access token the caller
-        // switched with stops working at once instead of remaining a second way in to the tenant it left.
-        // Its refresh-token row carries that tenant too, so leaving the row in place would leave the tenant
-        // redeemable until it expired, and every switch would leave another such row behind. Its pair goes
-        // first and its record second - the order every way of ending a session keeps - so nothing can renew it
-        // if the store fails in between. Neither is cancellable: a caller going away must not leave half of it.
-        if (httpContextAccessor.HttpContext is { } replacing)
+        if (current is null || current.UserId != userId)
         {
-            await RevokeSupersededSessionAsync(userId, replacing, CancellationToken.None);
+            httpContext.ThrowError(ErrorCodes.SessionAccessChanged, StatusCodes.Status401Unauthorized);
         }
 
-        if (replacedSessionId is not null)
+        var issued = await sessionIssuer.IssueAsync(
+            account,
+            new SessionScope(tenantId, tenantIdentifier),
+            new ReplacedSession(current.SessionId, current.SecurityStamp),
+            cancellationToken);
+
+        await RecordScopeChangeAsync(account, issued.Session, current);
+
+        return new TenantSessionDto
         {
-            await sessionStore.DeleteAsync(replacedSessionId, CancellationToken.None);
-        }
-
-        // The token and the cookie carry only the account and the new session.
-        var claims = SessionClaims.ForToken(userId, session.SessionId);
-
-        // for cookie authentication
-        await CookieAuth.SignInAsync(user => user.Claims.AddRange(claims));
-
-        if (httpContextAccessor.HttpContext is { } httpContext)
-        {
-            // Recorded before the pair is issued, because the row written for the new refresh token is
-            // the only record a later refresh has of the tenant this session acts in - and it is what
-            // stops that refresh from resurrecting the tenant the account acted in before.
-            RefreshTokenIssuer.RecordSessionTenant(httpContext, tenantId);
-            RefreshTokenIssuer.RecordSession(httpContext, session, authorizedStamp);
-        }
-
-        // for jwt authentication. The issuer persists the pair, writes the recorded tenant onto its
-        // row and rewrites the refreshToken cookie, so a re-established session is stored and carried
-        // exactly the way a freshly signed-in one is.
-        var reissued = await refreshTokenIssuer.CreateCustomToken(
-            userId.ToString(),
-            user => user.Claims.AddRange(claims),
-            response => new TenantSessionDto
-            {
-                UserId = userId,
-                AccessToken = response.AccessToken,
-                AccessTokenExpiry = response.AccessExpiry,
-                RefreshToken = response.RefreshToken,
-                RefreshTokenExpiry = response.RefreshExpiry
-            });
-
-        // Only now does the new session stand: the issuer refuses the pair when the account's access changed meanwhile.
-        await RecordScopeChangeAsync(account, session, replacedSession);
-        return reissued;
+            UserId = userId,
+            AccessToken = issued.Tokens.AccessToken,
+            AccessTokenExpiry = issued.Tokens.AccessExpiry,
+            RefreshToken = issued.Tokens.RefreshToken,
+            RefreshTokenExpiry = issued.Tokens.RefreshExpiry
+        };
     }
 
     /// <summary>
     /// Records that a session left the tenant it was in and entered another. Exiting while in no tenant leaves
     /// none. Moving straight from one to the other is an entry in each one's log, and neither names the other.
     /// </summary>
-    private async Task RecordScopeChangeAsync(User user, SessionRecord session, SessionRecord? replacedSession)
+    private async Task RecordScopeChangeAsync(User user, SessionRecord session, SessionRecord replacedSession)
     {
         var account = new AuditAccount(user.Id, user.Username, user.IsPlatform);
-        if (replacedSession?.TenantId is not null && replacedSession.TenantId != session.TenantId)
+        if (replacedSession.TenantId is not null && replacedSession.TenantId != session.TenantId)
         {
             await auditRecorder.RecordAsync(AuditEvent.InSession(
                 AuditAction.TenantLeft, account, replacedSession.TenantId, SessionAuditFields.Left(replacedSession)));
@@ -653,33 +619,4 @@ public class TenantAuthorizationService(AppDbContext dbContext,
                 AuditAction.TenantEntered, account, session.TenantId, SessionAuditFields.Entered(session)));
         }
     }
-
-    /// <summary>
-    /// Revokes the stored token pair the request arrived with, so that the session being replaced
-    /// cannot be refreshed after its successor has been issued.
-    /// </summary>
-    /// <param name="userId">The account whose session is being replaced.</param>
-    /// <param name="httpContext">The request the replacement is being issued on.</param>
-    /// <param name="cancellationToken">Token used to cancel the delete.</param>
-    /// <remarks>
-    /// The refresh token is read from the cookie the browser carries it in, which holds it as
-    /// <c>UserId:RefreshToken</c>. A request that carries no such cookie - a client holding its token
-    /// pair itself rather than in cookies - leaves nothing to revoke here, and its old pair stays
-    /// valid until it expires or is next refreshed. The delete names the account as well as the token,
-    /// so a cookie belonging to somebody else revokes nothing.
-    /// </remarks>
-    private async Task RevokeSupersededSessionAsync(Guid userId, HttpContext httpContext, CancellationToken cancellationToken)
-    {
-        if (!httpContext.Request.Cookies.TryGetValue(RefreshTokenIssuer.RefreshTokenCookieName, out var cookieValue)
-            || string.IsNullOrWhiteSpace(cookieValue))
-        {
-            return;
-        }
-
-        var separatorIndex = cookieValue.IndexOf(':');
-        var refreshToken = separatorIndex >= 0 ? cookieValue[(separatorIndex + 1)..] : cookieValue;
-
-        await authTokenService.RevokeRefreshTokenAsync(userId, refreshToken, cancellationToken);
-    }
-
 }
