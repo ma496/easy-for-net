@@ -1,6 +1,6 @@
 # Tenant membership and access changes
 
-Status: ready-for-agent
+Status: resolved
 
 ## Problem Statement
 

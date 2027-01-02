@@ -1,6 +1,6 @@
 # One module for this checkout's local API
 
-Status: ready-for-agent
+Status: resolved
 
 Terms are those of `GLOSSARY.md`: **app**, **local API**, **adopt**, **stack**.
 
